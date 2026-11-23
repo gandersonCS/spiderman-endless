@@ -11,6 +11,21 @@ public enum Difficulty
 }
 
 /// <summary>
+/// How the game's window is shown
+/// </summary>
+public enum ScreenMode
+{
+    /// <summary>Exclusive fullscreen, at the monitor's resolution</summary>
+    Fullscreen,
+
+    /// <summary>A normal window</summary>
+    Windowed,
+
+    /// <summary>A borderless window covering the whole monitor (easy alt-tabbing)</summary>
+    FullscreenWindowed,
+}
+
+/// <summary>
 /// The player's settings for this game. These are placeholders showing the kinds of settings
 /// (an enum, a list of choices, a toggle, and a number) the options menu can edit; replace
 /// them with your own game's settings.
@@ -49,6 +64,11 @@ public sealed class GameSettings
     /// The highest volume setting
     /// </summary>
     public const int MaxVolume = 10;
+
+    /// <summary>
+    /// Fullscreen, windowed, or fullscreen windowed (borderless)
+    /// </summary>
+    public ScreenMode ScreenMode { get; set; } = ScreenMode.Fullscreen;
 
     /// <summary>
     /// Whether gamepads vibrate

@@ -61,12 +61,11 @@ only for this class project. It isn't for sale and isn't meant to be published o
   (generated with a script: red/blue suit colors remapped to black with silver highlights, silver
   lenses, motion trails turned silver, and a small white spider logo hand-placed on the chest of every
   frame the game draws). Same source as `spiderman.png`.
-- `Textures/spiderman_ironspider.png` - Iron Spider Suit costume. A recolor of `spiderman.png` built
-  from my red-and-gold palette and hand-painted example frame by
-  `Textures/Originals/recolor_ironspider.py`: one red suit, gold eyes, a gold spider emblem whose top
-  legs form the shoulder pads (placed per frame along his torso, on his chest or back depending on
-  which side faces us; see `ironspider_emblems.json`), and gold gauntlets and boot tops. Same source
-  as `spiderman.png`.
+- `Textures/spiderman_ironspider.png` - Iron Spider Suit costume. A recolor of `spiderman.png` in
+  my red-and-gold palette, built by `Textures/Originals/recolor_ironspider.py`: one red suit with gold
+  only on the eyes, the spider symbol (its top legs are the shoulder pads, on his chest or back
+  depending on which side faces us), a cuff at each wrist and the boots. Every gold spot is placed by
+  hand per frame in `ironspider_emblems.json`. Same source as `spiderman.png`.
 - `Textures/spiderman_ironspider_arms.png` - Iron Spider's gold spider arms, drawn behind him on the
   attack frames (one padded cell per frame, see `Views/SpiderArms.cs`). Made by
   `Textures/Originals/ironspider_arms.py`.
@@ -169,6 +168,61 @@ loops (procedurally generated, public domain). They still get built but the game
 
 - `Audio/Sfx/ui_move.wav`, `ui_confirm.wav`, `ui_back.wav`, `player_join.wav`, `player_leave.wav` -
   placeholder sounds, procedurally generated (synthesized, no samples), public domain.
+
+## Stages
+
+Everything a stage looks like is in `Textures/Stages/`, made by
+`Textures/Originals/build_stage_art.py` out of the packs below (unzipped into one folder; the
+script's header says how). New York and VenomWorld reuse the city art above. Where a pack's
+license wasn't on its page, its use follows the license file that came with it.
+
+- **Free Futuristic City Pixel Art Backgrounds** by CraftPix (`future_day*`, `future_night*`, the
+  2099 skyline): <https://craftpix.net/freebies/free-futuristic-city-pixel-art-backgrounds/>
+- **Free City Ruin Backgrounds Pixel Art** by CraftPix (`future_dusk*`, the invasion sky over 2099):
+  <https://craftpix.net/freebies/free-city-ruin-backgrounds-pixel-art/>
+- **Free Underwater World Pixel Art Backgrounds** by CraftPix (`underwater*`, the mines):
+  <https://craftpix.net/freebies/free-underwater-world-pixel-art-backgrounds/>
+- **Power Station Free Tileset Pixel Art** by CraftPix (`grid_day*`, `grid_night*`, with the sky
+  swapped for `techy-bg.png`): <https://craftpix.net/freebies/power-station-free-tileset-pixel-art/>
+- `techy-tiles-alpha.png` and `techy-bg.png` (the Grid's tiles and sky). Source: TODO.
+- **Pixel Cyberpunk Interior** (free, v1.0.1) (`oscorp1`, `oscorp_tiles`: the lab wall, floor and
+  consoles). Source: TODO.
+- **Factory Asset v.2 - Chemical Lab** (`oscorp2`, `oscorp3`, `oscorp_tank`: the tanks).
+  Source: TODO.
+- **Seoul Subway - Free Mini Pack** v1.0.0 (`subway_tiles`, `subway2`, `subway3`,
+  `subway_turnstile`, and `Audio/Sfx/TrainArrive.wav`). Free for commercial use, no attribution
+  required (LICENSE.txt in the pack), credited anyway. The tunnel's station wall (`subway2`,
+  `subway3`) was laid out by the script from the pack's tiles and icons.
+- `png_bg.png` (the cave tunnel behind the subway, `subway1`) and `cave_texture_nucron.png` (the
+  gravel under the track). Source: TODO. The stalactites (`subway_stalactite`,
+  `subway_stalagmite`) are drawn by the script in the cave's colors.
+- Subway train (`subway_train`): `train_engine`, `passenger_car` and `cargo_car` GIFs by
+  fivebrosstopmosyt (first frame of each). Source: TODO.
+- `Water.png` (Water+ tileset). Source: TODO. Not used in the end (the underwater stage is
+  sunken New York, the city tileset recolored), kept with the originals.
+- `symbiotepod.png` (`venom_pod`, the pods that replace pylons in VenomWorld). Source: TODO.
+- `slime.png` (`venom_slime`, the symbiote goo on VenomWorld's roofs, recolored black). Source: TODO.
+- Recolors of this game's own art, by the script: `venom_soldier` (the task force as symbiotes,
+  with the eyes and grin added on every frame), `future_soldier`, `future_tiles`,
+  `underwater_tiles`, `future_pylon`, `underwater_pylon`, `grid_pylon`.
+
+Stage music is from the same **Spider-Man Unlimited** rip as the run music (Gameloft, composed by
+Pascal Dion), used without permission for this class project only. `Audio/Music/VenomWorld.mp3`
+is "VenomWorld" from YouTube:
+<https://www.youtube.com/watch?v=xXABezZH1TY&list=PLvyguDubdB89XKSAkfjd1ptTgPv4Xjk2Z&index=23>.
+
+| File | Stage |
+|---|---|
+| `Audio/Loops/VenomWorld.wav` | VenomWorld |
+| `Audio/Loops/Subway.wav` | The Subway |
+| `Audio/Loops/Mothership In.wav` | Oscorp Labs |
+| `Audio/Loops/Tech Lab.wav` | The Grid |
+| `Audio/Loops/Underwater.wav` | Under the Bay |
+| `Audio/Loops/Action A 2099.wav` | Nueva York 2099 |
+
+These rips play through once instead of repeating, so there's no loop in them to find. Each .wav
+was cut just before its fade-out and its last 1.5 s blended into its first 1.5 s; the game loops
+from the end back to 1.5 s (`StageTracks` in `Audio/GameAudio.cs`), which carries straight on.
 
 ## Fonts
 

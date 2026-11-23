@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Content;
 using Microsoft.Xna.Framework.Graphics;
@@ -65,10 +66,18 @@ public sealed class CityBackdrop
 
     private Texture2D _pixel;
 
-    private static readonly TimeOfDay[] Cycle = { TimeOfDay.Day, TimeOfDay.Dusk, TimeOfDay.Night };
+    private static readonly TimeOfDay[] FullCycle = { TimeOfDay.Day, TimeOfDay.Dusk, TimeOfDay.Night };
 
-    private readonly LayerSet[] _sets = new LayerSet[Cycle.Length];
+    /// <summary>The times of day this backdrop has art for, in order (New York has all three)</summary>
+    private readonly TimeOfDay[] Cycle;
+
+    private readonly LayerSet[] _sets = new LayerSet[FullCycle.Length];
     private readonly Random _random = new();
+
+    /// <summary>
+    /// How fast the layers scroll compared to New York's (the subway's go by faster, underwater's slower)
+    /// </summary>
+    public float ParallaxScale { get; init; } = 1f;
 
     /// <summary>
     /// The time of day at the start of a run. The cycle goes on in the usual order from here.
@@ -83,6 +92,29 @@ public sealed class CityBackdrop
     /// DeterministicRandom (pulling from that one would change the level layout).
     /// </remarks>
     public void RandomizeStart() => Start = Cycle[_random.Next(Cycle.Length)];
+
+    /// <summary>One time of day's art for <see cref="CityBackdrop(TimeOfDay, string, int, Color)"/></summary>
+    /// <param name="Prefix">Texture path without the layer number, e.g. "Textures/Stages/future_day"</param>
+    /// <param name="Count">How many layers (1 = the sky)</param>
+    /// <param name="Fill">Color for anything outside the world</param>
+    public readonly record struct SetSpec(TimeOfDay Time, string Prefix, int Count, Color Fill);
+
+    /// <summary>
+    /// A backdrop for another stage: one set of layers per time of day it has art for. With one
+    /// set it never changes; with two or three it cycles through them like New York does
+    /// </summary>
+    public CityBackdrop(ContentManager content, params SetSpec[] sets)
+    {
+        var times = new List<TimeOfDay>();
+        foreach (var set in sets)
+        {
+            _sets[(int)set.Time] = LoadSet(content, set.Prefix, set.Count, set.Fill, prefixIsPath: true);
+            times.Add(set.Time);
+        }
+        times.Sort();
+        Cycle = times.ToArray();
+        Start = Cycle[0];
+    }
 
     /// <summary>
     /// Makes the next run start on whatever time of day was showing at the end of the last one
@@ -110,6 +142,7 @@ public sealed class CityBackdrop
     /// </remarks>
     public CityBackdrop(ContentManager content)
     {
+        Cycle = FullCycle;
         _sets[(int)TimeOfDay.Day] = LoadSet(content, "day", 6, new Color(35, 50, 75));
         _sets[(int)TimeOfDay.Dusk] = LoadSet(content, "dawn", 6, new Color(14, 26, 30)) with
         {
@@ -120,7 +153,7 @@ public sealed class CityBackdrop
         _sets[(int)TimeOfDay.Night] = LoadSet(content, "night", 5, new Color(18, 18, 40));
     }
 
-    private static LayerSet LoadSet(ContentManager content, string prefix, int count, Color fill)
+    private static LayerSet LoadSet(ContentManager content, string prefix, int count, Color fill, bool prefixIsPath = false)
     {
         var layers = new Layer[count];
         for (int i = 0; i < count; i++)
@@ -129,7 +162,7 @@ public sealed class CityBackdrop
             float parallax = i == 0
                 ? SkyParallax
                 : MathHelper.Lerp(FarParallax, NearParallax, (i - 1) / (float)Math.Max(1, count - 2));
-            layers[i] = new Layer(content.Load<Texture2D>($"Textures/{prefix}{i + 1}"), parallax);
+            layers[i] = new Layer(content.Load<Texture2D>(prefixIsPath ? $"{prefix}{i + 1}" : $"Textures/{prefix}{i + 1}"), parallax);
         }
         return new LayerSet(layers, fill);
     }
@@ -142,9 +175,16 @@ public sealed class CityBackdrop
     /// <param name="current">The time of day that's showing</param>
     /// <param name="next">The time of day that's coming next</param>
     /// <returns>How far into the fade to <paramref name="next"/> it is (0 = not fading yet, 1 = done)</returns>
-    public static float PeriodAt(double meters, TimeOfDay start, out TimeOfDay current, out TimeOfDay next)
+    public float PeriodAt(double meters, TimeOfDay start, out TimeOfDay current, out TimeOfDay next)
     {
         meters = Math.Max(0, meters);
+        if (Array.IndexOf(Cycle, start) < 0)
+            start = Cycle[0];
+        if (Cycle.Length == 1)
+        {
+            current = next = Cycle[0];
+            return 0;
+        }
         int periodsRun = (int)(meters / MetersPerPeriod);
         int period = periodsRun + Array.IndexOf(Cycle, start);
         current = Cycle[period % Cycle.Length];
@@ -178,6 +218,13 @@ public sealed class CityBackdrop
     /// <param name="left">Left edge of the visible area</param>
     /// <param name="right">Right edge of the visible area</param>
     public void Draw(SpriteBatch spriteBatch, double scrollX, double meters, float left, float right)
+        => Draw(spriteBatch, scrollX, meters, left, right, 1f);
+
+    /// <summary>
+    /// Draws the skyline see-through by <paramref name="opacity"/> (for fading from one stage's
+    /// backdrop into the next)
+    /// </summary>
+    public void Draw(SpriteBatch spriteBatch, double scrollX, double meters, float left, float right, float opacity)
     {
         float fade = PeriodAt(meters, Start, out var current, out var next);
         if (_pixel == null)
@@ -189,9 +236,9 @@ public sealed class CityBackdrop
         // draw the current set, then the next one on top of it, see-through by how far the fade is.
         // (textures are premultiplied, so Color.White * fade fades the whole layer)
         if (fade < 1)
-            DrawSet(spriteBatch, _sets[(int)current], scrollX, left, right, Color.White);
+            DrawSet(spriteBatch, _sets[(int)current], scrollX, left, right, Color.White * opacity);
         if (fade > 0)
-            DrawSet(spriteBatch, _sets[(int)next], scrollX, left, right, Color.White * fade);
+            DrawSet(spriteBatch, _sets[(int)next], scrollX, left, right, Color.White * (fade * opacity));
     }
 
     private void DrawSet(SpriteBatch spriteBatch, LayerSet set, double scrollX, float left, float right, Color tint)
@@ -203,7 +250,7 @@ public sealed class CityBackdrop
             var layer = set.Layers[i];
 
             // repeat the layer across the screen, shifted by its share of the scrolling
-            float offset = (float)(scrollX * layer.Parallax % ScaledWidth);
+            float offset = (float)(scrollX * layer.Parallax * ParallaxScale % ScaledWidth);
             float x = MathF.Floor((left + offset) / ScaledWidth) * ScaledWidth - offset;
             for (; x < right; x += ScaledWidth)
             {

@@ -113,10 +113,13 @@ public partial class WorldView : WorldLayer
     /// <param name="buttonsActive">Whether the end screen's buttons can be clicked right now (e.g. not while paused)</param>
     /// <param name="hazardSprites">Sprites for the soldiers, pylons, pumpkin bombs and spider sense (hazards aren't drawn without them)</param>
     /// <param name="attackOverlay">The equipped suit's attack overlay (e.g. Iron Spider's spider arms), drawn behind him while he attacks</param>
+    /// <param name="stageArt">How each stage looks (without it, every stage looks like New York)</param>
     public WorldView(GameSession session, SpriteFont font, Texture2D tileset, CityBackdrop backdrop, Texture2D spidey,
         SaveFile save = null, Func<bool> canContinue = null, Func<bool> buttonsActive = null,
-        HazardSprites hazardSprites = null, Texture2D attackOverlay = null)
+        HazardSprites hazardSprites = null, Texture2D attackOverlay = null,
+        IReadOnlyDictionary<StageId, StageArt> stageArt = null)
     {
+        _stageArt = stageArt;
         _attackOverlay = attackOverlay;
         _hazardSprites = hazardSprites;
         _canContinue = canContinue ?? (() => session.World.CanContinue);
@@ -176,6 +179,7 @@ public partial class WorldView : WorldLayer
         if (gameEvent is EssenceCollected collected)
             _bursts.Add(new Burst(collected.X, collected.Y, _clock));
         OnHazardEvent(gameEvent);
+        OnStageEvent(gameEvent);
     }
 
     /// <summary>
@@ -215,7 +219,7 @@ public partial class WorldView : WorldLayer
         }
 
         if (_backdrop != null)
-            BackgroundColor = _backdrop.FillColor(_session.World.Track.DistanceMeters);
+            BackgroundColor = StageFillColor(_session.World.Track.DistanceMeters);
 
         // pointing at a button that can be clicked shows the hand pointer
         if (IsHovered(MenuButton) || (_canContinue() && IsHovered(ContinueButton)))
@@ -248,10 +252,12 @@ public partial class WorldView : WorldLayer
         var runner = _session.World.Runner;
         var hazards = _session.World.Hazards;
 
-        _backdrop?.Draw(SpriteBatch, track.ScrollX, track.DistanceMeters, left, right);
+        DrawStageBackdrop(track, left, right);
+        DrawTitleCard(camera, track);                                   // in the middle distance, behind the roofs
         DrawNewsBoards(camera, track, runner, left, right, bottom);     // behind the roofs
-        DrawBuildings(track, left, right, bottom);
+        DrawStageBuildings(track, left, right, bottom);
         DrawDropShadows(hazards, track);
+        DrawTrains(hazards, track, left, right);
         DrawHazards(camera, hazards, track, left, right);
         DrawEssence(camera, track, left, right);
         DrawHazardGlows(camera, hazards, track, left, right);
@@ -321,7 +327,8 @@ public partial class WorldView : WorldLayer
         return x > left - 20 && x < right + 20;
     }
 
-    private void DrawBuildings(RooftopTrack track, float left, float right, float bottom)
+    private void DrawBuildings(RooftopTrack track, float left, float right, float bottom, Texture2D tileset,
+        Color tint, bool outline)
     {
         const int size = RooftopTrack.TileSize;
         int lastRow = (int)MathF.Ceiling(bottom / size);
@@ -352,17 +359,18 @@ public partial class WorldView : WorldLayer
                                  : panel.BodyRow;
 
                     var destination = new Rectangle((int)x0 + column * size, row * size, size, size);
-                    SpriteBatch.Draw(_tileset, destination, Tile(panelColumn, panelRow), Color.White);
+                    SpriteBatch.Draw(tileset, destination, Tile(panelColumn, panelRow), tint);
                 }
             }
 
             foreach (var window in building.Windows)
             {
                 var destination = new Rectangle((int)x0 + window.Column * size, window.Row * size, size * 2, size * 2);
-                SpriteBatch.Draw(_tileset, destination, WindowSource, Color.White);
+                SpriteBatch.Draw(tileset, destination, WindowSource, tint);
             }
 
-            DrawBuildingOutline(x0, building.WidthTiles * size, building.TopRow * size, lastRow * size + size);
+            if (outline)
+                DrawBuildingOutline(x0, building.WidthTiles * size, building.TopRow * size, lastRow * size + size);
         }
     }
 
@@ -482,6 +490,7 @@ public partial class WorldView : WorldLayer
         var countPosition = new Vector2(EssenceIconCenter.X + EssenceIconRadius + 10, EssenceIconCenter.Y);
         DrawOutlined(essence.ToString(), countPosition, new Vector2(0, _font.LineSpacing / 2f), Color.White, 0.65f);
         DrawEssenceIcon(camera, EssenceIconCenter, EssenceIconRadius);
+        DrawStageLabel(track);
         DrawCombo(_session.World.Hazards);
         DrawPopups(track);
         DrawAdaptCallout();

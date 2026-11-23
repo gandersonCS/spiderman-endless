@@ -130,11 +130,20 @@ public sealed class RooftopTrack
     private double _elapsed;
     private double _distanceOffset;     // keeps the score the same when a continue moves the runner ahead
 
-    public RooftopTrack(DeterministicRandom random)
+    public RooftopTrack(DeterministicRandom random, StageDirector stages = null)
     {
         _random = random ?? throw new ArgumentNullException(nameof(random));
+        Stages = stages;
         Generate();
     }
+
+    /// <summary>
+    /// Which stage is where, so the buildings follow each stage's layout (null = New York the whole way)
+    /// </summary>
+    public StageDirector Stages { get; }
+
+    /// <summary>The distance in meters at a track x (the same measure as <see cref="DistanceMeters"/>)</summary>
+    public double MetersAt(double trackX) => (trackX + _distanceOffset) / UnitsPerMeter;
 
     /// <summary>Buildings currently on screen or coming up, left to right</summary>
     public IReadOnlyList<Building> Buildings => _buildings;
@@ -297,12 +306,12 @@ public sealed class RooftopTrack
             _buildings.RemoveAt(0);
     }
 
-    private int PickGap()
+    private int PickGap(StageProfile profile, double meters)
     {
         // harder further along
-        float d = HazardField.DifficultyAt(_nextColumn * (double)TileSize / UnitsPerMeter);
-        float noGap = NoGapChance + (HardNoGapChance - NoGapChance) * d;
-        float smallGap = SmallGapChance + (HardSmallGapChance - SmallGapChance) * d;
+        float d = Stages?.DifficultyAt(meters) ?? HazardField.DifficultyAt(meters);
+        float noGap = profile.NoGapChance + (profile.HardNoGapChance - profile.NoGapChance) * d;
+        float smallGap = profile.SmallGapChance + (profile.HardSmallGapChance - profile.SmallGapChance) * d;
 
         float roll = _random.NextFloat();
         if (roll < noGap)
@@ -311,6 +320,8 @@ public sealed class RooftopTrack
             return _random.NextInt(SmallGapMin, SmallGapMax + 1);
         return _random.NextInt(BigGapMin, BigGapMax + 1);
     }
+
+    private static readonly StageProfile NewYork = StageDirector.ProfileFor(StageId.NewYork);
 
     private void AddBuilding()
     {
@@ -325,14 +336,37 @@ public sealed class RooftopTrack
         }
         else
         {
-            gap = PickGap();
-            width = _random.NextInt(MinWidthTiles, MaxWidthTiles + 1);
-
-            // random height but within MaxStepRows of the last roof
+            // the stage's layout where this building starts (it can be a little ahead of the
+            // stage change, since buildings are made ahead of time)
+            double meters = MetersAt(_nextColumn * (double)TileSize);
+            var profile = Stages?.ProfileAt(meters) ?? NewYork;
             int previous = _buildings[^1].TopRow;
-            int lowest = Math.Max(MinTopRow, previous - MaxStepRows);
-            int highest = Math.Min(MaxTopRow, previous + MaxStepRows);
-            top = _random.NextInt(lowest, highest + 1);
+
+            if (Stages != null && Stages.IsCalm(meters))
+            {
+                // around a stage change the ground is flat with no gaps, so he can watch the
+                // change happen. (always roll the same numbers, so the rest of the city doesn't shift)
+                _random.NextFloat();
+                gap = 0;
+                width = _random.NextInt(MinWidthTiles, MaxWidthTiles + 1);
+                top = previous;
+            }
+            else
+            {
+                gap = PickGap(profile, meters);
+                width = _random.NextInt(profile.MinWidthTiles, profile.MaxWidthTiles + 1);
+
+                // random height but within the stage's step of the last roof. A roof outside the
+                // stage's range (just after a stage change) heads back into it a step at a time
+                int step = profile.MaxStepRows;
+                int lowest = Math.Max(profile.MinTopRow, previous - step);
+                int highest = Math.Min(profile.MaxTopRow, previous + step);
+                if (lowest > highest)
+                    lowest = highest = previous < profile.MinTopRow
+                        ? Math.Min(previous + step, profile.MaxTopRow)
+                        : Math.Max(previous - step, profile.MinTopRow);
+                top = _random.NextInt(lowest, highest + 1);
+            }
         }
 
         var style = (BuildingStyle)_random.NextInt(3);

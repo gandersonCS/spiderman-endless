@@ -38,9 +38,19 @@ public class OptionsLayer : MenuLayer
             .Add(new RangeItem("Effects volume", 0, GameSettings.MaxVolume, 1,
                 () => settings.EffectsVolume, value => settings.EffectsVolume = value))
             .Add(new ToggleItem("Vibration", () => settings.Vibration, value => settings.Vibration = value))
+            // the game applies the change as soon as it's picked (see SpiderManEndlessGame.ApplyScreenMode)
+            .Add(new ChoiceItem<ScreenMode>("Display", Enum.GetValues<ScreenMode>(),
+                () => settings.ScreenMode, value => settings.ScreenMode = value, ScreenModeName))
             .Add(new ButtonItem("Controls", _ => Open(new ControlsLayer(DimBackground))))
             .Add(new ButtonItem("Back", OnCancel));
     }
+
+    private static string ScreenModeName(ScreenMode mode) => mode switch
+    {
+        ScreenMode.Windowed => "Windowed",
+        ScreenMode.FullscreenWindowed => "Fullscreen Windowed",
+        _ => "Fullscreen",
+    };
 
     /// <summary>
     /// Saves the settings when the player leaves the menu

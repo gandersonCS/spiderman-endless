@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Threading.Tasks;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Audio;
 using Microsoft.Xna.Framework.Content;
@@ -44,6 +46,12 @@ public sealed class GameAudio
     private readonly SoundCue _pylonSlam;
     private readonly SoundCue _closeCall;
     private readonly SoundCue _essenceBurst;
+    private readonly SoundCue _trainArrive;
+    private readonly ContentManager _content;
+
+    // each stage's song, loaded the first time it's needed (they're big, so not all at once).
+    // The next stage's song starts loading in the background as soon as a stage begins
+    private readonly Dictionary<StageId, Task<LoopingTrack>> _stageMusic = new();
     private TimeSpan _lastSpiderSense = TimeSpan.FromHours(-1);
 
     /// <summary>Spider sense tingles closer together than this are skipped, so a burst of threats doesn't stack up</summary>
@@ -122,8 +130,10 @@ public sealed class GameAudio
     public GameAudio(AudioManager audio, ContentManager content, GameSettings settings)
     {
         Audio = audio ?? throw new ArgumentNullException(nameof(audio));
+        _content = content;
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
 
+        IntroMusic = content.Load<SoundEffect>("Audio/Music/Intro");
         TitleMusic = content.Load<SoundEffect>("Audio/Music/Title Loading");
         MenuMusic = content.Load<SoundEffect>("Audio/Music/Title Menu");
         SubmenuMusic = content.Load<SoundEffect>("Audio/Music/Title Submenu");
@@ -139,6 +149,12 @@ public sealed class GameAudio
 
         // each run picks one of these at random. intro plays once, then it loops
         RunMusic = Array.ConvertAll(RunTracks, track => LoadLoopingTrack(content, track));
+
+        // the subway train's arrival, when one shows up down the track
+        _trainArrive = new SoundCue(audio.Effects, content.Load<SoundEffect>("Audio/Sfx/TrainArrive"))
+        {
+            MaxInstances = 1,
+        };
 
         // Gameplay sounds go on the Effects bus, which is paused along with the game
         _playerJoined = new SoundCue(audio.Effects, content.Load<SoundEffect>("Audio/Sfx/player_join"))
@@ -288,6 +304,11 @@ public sealed class GameAudio
     public AudioManager Audio { get; }
 
     /// <summary>
+    /// The music for the opening cutscene (plays once, not looped)
+    /// </summary>
+    public SoundEffect IntroMusic { get; }
+
+    /// <summary>
     /// The music for the title screen ("press any button")
     /// </summary>
     public SoundEffect TitleMusic { get; }
@@ -328,6 +349,63 @@ public sealed class GameAudio
         new("Tutorial", LoopStart: 1.0096),
     };
 
+    /// <summary>
+    /// Each stage's song (New York uses the run songs above). These rips play through once rather
+    /// than repeating, so each .wav was trimmed before its fade-out and had its last 1.5 s blended
+    /// into its first 1.5 s: jumping back to 1.5 s from the end carries straight on (see ASSETS.md)
+    /// </summary>
+    private static readonly Dictionary<StageId, LoopInfo> StageTracks = new()
+    {
+        [StageId.VenomWorld] = new("VenomWorld", LoopStart: 1.5),
+        [StageId.Subway] = new("Subway", LoopStart: 1.5),
+        [StageId.Oscorp] = new("Mothership In", LoopStart: 1.5),
+        [StageId.Grid] = new("Tech Lab", LoopStart: 1.5),
+        [StageId.Underwater] = new("Underwater", LoopStart: 1.5),
+        [StageId.Future] = new("Action A 2099", LoopStart: 1.5),
+    };
+
+    /// <summary>How long the music takes to cross-fade into a new stage's song</summary>
+    public static readonly TimeSpan StageMusicFade = TimeSpan.FromSeconds(2.5);
+
+    /// <summary>Starts loading the song for the stage after the one the run is in (call when a run starts)</summary>
+    public void PreloadNextStageMusic(World world) => PreloadStageMusic(world.Stages.NextStage);
+
+    /// <summary>Starts loading a stage's song in the background, if it isn't already</summary>
+    private Task<LoopingTrack> PreloadStageMusic(StageId stage)
+    {
+        if (!StageTracks.TryGetValue(stage, out var info))
+            return null;
+        if (!_stageMusic.TryGetValue(stage, out var task))
+        {
+            task = Task.Run(() => LoadLoopingTrack(_content, info));
+            _stageMusic[stage] = task;
+        }
+        return task;
+    }
+
+    /// <summary>
+    /// A new stage: cross-fade into its song (New York gets one of the run songs again), and start
+    /// loading the song for the stage after it
+    /// </summary>
+    private void PlayStageMusic(StageId stage, World world)
+    {
+        if (stage == StageId.NewYork)
+            PlayGameMusic(StageMusicFade);
+        else if (PreloadStageMusic(stage) is Task<LoopingTrack> load)
+        {
+            try
+            {
+                Audio.MusicPlayer.Play(load.Result, StageMusicFade);    // usually loaded long ago
+            }
+            catch (Exception)
+            {
+                // a missing or broken song file shouldn't stop the game: keep the music that's playing
+            }
+        }
+
+        PreloadStageMusic(world.Stages.NextStage);
+    }
+
     private static LoopingTrack LoadLoopingTrack(ContentManager content, LoopInfo info)
     {
         // these .wavs get copied as-is by the content builder instead of built, so we read them straight from disk
@@ -336,6 +414,17 @@ public sealed class GameAudio
         return LoopingTrack.FromWav(stream, TimeSpan.FromSeconds(info.LoopStart),
             info.LoopEnd is double end ? TimeSpan.FromSeconds(end) : null);
     }
+
+    /// <summary>
+    /// Starts the intro cutscene's music right away. It plays once; the title music cross-fades
+    /// in over the end of it
+    /// </summary>
+    public void PlayIntroMusic() => Audio.MusicPlayer.Play(IntroMusic, TimeSpan.Zero, loop: false);
+
+    /// <summary>
+    /// The web shot sound, for web shots outside the game (e.g. in the intro cutscene)
+    /// </summary>
+    public void PlayWebShoot() => _webShoot.Play();
 
     /// <summary>
     /// Cross-fades to the title screen music (if it isn't already playing)
@@ -393,7 +482,9 @@ public sealed class GameAudio
     /// Cross-fades into a random run song. Never picks the same one as last run so it doesn't get
     /// repetitive. Plays the intro first, then loops without the intro.
     /// </summary>
-    public void PlayGameMusic()
+    public void PlayGameMusic() => PlayGameMusic(null);
+
+    private void PlayGameMusic(TimeSpan? fade)
     {
         int next;
         if (_lastRunTrack < 0)
@@ -406,7 +497,7 @@ public sealed class GameAudio
         }
 
         _lastRunTrack = next;
-        Audio.MusicPlayer.Play(RunMusic[next]);
+        Audio.MusicPlayer.Play(RunMusic[next], fade);
     }
 
     /// <summary>
@@ -420,6 +511,12 @@ public sealed class GameAudio
 
         switch (gameEvent)
         {
+            case StageChanged changed:
+                PlayStageMusic(changed.To, world);
+                break;
+            case TrainIncoming:
+                _trainArrive.Play();
+                break;
             case PlayerJoined joined:
                 var avatar = world.FindPlayer(joined.Player);
                 _playerJoined.Play(pan: avatar != null ? PanFor(avatar.Position) : 0f);

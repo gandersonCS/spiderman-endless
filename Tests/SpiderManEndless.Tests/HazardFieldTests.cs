@@ -491,7 +491,8 @@ public class HazardFieldTests
 
         double air = counts.Where(c => HazardField.IsAirUnit(c.Key)).Sum(c => c.Value) / (double)picks;
         Assert.InRange(air, expectedAir - 0.04, expectedAir + 0.04);
-        foreach (var kind in Enum.GetValues<HazardField.SpawnKind>())
+        // (trains only run in the subway)
+        foreach (var kind in Enum.GetValues<HazardField.SpawnKind>().Where(k => k != HazardField.SpawnKind.Train))
             Assert.True(counts.GetValueOrDefault(kind) > picks * 0.04, $"{kind}: {counts.GetValueOrDefault(kind)} of {picks}");
     }
 

@@ -41,7 +41,7 @@ public sealed class HazardSprites
     /// A copy of a sprite with every pixel white, keeping its alpha, so it can be tinted any
     /// color. Falls back to the sprite itself if it isn't in a format we can read.
     /// </summary>
-    private static Texture2D Silhouette(Texture2D source)
+    internal static Texture2D Silhouette(Texture2D source)
     {
         if (source.Format != SurfaceFormat.Color)
             return source;

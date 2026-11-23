@@ -320,6 +320,7 @@ public sealed class HazardField
     private readonly List<Bullet> _bullets = new();
     private readonly List<Pylon> _pylons = new();
     private readonly List<PumpkinBomb> _pumpkins = new();
+    private readonly List<Train> _trains = new();
     private int _nextId;
     private float _spawnIn = EasySpawnSeconds;
     private double _lastScrollX;
@@ -337,6 +338,16 @@ public sealed class HazardField
     public IReadOnlyList<Bullet> Bullets => _bullets;
     public IReadOnlyList<Pylon> Pylons => _pylons;
     public IReadOnlyList<PumpkinBomb> Pumpkins => _pumpkins;
+    public IReadOnlyList<Train> Trains => _trains;
+
+    /// <summary>
+    /// Which stage is where (null = New York the whole way, like before stages). Decides the mix
+    /// of hazards, the calm stretch around each stage change, and the difficulty
+    /// </summary>
+    public StageDirector Stages { get; internal set; }
+
+    /// <summary>The rules of the stage he's in right now</summary>
+    public StageProfile Profile { get; private set; } = StageDirector.ProfileFor(StageId.NewYork);
 
     /// <summary>
     /// Distance the spawning starts at. Normally <see cref="GraceMeters"/>; tests turn it down
@@ -497,7 +508,9 @@ public sealed class HazardField
         _lastScrollX = track.ScrollX;
         _hasLastScroll = true;
 
-        _difficulty = DifficultyAt(track.DistanceMeters);
+        double meters = track.DistanceMeters;
+        _difficulty = Stages?.DifficultyAt(meters) ?? DifficultyAt(meters);
+        Profile = Stages?.ProfileAt(meters) ?? Profile;
         bool alive = runner.State != RunnerState.Dead;
 
         if (ComboSecondsLeft > 0)
@@ -515,13 +528,16 @@ public sealed class HazardField
             UpdateTutorialBoards(track, events, tick);
         }
 
-        if (alive && track.IsScrolling && track.DistanceMeters >= StartMeters)
+        // nothing new around a stage change: what's out finishes up, then the new stage starts fresh
+        bool calm = Stages?.IsCalm(meters) ?? false;
+        if (alive && track.IsScrolling && meters >= StartMeters && !calm)
             RunDirector(track, runner, events, tick, dt);
 
         UpdateEnemies(track, runner, essence, events, tick, dt, scrollDelta, alive);
         UpdateBullets(track, runner, essence, events, tick, dt, scrollDelta);
         UpdatePylons(track, runner, essence, events, tick, dt);
         UpdatePumpkins(track, runner, essence, events, tick, dt, scrollDelta);
+        UpdateTrains(track, runner, essence, events, tick, dt);
 
         if (runner.State == RunnerState.Dead)
         {
@@ -553,6 +569,7 @@ public sealed class HazardField
         _pylons.RemoveAll(p => p.X < clearTo);
         _pumpkins.Clear();
         _bullets.Clear();
+        _trains.Clear();
         _spawnIn = 2f;
         _hasLastScroll = false;
         Combo = 0;
@@ -571,6 +588,7 @@ public sealed class HazardField
     internal void Add(Bullet bullet) => _bullets.Add(bullet);
     internal void Add(Pylon pylon) => _pylons.Add(pylon);
     internal void Add(PumpkinBomb bomb) => _pumpkins.Add(bomb);
+    internal void Add(Train train) => _trains.Add(train);
     internal int NextId() => _nextId++;
     internal void SetAirShare(float share) => AirShare = share;
     internal void SetFocus(TaskForceFocus focus) => Focus = focus;
@@ -604,6 +622,10 @@ public sealed class HazardField
     internal void UpdateFocus(RooftopTrack track, EventQueue<GameEvent> events, long tick)     // internal for tests
     {
         if (track.DistanceMeters < Math.Max(StartMeters, FocusStartMeters))
+            return;
+
+        // no task force here (the subway): nothing to announce
+        if (Profile.RooftopSoldierWeight <= 0 && Profile.FlyerWeight <= 0)
             return;
 
         // only a clear preference counts. In between, the task force stays as it is
@@ -661,13 +683,17 @@ public sealed class HazardField
             if (!pylon.IsFalling)
                 track.AddPlatform(new Platform(pylon.X - Pylon.HalfWidth, pylon.X + Pylon.HalfWidth, pylon.Top));
         }
+
+        // so is the roof of a train
+        foreach (var train in _trains)
+            track.AddPlatform(new Platform(train.X, train.X + train.Length, train.Top));
     }
 
     // ================================================================================
     // spawn director
     // ================================================================================
 
-    internal enum SpawnKind { RooftopSoldier, Flyer, GroundPylon, FallingPylon, PumpkinBomb }
+    internal enum SpawnKind { RooftopSoldier, Flyer, GroundPylon, FallingPylon, PumpkinBomb, Train }
 
     private void RunDirector(RooftopTrack track, Runner runner, EventQueue<GameEvent> events, long tick, float dt)
     {
@@ -682,15 +708,18 @@ public sealed class HazardField
 
         // the first thing of the run is always a normal soldier on a roof (what the last board
         // was about). After that, the director picks
-        var kind = !_firstSpawnDone ? SpawnKind.RooftopSoldier : PickSpawn(d);
+        var profile = Profile;
+        // (only in New York: a run that starts anywhere else, like a test, just gets the stage's mix)
+        var kind = !_firstSpawnDone && profile.Id == StageId.NewYork ? SpawnKind.RooftopSoldier : PickSpawn(d, profile);
 
         bool spawned = kind switch
         {
             SpawnKind.RooftopSoldier => TrySpawnRooftopSoldier(track, d),
             SpawnKind.Flyer => TrySpawnFlyer(track, d),
-            SpawnKind.GroundPylon => TrySpawnGroundPylon(track),
-            SpawnKind.FallingPylon => TrySpawnFallingPylon(track, runner, d, events, tick),
+            SpawnKind.GroundPylon => !TrainComing(track) && TrySpawnGroundPylon(track),
+            SpawnKind.FallingPylon => !TrainComing(track) && TrySpawnFallingPylon(track, runner, d, events, tick),
             SpawnKind.PumpkinBomb => TrySpawnPumpkin(track, runner, d, events, tick),
+            SpawnKind.Train => TrySpawnTrain(track, runner, d, events, tick),
             _ => false,
         };
 
@@ -698,35 +727,29 @@ public sealed class HazardField
         // a surge comes quicker
         if (spawned)
             _firstSpawnDone = true;
-        float gap = Lerp(EasySpawnSeconds, HardSpawnSeconds, d) * _random.NextFloat(0.75f, 1.25f);
+        float gap = Lerp(EasySpawnSeconds, HardSpawnSeconds, d) * _random.NextFloat(0.75f, 1.25f)
+                    * profile.SpawnIntervalScale;
         _spawnIn = !spawned ? 0.2f : gap;
     }
 
 
-    internal SpawnKind PickSpawn(float d)
+    internal SpawnKind PickSpawn(float d) => PickSpawn(d, StageDirector.ProfileFor(StageId.NewYork));
+
+    internal SpawnKind PickSpawn(float d, StageProfile profile)
     {
         // first: air unit or ground unit, split by the task force's focus (70/30 one way or the
         // other, 50/50 before it adapts). Every kind can still show up either way
-        bool air = _random.NextFloat() < AirUnitChance;
-        Span<float> weights = stackalloc float[5];
-        if (air)
-        {
-            // air units: flyers, pumpkin bombs, falling pylons (the last two ease in after a bit;
-            // until then every air unit is a flyer)
-            weights[(int)SpawnKind.Flyer] = 2f;
-            weights[(int)SpawnKind.FallingPylon] = d < FallingPylonStartDifficulty ? 0 : 1f + d;
-            weights[(int)SpawnKind.PumpkinBomb] = !PumpkinBombsEnabled || d < PumpkinStartDifficulty ? 0 : 1f + d;
-        }
-        else
-        {
-            // ground units: soldiers on the roofs (some shielded) and pylons on the roofs
-            weights[(int)SpawnKind.RooftopSoldier] = 2.5f;
-            weights[(int)SpawnKind.GroundPylon] = 1.2f;
-        }
+        bool air = _random.NextFloat() < Math.Clamp(AirUnitChance * profile.AirUnitScale, 0f, 1f);
+        Span<float> weights = stackalloc float[6];
+        float total = FillWeights(weights, air, d, profile);
 
-        float total = 0;
-        foreach (float w in weights)
-            total += w;
+        // a stage with nothing on this side (the subway has no air units but the falling
+        // stalactites, say): use the other side
+        if (total <= 0)
+        {
+            air = !air;
+            total = FillWeights(weights, air, d, profile);
+        }
 
         float roll = _random.NextFloat() * total;
         for (int i = 0; i < weights.Length; i++)
@@ -738,8 +761,40 @@ public sealed class HazardField
         return air ? SpawnKind.Flyer : SpawnKind.RooftopSoldier;
     }
 
+    /// <summary>Spawn weights for one side (air or ground units), adjusted for the stage. Returns their total</summary>
+    private static float FillWeights(Span<float> weights, bool air, float d, StageProfile profile)
+    {
+        weights.Clear();
+        bool early = profile.EverythingFromStart;
+        if (air)
+        {
+            // air units: flyers, pumpkin bombs, falling pylons (the last two ease in after a bit;
+            // until then every air unit is a flyer)
+            weights[(int)SpawnKind.Flyer] = 2f * profile.FlyerWeight;
+            weights[(int)SpawnKind.FallingPylon] = !early && d < FallingPylonStartDifficulty ? 0
+                : (1f + d) * profile.FallingPylonWeight;
+            weights[(int)SpawnKind.PumpkinBomb] = !PumpkinBombsEnabled || (!early && d < PumpkinStartDifficulty) ? 0
+                : (1f + d) * profile.PumpkinWeight;
+        }
+        else
+        {
+            // ground units: soldiers on the roofs (some shielded), pylons on the roofs, and trains
+            weights[(int)SpawnKind.RooftopSoldier] = 2.5f * profile.RooftopSoldierWeight;
+            weights[(int)SpawnKind.GroundPylon] = 1.2f * profile.GroundPylonWeight;
+            weights[(int)SpawnKind.Train] = (1f + d) * profile.TrainWeight;
+        }
+
+        float total = 0;
+        foreach (float w in weights)
+            total += w;
+        return total;
+    }
+
     /// <summary>True for the kinds that are air units (flyers, pumpkin bombs, falling pylons)</summary>
     internal static bool IsAirUnit(SpawnKind kind) => kind is SpawnKind.Flyer or SpawnKind.PumpkinBomb or SpawnKind.FallingPylon;
+
+    /// <summary>The most a stage can raise the shield chance to</summary>
+    public const float MaxShieldChance = 0.75f;
 
     /// <summary>Track x just off the right side of the screen</summary>
     private static double SpawnX(RooftopTrack track) => track.ScrollX + World.Width + SpawnAhead;
@@ -752,7 +807,8 @@ public sealed class HazardField
         // shielded soldiers hold their ground and never shoot; of the rest, shooters hold their
         // ground and the others run at you
         // (always roll, so the random numbers line up the same either way)
-        bool shielded = _random.Chance(Lerp(EasyShieldChance, HardShieldChance, d)) && _firstSpawnDone;
+        float shieldChance = MathF.Min(MaxShieldChance, Lerp(EasyShieldChance, HardShieldChance, d) * Profile.ShieldScale);
+        bool shielded = _random.Chance(shieldChance) && _firstSpawnDone;
         bool shooter = !shielded && _random.Chance(Lerp(EasyShooterChance, HardShooterChance, d));
         float speed = shooter || shielded ? 0 : Lerp(EasyRunnerSpeed, HardRunnerSpeed, d) * _random.NextFloat(0.7f, 1.1f);
         var enemy = new Enemy(_nextId++, EnemyKind.Rooftop, shooter, x, roof, speed)
@@ -779,8 +835,22 @@ public sealed class HazardField
 
         float speed = Lerp(EasyFlyerSpeed, HardFlyerSpeed, d) * _random.NextFloat(0.8f, 1.15f);
         _enemies.Add(new Enemy(_nextId++, EnemyKind.Flyer, shooter, x, feetY, speed));
+
+        // a swarm (VenomWorld): the rest of the group trails behind, up and down from the first,
+        // and none of them shoot, so it's a lot to punch through but never a wall of bullets
+        for (int i = 1; i < Profile.FlyerGroup; i++)
+        {
+            float offset = (i % 2 == 1 ? -1 : 1) * SwarmSpread * ((i + 1) / 2);
+            float y = Math.Clamp(feetY + offset, Enemy.BodyHeight + 20, roof - MinFlyerAboveRoof * 0.6f);
+            _enemies.Add(new Enemy(_nextId++, EnemyKind.Flyer, false, x + SwarmSpacing * i, y, speed * 1.05f));
+        }
         return true;
     }
+
+    /// <summary>In a swarm, each flyer trails this far behind the one before...</summary>
+    public const float SwarmSpacing = 85f;
+    /// <summary>...and this far above or below the first</summary>
+    public const float SwarmSpread = 46f;
 
     private bool TrySpawnGroundPylon(RooftopTrack track)
     {
@@ -897,9 +967,10 @@ public sealed class HazardField
         for (int step = 0; step < 16; step++)
         {
             double candidate = from + step * size;
+            float margin = Profile.RoofMarginScale;
             if (BuildingAt(track, candidate, out int gap) is Building building
-                && candidate - building.StartColumn * (double)size >= LandingTiles(gap) * size
-                && building.EndColumn * (double)size - candidate >= MinTilesFromRoofEnd * size
+                && candidate - building.StartColumn * (double)size >= LandingTiles(gap) * size * margin
+                && building.EndColumn * (double)size - candidate >= MinTilesFromRoofEnd * size * margin
                 && !GroundClutterNear(candidate, MinGroundSpacing))
             {
                 x = candidate;
@@ -1444,6 +1515,120 @@ public sealed class HazardField
     }
 
     // ================================================================================
+    // subway trains
+    // ================================================================================
+
+    /// <summary>How fast a train comes at him on top of the scrolling, easiest and hardest</summary>
+    public const float EasyTrainSpeed = 200f;
+    public const float HardTrainSpeed = 420f;
+
+    /// <summary>A train shows up this far past the right edge of the screen (the spider sense gives the warning)</summary>
+    public const float TrainSpawnAhead = 260f;
+
+    /// <summary>Most cars behind the engine, easiest and hardest</summary>
+    public const int EasyMaxCars = 1;
+    public const int HardMaxCars = 3;
+
+    /// <summary>True while a train is still coming (its back end hasn't gone past him yet)</summary>
+    private bool TrainComing(RooftopTrack track)
+    {
+        foreach (var train in _trains)
+        {
+            if (train.X + train.Length > track.RunnerTrackX - 40)
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Sends a train down the track at him. Only on level track (with nothing standing on it
+    /// between him and the train, since the train would go right through it), one train at a
+    /// time, and only while he isn't already dealing with something else
+    /// </summary>
+    internal bool TrySpawnTrain(RooftopTrack track, Runner runner, float d, EventQueue<GameEvent> events, long tick)
+    {
+        if (CountThreats() >= MaxThreats || _trains.Count > 0)
+            return false;
+
+        double x = track.ScrollX + World.Width + TrainSpawnAhead;
+        if (track.RoofAt(x) is not float ground || track.RoofAt(track.RunnerTrackX) != ground)
+            return false;
+
+        // the whole way between him and the train has to be the same height (gaps are fine, the
+        // train runs over them), and clear
+        int maxCars = (int)MathF.Round(Lerp(EasyMaxCars, HardMaxCars, d));
+        int cars = _random.NextInt(0, maxCars + 1);
+        double back = x + Train.LengthFor(cars);
+        for (double at = track.RunnerTrackX - 200; at <= back; at += RooftopTrack.TileSize)
+        {
+            if (track.RoofAt(at) is float roof && roof != ground)
+                return false;
+        }
+        foreach (var pylon in _pylons)
+        {
+            if (pylon.X > track.RunnerTrackX - 60)
+                return false;
+        }
+        foreach (var enemy in _enemies)
+        {
+            if (enemy.Kind == EnemyKind.Rooftop && enemy.X > track.RunnerTrackX - 60)
+                return false;
+        }
+
+        float speed = Lerp(EasyTrainSpeed, HardTrainSpeed, d) * _random.NextFloat(0.9f, 1.1f);
+        _trains.Add(new Train(_nextId++, x, ground, cars, speed));
+        events.Raise(new TrainIncoming(tick, x));
+        events.Raise(new SpiderSenseTriggered(tick, ThreatKind.Train));
+        return true;
+    }
+
+    private void UpdateTrains(RooftopTrack track, Runner runner, EssenceField essence, EventQueue<GameEvent> events,
+        long tick, float dt)
+    {
+        foreach (var train in _trains)
+        {
+            train.Age += dt;
+            train.X -= train.Speed * dt;
+
+            if (runner.State == RunnerState.Dead)
+                continue;
+
+            var box = train.Box;
+            var lethal = LethalBox(track, runner);
+            bool onTop = runner.FeetY <= train.Top + Runner.StepTolerance;
+
+            if (lethal.Overlaps(box) && !onTop)
+            {
+                // caught the front just below the roof: pop him up onto it (like a pylon)
+                if (runner.FeetY <= train.Top + VaultReach)
+                {
+                    runner.VaultOnto(track, train.Top);
+                    continue;
+                }
+                if (!IsInvulnerable)
+                {
+                    Kill(track, runner, RunEndReason.HitTrain, train.X, train.Top + Train.Height / 2);
+                    continue;
+                }
+            }
+
+            // jumping or swinging over the front with not much room to spare is a close call
+            if (!train.Passed)
+            {
+                if (box.Left < lethal.Left)
+                {
+                    train.Passed = true;
+                    CloseCall(train.Closest, train.X, train.Top, track, runner, essence, events, tick);
+                }
+                else if (!onTop)
+                {
+                    train.Closest = MathF.Min(train.Closest, RunnerBox(track, runner).DistanceTo(box));
+                }
+            }
+        }
+    }
+
+    // ================================================================================
     // shared
     // ================================================================================
 
@@ -1538,6 +1723,11 @@ public sealed class HazardField
                 count++;
         }
         count += _pumpkins.Count;
+        foreach (var train in _trains)
+        {
+            if (!train.Passed)
+                count++;
+        }
         return count;
     }
 
@@ -1598,6 +1788,15 @@ public sealed class HazardField
             if (pylon.IsFalling)
                 Consider(pylon.X, pylon.Y - Pylon.Height / 2, pylon.FallProgress);
         }
+        foreach (var train in _trains)
+        {
+            // a train coming, more urgent the closer it gets, until he's on it or it's gone by
+            if (!train.Passed && runner.FeetY > train.Top + Runner.StepTolerance)
+            {
+                float closeness = Math.Clamp(1 - (float)(train.X - headX) / 900f, 0f, 1f);
+                Consider(Math.Max(train.X, headX + 40), train.Top + 10, 0.45f + 0.55f * closeness);
+            }
+        }
         foreach (var bomb in _pumpkins)
         {
             // only launched bombs whose line goes through him, coming at him until they've gone past
@@ -1630,5 +1829,6 @@ public sealed class HazardField
         double behind = track.ScrollX - 200;
         _enemies.RemoveAll(e => e.X < behind || e.Y > World.Height + 300);
         _pylons.RemoveAll(p => p.X < behind);
+        _trains.RemoveAll(t => t.X + t.Length < behind);
     }
 }

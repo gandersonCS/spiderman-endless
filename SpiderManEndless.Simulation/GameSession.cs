@@ -41,6 +41,14 @@ public sealed class GameSession : ISimulation
         World = new World(seed);
     }
 
+    private bool _skipStageRequested;
+
+    /// <summary>
+    /// For testing stages (the debug key): on the next tick, start the change to the next stage
+    /// right away instead of waiting for the end of this one
+    /// </summary>
+    public void RequestStageSkip() => _skipStageRequested = true;
+
     /// <inheritdoc/>
     public void AddPlayer(PlayerId player)
     {
@@ -75,6 +83,16 @@ public sealed class GameSession : ISimulation
         }
 
         World.Track.Advance(dt);
+
+        // a debug skip (asked for between ticks) starts the change to the next stage now
+        if (_skipStageRequested)
+        {
+            _skipStageRequested = false;
+            if (World.Runner.State != RunnerState.Dead)
+                World.Stages.SkipToNextStage(World.Track.DistanceMeters);
+        }
+        World.Stages.Update(World.Track.DistanceMeters, Events, context.Tick);
+
         var runnerInput = new RunnerInput(jumpPressed, jumpDown, attackPressed);
         bool wantsContinue = World.Runner.Update(runnerInput, World.Track, dt, Events, context.Tick);
 

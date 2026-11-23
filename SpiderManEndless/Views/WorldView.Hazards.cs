@@ -154,11 +154,11 @@ public partial class WorldView
                 continue;
 
             // the light pulses; faster while it's falling at you
+            var art = PylonArtFor(pylon, track);
             float rate = pylon.IsFalling ? 20 : 7;
             int frame = (int)(pylon.Age * rate + pylon.X * 0.01) % HazardSprites.PylonFrames;
-            SpriteBatch.Draw(_hazardSprites.Pylon, new Vector2(MathF.Round(x), MathF.Round(pylon.Y)),
-                HazardSprites.PylonFrame(frame), Color.White, 0, HazardSprites.PylonBottom, HazardSprites.PylonScale,
-                SpriteEffects.None, 0);
+            SpriteBatch.Draw(art.Texture, new Vector2(MathF.Round(x), MathF.Round(pylon.Y)),
+                art.Frame(frame), Color.White, 0, art.Bottom, art.Scale, SpriteEffects.None, 0);
         }
 
         foreach (var bomb in hazards.Pumpkins)
@@ -178,9 +178,26 @@ public partial class WorldView
             float x = (float)(enemy.X - track.ScrollX);
             if (x < left - 60 || x > right + 60)
                 continue;
-            DrawEnemy(enemy, x);
+            DrawEnemy(enemy, x, SoldierTextureFor(enemy.X, track));
         }
     }
+
+    /// <summary>The pylon art for the stage a pylon is in</summary>
+    private PylonArt PylonArtFor(Pylon pylon, RooftopTrack track)
+    {
+        var art = ArtAt(track.MetersAt(pylon.X));
+        if (art != null)
+            return art.PylonFor(pylon);
+        _cityPylon ??= new PylonArt(_hazardSprites.Pylon, HazardSprites.PylonFrameSize, HazardSprites.PylonFrameSize,
+            HazardSprites.PylonScale);
+        return _cityPylon;
+    }
+
+    private PylonArt _cityPylon;
+
+    /// <summary>The task force's look for the stage a soldier is in (symbiotes in VenomWorld, and so on)</summary>
+    private Texture2D SoldierTextureFor(double x, RooftopTrack track)
+        => ArtAt(track.MetersAt(x))?.Soldier ?? _hazardSprites.Soldier;
 
     /// <summary>
     /// A soft red glow traced around pylons and pumpkin bombs, so you can tell at a glance they
@@ -197,15 +214,16 @@ public partial class WorldView
         var inner = DangerOutline * (0.55f * pulse);
         var outer = DangerOutline * (0.18f * pulse);
 
-        void Outline(Texture2D texture, Vector2 at, Rectangle? source, float rotation, Vector2 origin, float scale)
+        void Outline(Texture2D texture, Vector2 at, Rectangle? source, float rotation, Vector2 origin, float scale,
+            SpriteEffects effects = SpriteEffects.None)
         {
             for (int i = 0; i < 8; i++)
             {
                 float angle = i * MathF.PI / 4;
                 var direction = new Vector2(MathF.Cos(angle), MathF.Sin(angle));
-                SpriteBatch.Draw(texture, at + direction * 4, source, outer, rotation, origin, scale, SpriteEffects.None, 0);
+                SpriteBatch.Draw(texture, at + direction * 4, source, outer, rotation, origin, scale, effects, 0);
                 if (i % 2 == 0)
-                    SpriteBatch.Draw(texture, at + direction * 2, source, inner, rotation, origin, scale, SpriteEffects.None, 0);
+                    SpriteBatch.Draw(texture, at + direction * 2, source, inner, rotation, origin, scale, effects, 0);
             }
         }
 
@@ -214,10 +232,11 @@ public partial class WorldView
             float x = (float)(pylon.X - track.ScrollX);
             if (x < left - 40 || x > right + 40)
                 continue;
+            var art = PylonArtFor(pylon, track);
             float rate = pylon.IsFalling ? 20 : 7;
             int frame = (int)(pylon.Age * rate + pylon.X * 0.01) % HazardSprites.PylonFrames;
-            Outline(_hazardSprites.PylonSilhouette, new Vector2(MathF.Round(x), MathF.Round(pylon.Y)),
-                HazardSprites.PylonFrame(frame), 0, HazardSprites.PylonBottom, HazardSprites.PylonScale);
+            Outline(art.Silhouette, new Vector2(MathF.Round(x), MathF.Round(pylon.Y)),
+                art.Frame(frame), 0, art.Bottom, art.Scale);
         }
 
         foreach (var bomb in hazards.Pumpkins)
@@ -232,9 +251,8 @@ public partial class WorldView
         Rebegin(camera, BlendState.AlphaBlend, SamplerState.PointClamp);
     }
 
-    private void DrawEnemy(Enemy enemy, float x)
+    private void DrawEnemy(Enemy enemy, float x, Texture2D texture)
     {
-        var texture = _hazardSprites.Soldier;
 
         if (enemy.IsKnocked)
         {

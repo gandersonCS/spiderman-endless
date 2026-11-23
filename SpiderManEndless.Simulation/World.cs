@@ -65,6 +65,9 @@ public sealed class World
     /// </summary>
     public HazardField Hazards { get; private set; }
 
+    /// <summary>Which stage the run is in, and when it changes</summary>
+    public StageDirector Stages { get; private set; }
+
     /// <summary>Most continues a single run can use</summary>
     public const int MaxContinues = 4;
 
@@ -90,7 +93,10 @@ public sealed class World
     {
         Random = new DeterministicRandom(seed);
         Wanderer = new Wanderer(new Vector2(100, 100), new Vector2(Width / 2, 200));
-        Track = new RooftopTrack(Random);
+
+        // the stage order gets its own RNG too, so stages didn't change what city a seed makes
+        Stages = new StageDirector(new DeterministicRandom(seed ^ StageSeedMix));
+        Track = new RooftopTrack(Random, Stages);
         Runner = new Runner(Track);
 
         // orbs get their own RNG (based off the seed) so adding them didn't change what city a
@@ -98,11 +104,12 @@ public sealed class World
         Essence = new EssenceField(new DeterministicRandom(seed ^ EssenceSeedMix));
 
         // hazards get their own RNG too, so they don't change the city or the orbs
-        Hazards = new HazardField(new DeterministicRandom(seed ^ HazardSeedMix));
+        Hazards = new HazardField(new DeterministicRandom(seed ^ HazardSeedMix)) { Stages = Stages };
     }
 
     private const ulong EssenceSeedMix = 0x9E3779B97F4A7C15;
     private const ulong HazardSeedMix = 0xD1B54A32D192ED03;
+    private const ulong StageSeedMix = 0x94D049BB133111EB;
 
     /// <summary>
     /// Finds the avatar belonging to the player, or null if they have none
@@ -137,13 +144,17 @@ public sealed class World
     /// </summary>
     internal void Restart()
     {
-        Track = new RooftopTrack(Random);
+        // the new run's stage order comes from the same number as the buildings' first roll, so
+        // it doesn't take anything extra out of the random stream
+        ulong stageSeed = Random.State ^ StageSeedMix;
+        Stages = new StageDirector(new DeterministicRandom(stageSeed));
+        Track = new RooftopTrack(Random, Stages);
         Runner = new Runner(Track);
         ContinuesUsed = 0;
         ulong essenceSeed = ((ulong)Random.NextUInt() << 32) | Random.NextUInt();
         Essence = new EssenceField(new DeterministicRandom(essenceSeed ^ EssenceSeedMix));
         ulong hazardSeed = ((ulong)Random.NextUInt() << 32) | Random.NextUInt();
-        Hazards = new HazardField(new DeterministicRandom(hazardSeed ^ HazardSeedMix));
+        Hazards = new HazardField(new DeterministicRandom(hazardSeed ^ HazardSeedMix)) { Stages = Stages };
     }
 
     internal PlayerAvatar AddPlayer(PlayerId player)

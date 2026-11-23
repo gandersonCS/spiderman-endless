@@ -1,3 +1,4 @@
+using System;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Input;
 
@@ -45,8 +46,25 @@ public class InputState
             _polledGamePads[i] = GamePad.GetState(i, GamePadDeadZone.None);
         }
 
-        Update(Keyboard.GetState(), Mouse.GetState(), _polledGamePads);
+        var mouse = Mouse.GetState();
+        if (MouseTransform != null)
+        {
+            // e.g. the game draws at a fixed size and scales up to the window: put the mouse in
+            // the game's coordinates, so menus and buttons don't need to know about the scaling
+            var position = MouseTransform(mouse.Position);
+            mouse = new MouseState(position.X, position.Y, mouse.ScrollWheelValue, mouse.LeftButton,
+                mouse.MiddleButton, mouse.RightButton, mouse.XButton1, mouse.XButton2,
+                mouse.HorizontalScrollWheelValue);
+        }
+
+        Update(Keyboard.GetState(), mouse, _polledGamePads);
     }
+
+    /// <summary>
+    /// Converts the mouse position from window pixels to the game's own coordinates when the
+    /// devices are read (null leaves it in window pixels)
+    /// </summary>
+    public Func<Point, Point> MouseTransform { get; set; }
 
     private readonly GamePadState[] _polledGamePads = new GamePadState[MaxGamePads];
 

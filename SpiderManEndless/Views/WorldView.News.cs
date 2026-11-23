@@ -250,7 +250,7 @@ public partial class WorldView
 
         // the same drawing as the real thing (DrawSpiderMan is run again for real later this
         // frame, which resets what it remembers for the invulnerable glow)
-        DrawBuildings(track, look.X - halfWidth - 40, look.X + halfWidth + 40, look.Y + halfHeight + 40);
+        DrawStageBuildings(track, look.X - halfWidth - 40, look.X + halfWidth + 40, look.Y + halfHeight + 40);
         DrawSpiderMan(track, runner);
 
         Rebegin(camera, BlendState.AlphaBlend, SamplerState.PointClamp);

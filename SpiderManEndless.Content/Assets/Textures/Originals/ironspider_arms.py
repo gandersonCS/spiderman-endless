@@ -9,7 +9,7 @@ Each frame sits centered in its cell: offset = ((CELL_W - w) // 2, (CELL_H - h) 
 import sys, json, math
 from PIL import Image
 from ironspider_frames import F
-emb={k:v for k,v in json.load(open(sys.argv[1])).items() if not k.startswith('_')}; out=sys.argv[2]
+emb={k:v['torso'] for k,v in json.load(open(sys.argv[1])).items() if not k.startswith('_')}; out=sys.argv[2]
 CELL_W, CELL_H = 96, 112
 ROWS=[('jab',7,[0.35,0.75,1,1,1,0.6,0.25]),
       ('kick',7,[0.35,0.75,1,1,1,0.6,0.25]),

@@ -108,7 +108,8 @@ public abstract class WorldLayer : Layer
 
     private void ArrangeViews()
     {
-        var screen = Game.GraphicsDevice.PresentationParameters.Bounds;
+        // the viewport, not the back buffer, so this works when drawing into a render target
+        var screen = Game.GraphicsDevice.Viewport.Bounds;
         var areas = Layout.Arrange(screen, Cameras.Count);
         for (int i = 0; i < Cameras.Count; i++)
             Cameras[i].Viewport = areas[i];

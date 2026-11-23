@@ -59,6 +59,8 @@ public enum ThreatKind
     ShieldedSoldier,
     /// <summary>A pumpkin bomb flying in from the right</summary>
     PumpkinBomb,
+    /// <summary>A subway train coming down the track at him (jump onto it or swing over)</summary>
+    Train,
 }
 
 /// <summary>
@@ -240,6 +242,7 @@ public sealed class Pylon
 
     internal Pylon(double x, float y, float roofY, float fallSeconds)
     {
+        WasDropped = fallSeconds > 0;
         X = x;
         Y = y;
         RoofY = roofY;
@@ -259,6 +262,9 @@ public sealed class Pylon
 
     /// <summary>True while it's still dropping</summary>
     public bool IsFalling { get; internal set; }
+
+    /// <summary>True if it dropped from the sky (or the tunnel roof), false if it started on the roof</summary>
+    public bool WasDropped { get; }
 
     /// <summary>How long the drop takes in total (0 for one that started on the roof)</summary>
     public float FallSeconds { get; }
@@ -330,5 +336,69 @@ public sealed class PumpkinBomb
     public float Age { get; internal set; }
 
     /// <summary>Closest it got to blowing him up (distance minus the blast radius), for close calls</summary>
+    internal float Closest { get; set; } = float.MaxValue;
+}
+
+/// <summary>
+/// A subway train coming down the track at him (the subway's big obstacle). The roof of the train
+/// is solid, so he can jump onto it and ride it out while it passes under him; running into the
+/// front of it ends the run.
+/// </summary>
+/// <remarks>
+/// Position is track space: <see cref="X"/> is the front (left end), and it moves left at
+/// <see cref="Speed"/> on top of the scrolling. It's an engine followed by <see cref="Cars"/> cars.
+/// </remarks>
+public sealed class Train
+{
+    /// <summary>Length of the engine (its 39px sprite at 3x)</summary>
+    public const float EngineLength = 117f;
+
+    /// <summary>Length of each car (51px at 3x)</summary>
+    public const float CarLength = 153f;
+
+    /// <summary>From the rails to the roof of the cars (the engine's cab sticks up a little above it)</summary>
+    public const float Height = 60f;
+
+    /// <summary>How long a train with this many cars is</summary>
+    public static float LengthFor(int cars) => EngineLength + CarLength * cars;
+
+    internal Train(int id, double x, float groundY, int cars, float speed)
+    {
+        Id = id;
+        X = x;
+        GroundY = groundY;
+        Cars = cars;
+        Speed = speed;
+    }
+
+    /// <summary>Different for every train (so the view can vary how each one looks)</summary>
+    public int Id { get; }
+
+    /// <summary>Track x of the front of the engine</summary>
+    public double X { get; internal set; }
+
+    /// <summary>Y of the track it runs on</summary>
+    public float GroundY { get; }
+
+    /// <summary>Cars behind the engine</summary>
+    public int Cars { get; }
+
+    /// <summary>How fast it comes at him on top of the scrolling (units/sec)</summary>
+    public float Speed { get; }
+
+    /// <summary>Total length, engine plus cars</summary>
+    public float Length => LengthFor(Cars);
+
+    /// <summary>Y of its roof (solid)</summary>
+    public float Top => GroundY - Height;
+
+    /// <summary>Seconds since it showed up</summary>
+    public float Age { get; internal set; }
+
+    /// <summary>The whole train</summary>
+    public HitBox Box => new(X, Top, X + Length, GroundY);
+
+    internal bool Sensed { get; set; }
+    internal bool Passed { get; set; }
     internal float Closest { get; set; } = float.MaxValue;
 }

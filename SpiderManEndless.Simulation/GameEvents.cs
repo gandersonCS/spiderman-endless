@@ -65,6 +65,8 @@ public enum RunEndReason
     Blasted,
     /// <summary>Ran into a task force soldier without attacking</summary>
     Tackled,
+    /// <summary>Hit by a subway train</summary>
+    HitTrain,
 }
 
 /// <summary>
@@ -162,3 +164,16 @@ public sealed record NewsBoardRaised(long Tick, NewsBoard Board) : GameEvent(Tic
 
 /// <summary>A pumpkin bomb finished its warning and launched along its line</summary>
 public sealed record PumpkinLaunched(long Tick, double X, float Y) : GameEvent(Tick);
+
+/// <summary>
+/// He crossed into a new stage. The view fades the backdrop and tiles across and shows the title
+/// card; the audio switches songs
+/// </summary>
+/// <param name="From">The stage he just left</param>
+/// <param name="To">The stage he's in now</param>
+/// <param name="Number">How many stages into the run this is (1 = the first change)</param>
+/// <param name="StartMeters">Where the new stage starts</param>
+public sealed record StageChanged(long Tick, StageId From, StageId To, int Number, double StartMeters) : GameEvent(Tick);
+
+/// <summary>A train showed up down the track (for the horn)</summary>
+public sealed record TrainIncoming(long Tick, double X) : GameEvent(Tick);

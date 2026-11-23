@@ -109,6 +109,8 @@ public class MainMenuLayer : MenuLayer
     private SaveFile _save;
     private Costume _costume;
     private SpriteFont _buttonFont;
+    private SpriteFont _logoTopFont;       // big versions of the button and title fonts, so the
+    private SpriteFont _logoBottomFont;    // text logo is drawn near actual size instead of blown up (blurry)
     private float _clock;
 
     /// <param name="onPlay">Runs when someone picks Run, and gets told who picked it</param>
@@ -162,6 +164,8 @@ public class MainMenuLayer : MenuLayer
         _save = Game.Services.GetService<SaveFile>();
         LoadCostume();
         _buttonFont = Game.Content.Load<SpriteFont>("Fonts/buttonfont");    // Action Comics Black
+        _logoTopFont = Game.Content.Load<SpriteFont>("Fonts/buttonfont_large");
+        _logoBottomFont = Game.Content.Load<SpriteFont>("Fonts/titlefont_large");
 
         // the title logo. until there's art for it the title is drawn as text: drop a
         // Textures/title_logo.png in Assets and it gets used automatically
@@ -703,13 +707,13 @@ public class MainMenuLayer : MenuLayer
 
         // each line as big as fits: "SPIDER-MAN" gets the full width and ~60% of the height,
         // "ENDLESS" 60% of the width and ~30% of the height
-        var topFont = _buttonFont;
+        var topFont = _logoTopFont;
         var (topInkTop, topInkBottom) = TextLayout.InkExtent(topFont, top);
         float topScale = MathF.Min(TextLayout.FitScale(topFont, bottom, box.Width, 4f),
             box.Height * 0.3f / (topInkBottom - topInkTop));
         float topWidth = topFont.MeasureString(top).X * topScale;
 
-        var bottomFont = Theme.TitleFont;
+        var bottomFont = _logoBottomFont;
         var (bottomInkTop, bottomInkBottom) = TextLayout.InkExtent(bottomFont, bottom);
         float bottomScale = MathF.Min(TextLayout.FitScale(bottomFont, top, box.Width, 4f),
             box.Height * 0.6f / (bottomInkBottom - bottomInkTop));

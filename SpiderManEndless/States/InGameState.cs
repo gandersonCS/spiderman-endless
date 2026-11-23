@@ -4,6 +4,7 @@ using System.Linq;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Content;
 using Microsoft.Xna.Framework.Graphics;
+using Microsoft.Xna.Framework.Input;
 using CIS580.Feedback;
 using CIS580.Flow;
 using CIS580.Input;
@@ -39,6 +40,7 @@ public sealed class InGameState : AppState, ILoadable
     private Texture2D _spidey;
     private Texture2D _attackOverlay;    // e.g. Iron Spider's spider arms, null for most suits
     private HazardSprites _hazardSprites;
+    private Dictionary<StageId, StageArt> _stageArt;
     private WorldView _worldView;
     private HudLayer _hud;
     private PausePolicy _pausePolicy;
@@ -105,7 +107,9 @@ public sealed class InGameState : AppState, ILoadable
         _spidey = _content.Load<Texture2D>(costume.SpriteSheet);
         _attackOverlay = costume.AttackOverlay != null ? _content.Load<Texture2D>(costume.AttackOverlay) : null;
         _hazardSprites = new HazardSprites(_content);
-        yield return 0.5f;
+        yield return 0.4f;
+        _stageArt = StageArt.LoadAll(_content, _tileset, _backdrop, _hazardSprites);
+        yield return 0.6f;
 
         _pausePolicy = services.GetService<PausePolicy>() ?? new PausePolicy();
         _audio = services.GetService<GameAudio>();
@@ -135,7 +139,7 @@ public sealed class InGameState : AppState, ILoadable
         _worldView = Show(new WorldView(Session, _gameFont, _tileset, _backdrop, _spidey, _save,
             canContinue: () => Session.World.CanContinue && CanAffordContinue(),
             buttonsActive: () => IsTop && _continuePrompt == null,
-            hazardSprites: _hazardSprites, attackOverlay: _attackOverlay));
+            hazardSprites: _hazardSprites, attackOverlay: _attackOverlay, stageArt: _stageArt));
         _hud = Show(new HudLayer(_players,
             showPause: () => Session.World.Runner.State != RunnerState.Dead,
             buttonsActive: () => IsTop));
@@ -147,6 +151,7 @@ public sealed class InGameState : AppState, ILoadable
         GameEventRaised += feedback.OnGameEvent;
         GameEventRaised += gameEvent => _audio.OnGameEvent(gameEvent, Session.World);
         _audio.PlayGameMusic();
+        _audio.PreloadNextStageMusic(Session.World);
 
         // auto-save progress whenever a run ends
         GameEventRaised += OnGameEvent;
@@ -243,6 +248,10 @@ public sealed class InGameState : AppState, ILoadable
     {
         if (!IsTop && _pausePolicy.PausesSimulation)
             return;
+
+        // F2 (testing): head into the next stage now instead of at the end of this one
+        if (IsTop && Input.WasKeyPressed(Keys.F2))
+            Session.RequestStageSkip();
 
         // Read each player's input before running the simulation, so it responds immediately.
         // Players using a menu (e.g. the pause menu, if it doesn't stop the simulation) stand still.

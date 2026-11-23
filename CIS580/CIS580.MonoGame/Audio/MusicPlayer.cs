@@ -87,15 +87,16 @@ public sealed class MusicPlayer
     /// Plays a track, cross-fading from whatever is playing. Asking for the track that is already
     /// playing does nothing, so states can simply ask for their music whenever they start.
     /// </summary>
-    /// <param name="track">The track to play (it loops)</param>
+    /// <param name="track">The track to play</param>
     /// <param name="fade">How long the cross-fade takes (null for <see cref="DefaultFade"/>)</param>
-    public void Play(SoundEffect track, TimeSpan? fade = null)
+    /// <param name="loop">Whether it loops (false plays it once, e.g. an intro sting)</param>
+    public void Play(SoundEffect track, TimeSpan? fade = null, bool loop = true)
     {
         ArgumentNullException.ThrowIfNull(track);
         Play(track, () =>
         {
             var instance = track.CreateInstance();
-            instance.IsLooped = true;
+            instance.IsLooped = loop;
             return instance;
         }, fade);
     }
