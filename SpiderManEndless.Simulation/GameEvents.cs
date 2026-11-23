@@ -67,6 +67,8 @@ public enum RunEndReason
     Tackled,
     /// <summary>Hit by a subway train</summary>
     HitTrain,
+    /// <summary>Ran into an Oscorp guard's punch</summary>
+    Punched,
 }
 
 /// <summary>

@@ -42,7 +42,7 @@ public class LobbyLayer : Layer
 
     public override void Draw(GameTime gameTime)
     {
-        var viewport = Game.GraphicsDevice.Viewport;
+        var viewport = Stack.Screen;
         float alpha = Transition.Alpha;
         float centerX = viewport.Width / 2f;
 

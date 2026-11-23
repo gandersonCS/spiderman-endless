@@ -88,7 +88,7 @@ public class HudLayer : Layer
     public override void Draw(GameTime gameTime)
     {
         var font = Theme.TextFont;
-        var viewport = Game.GraphicsDevice.Viewport;
+        var viewport = Stack.Screen;
         float alpha = Transition.Alpha;
 
         SpriteBatch.Begin();

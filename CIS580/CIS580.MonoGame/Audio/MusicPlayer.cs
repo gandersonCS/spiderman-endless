@@ -128,6 +128,22 @@ public sealed class MusicPlayer
         _current = new Track { Key = key, Instance = instance, Fade = new Fader(0f) };
         _current.Fade.FadeTo(1f, fade ?? DefaultFade);
         instance.Play();
+        ResetPitch(instance);
+    }
+
+    /// <summary>
+    /// Music always plays at its normal pitch. On DesktopGL, OpenAL reuses the sound channels of
+    /// finished sounds, and a reused channel can keep the pitch of the last sound that used it
+    /// (the essence pickups climb in pitch), because a pitch of 0 is never sent to it. That made
+    /// music started mid-game play sped up by a random amount. Setting it away from 0 and back
+    /// forces the channel back to normal. Doing it once when a track starts wasn't always enough
+    /// (streamed tracks, like the stage songs, still came out sped up), so <see cref="Update"/>
+    /// does it every frame for every track that's playing: a stray pitch can't last past a frame
+    /// </summary>
+    private static void ResetPitch(SoundEffectInstance instance)
+    {
+        instance.Pitch = 0.01f;
+        instance.Pitch = 0f;
     }
 
     /// <summary>
@@ -238,6 +254,8 @@ public sealed class MusicPlayer
         if (!paused)
             track.Fade.Update(elapsed);
         track.Instance.Volume = Math.Clamp(track.Fade.Level * volume, 0f, 1f);
+        if (track.Instance.State == SoundState.Playing)
+            ResetPitch(track.Instance);
 
         if (paused && track.Instance.State == SoundState.Playing)
             track.Instance.Pause();

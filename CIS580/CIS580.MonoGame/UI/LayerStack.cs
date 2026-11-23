@@ -57,9 +57,77 @@ public sealed class LayerStack : DrawableGameComponent
     public UiInput UiInput { get; }
 
     /// <summary>
-    /// A SpriteBatch shared by all layers
+    /// A SpriteBatch shared by all layers. It draws in virtual screen units (see
+    /// <see cref="VirtualSize"/>) at the window's real resolution
     /// </summary>
-    public SpriteBatch SpriteBatch { get; private set; }
+    public ScaledSpriteBatch SpriteBatch { get; private set; }
+
+    /// <summary>
+    /// The size of the "virtual screen" the layers lay things out on (e.g. 800x480), whatever the
+    /// window's real size. It's scaled up to fit the window (keeping its shape, centered, with
+    /// black bars if the shapes differ), but drawn at the window's full resolution, so it stays
+    /// sharp. Zero (the default) means no virtual screen: layers work in real pixels.
+    /// </summary>
+    public Point VirtualSize { get; set; }
+
+    /// <summary>
+    /// The screen to lay things out on: the virtual screen if there is one, otherwise the real
+    /// viewport. Use this, not GraphicsDevice.Viewport, for the screen's size
+    /// </summary>
+    public Viewport Screen => VirtualSize == Point.Zero
+        ? GraphicsDevice.Viewport
+        : new Viewport(0, 0, VirtualSize.X, VirtualSize.Y);
+
+    /// <summary>Real screen pixels per virtual screen unit</summary>
+    public float ScreenScale { get; private set; } = 1;
+
+    /// <summary>Where the virtual screen's top-left corner is on the real screen (past any black bars)</summary>
+    public Vector2 ScreenOffset { get; private set; }
+
+    /// <summary>
+    /// Works out <see cref="ScreenScale"/> and <see cref="ScreenOffset"/> for the window's current
+    /// size (done at the start of every Draw, so it follows window and fullscreen changes)
+    /// </summary>
+    public void UpdateScreenScaling()
+    {
+        var pp = GraphicsDevice.PresentationParameters;
+        if (VirtualSize == Point.Zero || pp.BackBufferWidth <= 0 || pp.BackBufferHeight <= 0)
+        {
+            ScreenScale = 1;
+            ScreenOffset = Vector2.Zero;
+        }
+        else
+        {
+            ScreenScale = MathF.Min(pp.BackBufferWidth / (float)VirtualSize.X, pp.BackBufferHeight / (float)VirtualSize.Y);
+            ScreenOffset = new Vector2(
+                MathF.Round((pp.BackBufferWidth - VirtualSize.X * ScreenScale) / 2),
+                MathF.Round((pp.BackBufferHeight - VirtualSize.Y * ScreenScale) / 2));
+        }
+
+        if (SpriteBatch != null)
+            SpriteBatch.ScreenTransform = Matrix.CreateScale(ScreenScale, ScreenScale, 1)
+                                        * Matrix.CreateTranslation(ScreenOffset.X, ScreenOffset.Y, 0);
+    }
+
+    /// <summary>
+    /// Converts an area of the virtual screen to real screen pixels (e.g. for a graphics
+    /// Viewport or a ScissorRectangle, which are always in real pixels)
+    /// </summary>
+    public Rectangle ToScreenPixels(Rectangle area)
+    {
+        int left = (int)MathF.Round(ScreenOffset.X + area.Left * ScreenScale);
+        int top = (int)MathF.Round(ScreenOffset.Y + area.Top * ScreenScale);
+        int right = (int)MathF.Round(ScreenOffset.X + area.Right * ScreenScale);
+        int bottom = (int)MathF.Round(ScreenOffset.Y + area.Bottom * ScreenScale);
+        return new Rectangle(left, top, right - left, bottom - top);
+    }
+
+    /// <summary>
+    /// Converts a point in real screen pixels (e.g. the mouse) to the virtual screen
+    /// </summary>
+    public Point ToVirtual(Point pixel) => new(
+        (int)MathF.Floor((pixel.X - ScreenOffset.X) / ScreenScale),
+        (int)MathF.Floor((pixel.Y - ScreenOffset.Y) / ScreenScale));
 
     /// <summary>
     /// A 1x1 white texture, for drawing solid rectangles
@@ -82,7 +150,8 @@ public sealed class LayerStack : DrawableGameComponent
 
     protected override void LoadContent()
     {
-        SpriteBatch = new SpriteBatch(GraphicsDevice);
+        SpriteBatch = new ScaledSpriteBatch(GraphicsDevice);
+        UpdateScreenScaling();
         BlankTexture = new Texture2D(GraphicsDevice, 1, 1);
         BlankTexture.SetData(new[] { Color.White });
         Theme = _createTheme(Game.Content);
@@ -140,7 +209,7 @@ public sealed class LayerStack : DrawableGameComponent
     public void FillScreen(Color color)
     {
         SpriteBatch.Begin();
-        SpriteBatch.Draw(BlankTexture, GraphicsDevice.Viewport.Bounds, color);
+        SpriteBatch.Draw(BlankTexture, Screen.Bounds, color);
         SpriteBatch.End();
     }
 
@@ -202,6 +271,7 @@ public sealed class LayerStack : DrawableGameComponent
 
     public override void Draw(GameTime gameTime)
     {
+        UpdateScreenScaling();
         _snapshot.Clear();
         _snapshot.AddRange(_layers);
         foreach (var layer in _snapshot)

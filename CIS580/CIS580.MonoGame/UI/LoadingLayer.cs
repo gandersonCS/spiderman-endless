@@ -30,7 +30,7 @@ public class LoadingLayer : Layer
             return;
 
         const string message = "Loading...";
-        var viewport = Game.GraphicsDevice.Viewport;
+        var viewport = Stack.Screen;
         var font = Theme.TextFont;
         var textSize = font.MeasureString(message);
         var textPosition = (new Vector2(viewport.Width, viewport.Height) - textSize) / 2;

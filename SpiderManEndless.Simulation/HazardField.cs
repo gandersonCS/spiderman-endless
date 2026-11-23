@@ -144,10 +144,31 @@ public sealed class HazardField
     /// <summary>When he's been in the air, flyers come in this far above/below his usual height</summary>
     public const float FlyerHeightSpread = 50f;
 
+    // ---- punching guards ----
+
+    /// <summary>How long a guard winds up before his fist comes out, early in a stage and late</summary>
+    public const float EasyPunchWindup = 0.45f;
+    public const float HardPunchWindup = 0.3f;
+
+    /// <summary>How long his fist stays out</summary>
+    public const float PunchStrikeSeconds = 0.22f;
+
+    /// <summary>How long he takes to pull back after</summary>
+    public const float PunchRecoverSeconds = 0.3f;
+
+    /// <summary>How far his fist reaches out in front of him</summary>
+    public const float PunchReach = 30f;
+
+    /// <summary>How far a flyer will tip over to aim at you (radians), so he never ends up upside down</summary>
+    public const float MaxFlyerTilt = 1.1f;
+
     // where the gun's muzzle is relative to his feet, for each aim frame (sprite pixels * 1.5)
     internal static readonly (float X, float Y) MuzzleLevel = (-31f, -47f);
     internal static readonly (float X, float Y) MuzzleUp = (-28f, -67f);
     internal static readonly (float X, float Y) MuzzleDown = (-28f, -29f);
+
+    /// <summary>Where a flying Oscorp guard's bazooka fires from, relative to his feet</summary>
+    internal static readonly (float X, float Y) MuzzleBazooka = (-25f, -35f);
 
     /// <summary>Aiming more than this many degrees above/below level uses the up/down frame</summary>
     public const float AimPoseDegrees = 18f;
@@ -815,6 +836,7 @@ public sealed class HazardField
         {
             IsRunning = speed > 0,
             IsShielded = shielded,
+            IsPuncher = Profile.OscorpGuards && !shooter && !shielded,
         };
         _enemies.Add(enemy);
         return true;
@@ -834,7 +856,7 @@ public sealed class HazardField
         feetY = Math.Clamp(feetY, Enemy.BodyHeight + 20, roof - MinFlyerAboveRoof);
 
         float speed = Lerp(EasyFlyerSpeed, HardFlyerSpeed, d) * _random.NextFloat(0.8f, 1.15f);
-        _enemies.Add(new Enemy(_nextId++, EnemyKind.Flyer, shooter, x, feetY, speed));
+        _enemies.Add(new Enemy(_nextId++, EnemyKind.Flyer, shooter, x, feetY, speed) { HasBazooka = Profile.OscorpGuards });
 
         // a swarm (VenomWorld): the rest of the group trails behind, up and down from the first,
         // and none of them shoot, so it's a lot to punch through but never a wall of bullets
@@ -842,7 +864,10 @@ public sealed class HazardField
         {
             float offset = (i % 2 == 1 ? -1 : 1) * SwarmSpread * ((i + 1) / 2);
             float y = Math.Clamp(feetY + offset, Enemy.BodyHeight + 20, roof - MinFlyerAboveRoof * 0.6f);
-            _enemies.Add(new Enemy(_nextId++, EnemyKind.Flyer, false, x + SwarmSpacing * i, y, speed * 1.05f));
+            _enemies.Add(new Enemy(_nextId++, EnemyKind.Flyer, false, x + SwarmSpacing * i, y, speed * 1.05f)
+            {
+                HasBazooka = Profile.OscorpGuards,
+            });
         }
         return true;
     }
@@ -856,9 +881,23 @@ public sealed class HazardField
     {
         if (FindPylonSpot(track, SpawnX(track), double.MaxValue, out double x, out float roof) is false)
             return false;
+        // Oscorp: some float in the air instead (run under, or swing over)
+        if (Profile.HoverPylonChance > 0 && _random.Chance(Profile.HoverPylonChance))
+        {
+            float y = roof - _random.NextFloat(HoverClearanceMin, HoverClearanceMax);
+            _pylons.Add(new Pylon(x, y, roof, fallSeconds: 0, hovering: true));
+            return true;
+        }
         _pylons.Add(new Pylon(x, roof, roof, fallSeconds: 0));
         return true;
     }
+
+    /// <summary>How far above the floor a hovering pylon's bottom floats (room to run under it)</summary>
+    public const float HoverClearanceMin = 96f;
+    public const float HoverClearanceMax = 120f;
+
+    /// <summary>How far a hovering pylon bobs up and down</summary>
+    public const float HoverBob = 8f;
 
     /// <summary>
     /// Drops a pylon straight down onto the roof just in front of where he'll be when it lands
@@ -1085,6 +1124,8 @@ public sealed class HazardField
             Move(enemy, track, dt);
             if (enemy.IsShooter)
                 UpdateShooter(enemy, track, runner, events, tick, dt, alive);
+            if (enemy.IsPuncher)
+                UpdatePuncher(enemy, track, runner, events, tick, dt, alive);
 
             if (!alive)
                 continue;
@@ -1132,10 +1173,19 @@ public sealed class HazardField
                 continue;
             }
 
+            // a guard's fist, once it's out, beats running into him (an attack still beats it)
+            bool attacked = runner.IsAttacking && AttackBox(track, runner).Overlaps(enemy.Body);
+            if (enemy.IsFistOut && !attacked && !IsInvulnerable && LethalBox(track, runner).Overlaps(enemy.Fist))
+            {
+                var fist = enemy.Fist;
+                Kill(track, runner, RunEndReason.Punched, fist.Left, (fist.Top + fist.Bottom) / 2);
+                alive = false;
+                continue;
+            }
+
             // everyone else goes down on contact: a punch on the roof, an uppercut in the air
             // (there's no attack button). The attack box still counts too, for the attack action
-            bool contact = body.Overlaps(enemy.Body)
-                           || (runner.IsAttacking && AttackBox(track, runner).Overlaps(enemy.Body));
+            bool contact = body.Overlaps(enemy.Body) || attacked;
             if (contact)
             {
                 var enemyBody = enemy.Body;
@@ -1146,6 +1196,44 @@ public sealed class HazardField
             }
 
         }
+    }
+
+    /// <summary>
+    /// An Oscorp guard throws one punch at you as you come at him along the roof, timed so his
+    /// fist comes out just as you'd reach it. Spider sense goes off as he winds up: jump over him,
+    /// or come down on him from the air
+    /// </summary>
+    private void UpdatePuncher(Enemy enemy, RooftopTrack track, Runner runner, EventQueue<GameEvent> events, long tick,
+        float dt, bool alive)
+    {
+        if (enemy.IsPunching)
+        {
+            enemy.PunchSeconds += dt;
+            if (enemy.PunchSeconds >= enemy.PunchWindup + PunchStrikeSeconds + PunchRecoverSeconds)
+            {
+                enemy.PunchSeconds = -1;
+                enemy.HasPunched = true;
+            }
+            return;
+        }
+        if (!alive || enemy.HasPunched || runner.State != RunnerState.Running)
+            return;
+
+        // only if he's coming along this roof (not flying over it)
+        if (MathF.Abs(runner.FeetY - enemy.Y) > RooftopTrack.TileSize)
+            return;
+        double gap = enemy.X - Enemy.BodyHalfWidth - (track.RunnerTrackX + RunnerHalfWidth);
+        if (gap <= 0)
+            return;
+        float windup = Lerp(EasyPunchWindup, HardPunchWindup, _difficulty);
+        double closing = track.Speed + (enemy.IsRunning ? enemy.Speed : 0);
+        if (gap > closing * windup + PunchReach)
+            return;
+
+        enemy.PunchWindup = windup;
+        enemy.PunchSeconds = 0;
+        enemy.IsRunning = false;        // plants his feet
+        events.Raise(new SpiderSenseTriggered(tick, ThreatKind.Puncher));
     }
 
     private void Move(Enemy enemy, RooftopTrack track, float dt)
@@ -1194,6 +1282,7 @@ public sealed class HazardField
             // too close, gone past, or the run's over: stop aiming (the shot never happens)
             enemy.AimSeconds = -1;
             enemy.AimLocked = false;
+            enemy.AimRotation = 0;
             return;
         }
 
@@ -1234,6 +1323,7 @@ public sealed class HazardField
                 // he got too close during the aim: no point-blank shot
                 enemy.AimSeconds = -1;
                 enemy.AimLocked = false;
+                enemy.AimRotation = 0;
                 enemy.Cooldown = ShotCooldownSeconds;
             }
         }
@@ -1277,13 +1367,27 @@ public sealed class HazardField
     /// <summary>Points the gun at his chest and picks the matching frame</summary>
     private static void Aim(Enemy enemy, RooftopTrack track, Runner runner)
     {
-        // pick the pose from the level muzzle, then aim from that pose's muzzle
-        enemy.Pose = AimPose.Level;
-        var level = enemy.Muzzle;
         double targetX = track.RunnerTrackX;
         float targetY = runner.FeetY - RunnerHeight * 0.5f;
-        float degrees = MathF.Atan2(level.Y - targetY, (float)(level.X - targetX)) * 180f / MathF.PI;
-        enemy.Pose = degrees > AimPoseDegrees ? AimPose.Up : degrees < -AimPoseDegrees ? AimPose.Down : AimPose.Level;
+
+        if (enemy.Kind == EnemyKind.Flyer)
+        {
+            // a flyer turns his whole body toward you (about his middle), gun level in his hands
+            enemy.Pose = AimPose.Level;
+            float tx = (float)(targetX - enemy.X), ty = targetY - (enemy.Y + Enemy.FlyerPivotY);
+            float turn = MathF.Atan2(ty, tx) - MathF.PI;
+            if (turn < -MathF.PI)
+                turn += 2 * MathF.PI;
+            enemy.AimRotation = Math.Clamp(turn, -MaxFlyerTilt, MaxFlyerTilt);
+        }
+        else
+        {
+            // pick the pose from the level muzzle, then aim from that pose's muzzle
+            enemy.Pose = AimPose.Level;
+            var level = enemy.Muzzle;
+            float degrees = MathF.Atan2(level.Y - targetY, (float)(level.X - targetX)) * 180f / MathF.PI;
+            enemy.Pose = degrees > AimPoseDegrees ? AimPose.Up : degrees < -AimPoseDegrees ? AimPose.Down : AimPose.Level;
+        }
 
         var muzzle = enemy.Muzzle;
         float dx = (float)(targetX - muzzle.X), dy = targetY - muzzle.Y;
@@ -1304,6 +1408,7 @@ public sealed class HazardField
         enemy.ShotsFired++;
         enemy.AimSeconds = -1;
         enemy.AimLocked = false;
+        enemy.LastShotAge = enemy.Age;      // (a flyer stays turned for the kick of the shot; the next aim turns him again)
         enemy.Cooldown = ShotCooldownSeconds;
     }
 
@@ -1418,6 +1523,10 @@ public sealed class HazardField
                 }
             }
 
+            // a hovering one bobs around where it was put
+            if (pylon.IsHovering)
+                pylon.Y = pylon.StartY + MathF.Sin(pylon.Age * 2.4f + (float)(pylon.X * 0.013)) * HoverBob;
+
             bool landed = wasFalling && !pylon.IsFalling;
             if (landed)
                 events.Raise(new PylonLanded(tick, pylon.X, pylon.Y));
@@ -1519,15 +1628,18 @@ public sealed class HazardField
     // ================================================================================
 
     /// <summary>How fast a train comes at him on top of the scrolling, easiest and hardest</summary>
-    public const float EasyTrainSpeed = 200f;
-    public const float HardTrainSpeed = 420f;
+    public const float EasyTrainSpeed = 170f;
+    public const float HardTrainSpeed = 340f;
 
     /// <summary>A train shows up this far past the right edge of the screen (the spider sense gives the warning)</summary>
     public const float TrainSpawnAhead = 260f;
 
     /// <summary>Most cars behind the engine, easiest and hardest</summary>
-    public const int EasyMaxCars = 1;
-    public const int HardMaxCars = 3;
+    public const int EasyMaxCars = 8;
+    public const int HardMaxCars = 12;
+
+    /// <summary>Fewest cars behind the engine</summary>
+    public const int MinCars = 5;
 
     /// <summary>True while a train is still coming (its back end hasn't gone past him yet)</summary>
     private bool TrainComing(RooftopTrack track)
@@ -1557,7 +1669,7 @@ public sealed class HazardField
         // the whole way between him and the train has to be the same height (gaps are fine, the
         // train runs over them), and clear
         int maxCars = (int)MathF.Round(Lerp(EasyMaxCars, HardMaxCars, d));
-        int cars = _random.NextInt(0, maxCars + 1);
+        int cars = _random.NextInt(MinCars, maxCars + 1);
         double back = x + Train.LengthFor(cars);
         for (double at = track.RunnerTrackX - 200; at <= back; at += RooftopTrack.TileSize)
         {
@@ -1765,6 +1877,13 @@ public sealed class HazardField
             {
                 var muzzle = enemy.Muzzle;
                 Consider(muzzle.X, muzzle.Y, 0.6f * Math.Clamp(enemy.AimSeconds / enemy.AimDuration, 0f, 1f));
+            }
+            // a guard winding up (or swinging) a punch: very urgent
+            if (enemy.IsPunching && !enemy.IsKnocked && !enemy.HasPunched)
+            {
+                var fist = enemy.Fist;
+                Consider(fist.Left, (fist.Top + fist.Bottom) / 2,
+                    0.7f + 0.3f * Math.Clamp(enemy.PunchSeconds / enemy.PunchWindup, 0f, 1f));
             }
         }
         foreach (var enemy in _enemies)

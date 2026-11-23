@@ -53,6 +53,12 @@ public sealed class InGameState : AppState, ILoadable
     private bool _continueConfirmed;                // they said yes: send the continue to the simulation
     private int _quietFrames;                       // ignore death-screen input for a moment after the prompt closes
     private readonly Rumble _rumble = new();
+
+    /// <summary>
+    /// Debug keys: F1 New York, F2 VenomWorld, F3 Subway, F4 Oscorp, F5 Grid, F6 Underwater,
+    /// F7 Future (in <see cref="StageId"/> order)
+    /// </summary>
+    private static readonly Keys[] DebugStageKeys = { Keys.F1, Keys.F2, Keys.F3, Keys.F4, Keys.F5, Keys.F6, Keys.F7 };
     private readonly HitStop _hitStop = new();
 
     /// <summary>
@@ -97,8 +103,8 @@ public sealed class InGameState : AppState, ILoadable
         var services = Game.Services;
 
         // Gameplay content is loaded with its own ContentManager, so it can all be
-        // unloaded when the game ends
-        _content = new ContentManager(services, "Content");
+        // unloaded when the game ends (a SharpContentManager, so fonts get their sharp copies)
+        _content = new CIS580.UI.SharpContentManager(services, "Content");
         _gameFont = _content.Load<SpriteFont>("Fonts/gamefont");
         _tileset = _content.Load<Texture2D>("Textures/tileset_city_free");
         _backdrop = new CityBackdrop(_content);
@@ -249,9 +255,18 @@ public sealed class InGameState : AppState, ILoadable
         if (!IsTop && _pausePolicy.PausesSimulation)
             return;
 
-        // F2 (testing): head into the next stage now instead of at the end of this one
-        if (IsTop && Input.WasKeyPressed(Keys.F2))
-            Session.RequestStageSkip();
+        // debug keys for testing stages: F1-F7 head into that stage now (with the normal
+        // transition), F8 into whatever stage was coming next
+        if (IsTop)
+        {
+            for (int i = 0; i < DebugStageKeys.Length; i++)
+            {
+                if (Input.WasKeyPressed(DebugStageKeys[i]))
+                    Session.RequestStage((StageId)i);
+            }
+            if (Input.WasKeyPressed(Keys.F8))
+                Session.RequestStageSkip();
+        }
 
         // Read each player's input before running the simulation, so it responds immediately.
         // Players using a menu (e.g. the pause menu, if it doesn't stop the simulation) stand still.

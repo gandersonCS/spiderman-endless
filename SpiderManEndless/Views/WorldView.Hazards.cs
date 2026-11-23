@@ -23,6 +23,7 @@ public partial class WorldView
     private static readonly Color CloseCallColor = new(120, 230, 255);
     private static readonly Color JetColor = new(255, 150, 40);
     private static readonly Color BlastColor = new(255, 140, 30);
+    private static readonly Color HoverGlow = new(90, 255, 120);
 
     /// <summary>The outline around pylons and pumpkin bombs: red means don't touch, you can't punch it</summary>
     private static readonly Color DangerOutline = new(255, 45, 45);
@@ -155,10 +156,8 @@ public partial class WorldView
 
             // the light pulses; faster while it's falling at you
             var art = PylonArtFor(pylon, track);
-            float rate = pylon.IsFalling ? 20 : 7;
-            int frame = (int)(pylon.Age * rate + pylon.X * 0.01) % HazardSprites.PylonFrames;
             SpriteBatch.Draw(art.Texture, new Vector2(MathF.Round(x), MathF.Round(pylon.Y)),
-                art.Frame(frame), Color.White, 0, art.Bottom, art.Scale, SpriteEffects.None, 0);
+                art.Frame(art.FrameFor(pylon)), Color.White, 0, art.Bottom, art.Scale, SpriteEffects.None, 0);
         }
 
         foreach (var bomb in hazards.Pumpkins)
@@ -167,7 +166,14 @@ public partial class WorldView
             if (x < left - 30 || x > right + 30)
                 continue;
 
-            // tumbles toward you
+            // tumbles toward you (VenomWorld's flying goo wobbles instead)
+            var stageArt = ArtAt(track.MetersAt(bomb.X));
+            if (stageArt?.Pumpkin is Texture2D goo)
+            {
+                SpriteBatch.Draw(goo, new Vector2(x, bomb.Y), GooFrame(bomb), Color.White, GooRotation, GooCenter, GooScale,
+                    SpriteEffects.None, 0);
+                continue;
+            }
             float rotation = -bomb.Age * 9;
             SpriteBatch.Draw(_hazardSprites.Pumpkin, new Vector2(x, bomb.Y), null, Color.White, rotation,
                 HazardSprites.PumpkinCenter, HazardSprites.PumpkinScale, SpriteEffects.None, 0);
@@ -178,9 +184,20 @@ public partial class WorldView
             float x = (float)(enemy.X - track.ScrollX);
             if (x < left - 60 || x > right + 60)
                 continue;
-            DrawEnemy(enemy, x, SoldierTextureFor(enemy.X, track));
+            DrawEnemy(enemy, x, SoldierArtFor(enemy, track));
         }
     }
+
+    // the flying goo's frames (wobbling as it flies), drawn about the size of a pumpkin bomb
+    private static Rectangle GooFrame(PumpkinBomb bomb)
+        => new((int)(bomb.Age * 6 + bomb.X * 0.01) % StageArt.PumpkinFrames * StageArt.PumpkinFrameWidth, 0,
+            StageArt.PumpkinFrameWidth, StageArt.PumpkinFrameHeight);
+    private static readonly Vector2 GooCenter = new(StageArt.PumpkinFrameWidth / 2f, StageArt.PumpkinFrameHeight * 0.6f);
+    private const float GooScale = 1f;
+
+    // the slime sits flat on its base; turned a quarter left its round top leads, like a glob
+    // thrown at the player
+    private const float GooRotation = -MathF.PI / 2;
 
     /// <summary>The pylon art for the stage a pylon is in</summary>
     private PylonArt PylonArtFor(Pylon pylon, RooftopTrack track)
@@ -195,37 +212,93 @@ public partial class WorldView
 
     private PylonArt _cityPylon;
 
-    /// <summary>The task force's look for the stage a soldier is in (symbiotes in VenomWorld, and so on)</summary>
-    private Texture2D SoldierTextureFor(double x, RooftopTrack track)
-        => ArtAt(track.MetersAt(x))?.Soldier ?? _hazardSprites.Soldier;
+    /// <summary>
+    /// The look for the stage a soldier is in (symbiotes in VenomWorld, Oscorp guards on their
+    /// roofs, and so on)
+    /// </summary>
+    private SoldierArt SoldierArtFor(Enemy enemy, RooftopTrack track)
+    {
+        var art = ArtAt(track.MetersAt(enemy.X));
+        var soldier = enemy.Kind == EnemyKind.Flyer ? art?.Flyer ?? art?.Soldier : art?.Soldier;
+        return soldier ?? (_taskForce ??= SoldierArt.TaskForce(_hazardSprites.Soldier));
+    }
+
+    private SoldierArt _taskForce;
 
     /// <summary>
-    /// A soft red glow traced around pylons and pumpkin bombs, so you can tell at a glance they
-    /// can't be punched (soldiers can). Their white silhouettes are added a couple of pixels off
-    /// in each direction, under the sprites, which then cover the middle
+    /// Where to draw a soldier from and how he's turned: by his feet normally; a flyer taking aim
+    /// turns his whole body about his middle to point at you
+    /// </summary>
+    private static (Vector2 At, Vector2 Origin, float Rotation) Placement(Enemy enemy, float x, SoldierArt art)
+    {
+        var feet = new Vector2(MathF.Round(x), MathF.Round(enemy.Y));
+        if (!IsTurned(enemy))
+            return (feet, art.Feet, 0);
+        return (feet - new Vector2(0, art.MiddleHeight), art.Middle, enemy.AimRotation);
+    }
+
+    /// <summary>How long a flyer shows his muzzle flash, then the frame after it, once he fires</summary>
+    private const float FlashSeconds = 0.1f;
+    private const float AfterFireSeconds = 0.25f;
+
+    /// <summary>True while a flyer is turned toward you: aiming, and for the kick of the shot after</summary>
+    private static bool IsTurned(Enemy enemy)
+        => enemy.Kind == EnemyKind.Flyer && enemy.AimRotation != 0 && (enemy.IsAiming || enemy.JustFired(AfterFireSeconds));
+
+    /// <summary>A point on a soldier (relative to his feet), turned with him if he's a flyer taking aim</summary>
+    private static Vector2 OnSoldier(Enemy enemy, float x, Vector2 offset)
+    {
+        if (IsTurned(enemy))
+        {
+            var pivot = new Vector2(0, Enemy.FlyerPivotY);
+            offset = pivot + Vector2.Transform(offset - pivot, Matrix.CreateRotationZ(enemy.AimRotation));
+        }
+        return new Vector2(x, enemy.Y) + offset;
+    }
+
+    /// <summary>The outline around soldiers you can punch: white means go ahead</summary>
+    private static readonly Color PunchableOutline = new(250, 250, 255);
+
+    // white silhouettes of each soldier sheet (one per stage's look), made the first time they're needed
+    private readonly Dictionary<Texture2D, Texture2D> _silhouettes = new();
+
+    private Texture2D SilhouetteOf(Texture2D texture)
+    {
+        if (!_silhouettes.TryGetValue(texture, out var silhouette))
+        {
+            silhouette = HazardSprites.Silhouette(texture);
+            _silhouettes[texture] = silhouette;
+        }
+        return silhouette;
+    }
+
+    /// <summary>
+    /// A faint 1px ring around a sprite: its white silhouette drawn a pixel off in each of the four
+    /// directions, under the sprite, so only the edge shows. Just enough to pick hazards out at
+    /// speed without drawing attention to itself
+    /// </summary>
+    private void DrawSpriteOutline(Texture2D silhouette, Vector2 at, Rectangle? source, float rotation, Vector2 origin,
+        float scale, SpriteEffects effects, Color color, float strength = 1f)
+    {
+        var ring = color * (OutlineAlpha * strength);
+        foreach (var direction in RingOffsets)
+            SpriteBatch.Draw(silhouette, at + direction, source, ring, rotation, origin, scale, effects, 0);
+    }
+
+    private const float OutlineAlpha = 0.5f;
+    private static readonly Vector2[] RingOffsets = { new(1, 0), new(-1, 0), new(0, 1), new(0, -1) };
+
+    /// <summary>
+    /// Outlines on everything you can run into, so you can read the screen at a glance even going
+    /// fast: red on what you mustn't touch (pylons, pumpkin bombs and goo, shielded soldiers), white
+    /// on soldiers you can punch. Drawn under the sprites, which then cover the middle
     /// </summary>
     private void DrawDangerOutlines(Camera2D camera, HazardField hazards, RooftopTrack track, float left, float right)
     {
-        if (hazards.Pylons.Count == 0 && hazards.Pumpkins.Count == 0)
-            return;
-
-        Rebegin(camera, BlendState.Additive, SamplerState.PointClamp);
         float pulse = 0.85f + 0.15f * MathF.Sin(_clock * 5);
-        var inner = DangerOutline * (0.55f * pulse);
-        var outer = DangerOutline * (0.18f * pulse);
-
-        void Outline(Texture2D texture, Vector2 at, Rectangle? source, float rotation, Vector2 origin, float scale,
-            SpriteEffects effects = SpriteEffects.None)
-        {
-            for (int i = 0; i < 8; i++)
-            {
-                float angle = i * MathF.PI / 4;
-                var direction = new Vector2(MathF.Cos(angle), MathF.Sin(angle));
-                SpriteBatch.Draw(texture, at + direction * 4, source, outer, rotation, origin, scale, effects, 0);
-                if (i % 2 == 0)
-                    SpriteBatch.Draw(texture, at + direction * 2, source, inner, rotation, origin, scale, effects, 0);
-            }
-        }
+        // each stage has its own pair of colors, picked to show up against its backdrop
+        Color Danger(double x) => (ArtAt(track.MetersAt(x))?.DangerOutline ?? DangerOutline) * pulse;
+        Color Safe(double x) => ArtAt(track.MetersAt(x))?.SafeOutline ?? PunchableOutline;
 
         foreach (var pylon in hazards.Pylons)
         {
@@ -233,10 +306,8 @@ public partial class WorldView
             if (x < left - 40 || x > right + 40)
                 continue;
             var art = PylonArtFor(pylon, track);
-            float rate = pylon.IsFalling ? 20 : 7;
-            int frame = (int)(pylon.Age * rate + pylon.X * 0.01) % HazardSprites.PylonFrames;
-            Outline(art.Silhouette, new Vector2(MathF.Round(x), MathF.Round(pylon.Y)),
-                art.Frame(frame), 0, art.Bottom, art.Scale);
+            DrawSpriteOutline(art.Silhouette, new Vector2(MathF.Round(x), MathF.Round(pylon.Y)),
+                art.Frame(art.FrameFor(pylon)), 0, art.Bottom, art.Scale, SpriteEffects.None, Danger(pylon.X));
         }
 
         foreach (var bomb in hazards.Pumpkins)
@@ -244,49 +315,82 @@ public partial class WorldView
             float x = (float)(bomb.X - track.ScrollX);
             if (x < left - 30 || x > right + 30)
                 continue;
-            Outline(_hazardSprites.PumpkinSilhouette, new Vector2(x, bomb.Y), null, -bomb.Age * 9,
-                HazardSprites.PumpkinCenter, HazardSprites.PumpkinScale);
+            if (ArtAt(track.MetersAt(bomb.X))?.PumpkinSilhouette is Texture2D goo)
+                DrawSpriteOutline(goo, new Vector2(x, bomb.Y), GooFrame(bomb), GooRotation, GooCenter, GooScale,
+                    SpriteEffects.None, Danger(bomb.X));
+            else
+                DrawSpriteOutline(_hazardSprites.PumpkinSilhouette, new Vector2(x, bomb.Y), null, -bomb.Age * 9,
+                    HazardSprites.PumpkinCenter, HazardSprites.PumpkinScale, SpriteEffects.None, Danger(bomb.X));
         }
 
-        Rebegin(camera, BlendState.AlphaBlend, SamplerState.PointClamp);
+        foreach (var enemy in hazards.Enemies)
+        {
+            if (enemy.IsKnocked)
+                continue;
+            float x = (float)(enemy.X - track.ScrollX);
+            if (x < left - 60 || x > right + 60)
+                continue;
+            var soldier = SoldierArtFor(enemy, track);
+            var silhouette = SilhouetteOf(soldier.Texture);
+            // a guard throwing a punch is a danger too, until it's over
+            bool danger = enemy.IsShielded || enemy.IsPunching;
+            var color = danger ? Danger(enemy.X) : Safe(enemy.X);
+            var (at, origin, rotation) = Placement(enemy, x, soldier);
+            DrawSpriteOutline(silhouette, at, soldier.Frame(SoldierFrameFor(enemy, soldier)), rotation, origin,
+                soldier.Scale, SpriteEffects.None, color, danger ? 1f : 0.85f);
+        }
     }
 
-    private void DrawEnemy(Enemy enemy, float x, Texture2D texture)
+    private void DrawEnemy(Enemy enemy, float x, SoldierArt art)
     {
-
         if (enemy.IsKnocked)
         {
             // spinning away from the hit, flashing red
-            var middle = new Vector2(x, enemy.Y - (HazardSprites.SoldierFeet.Y - HazardSprites.SoldierMiddle.Y) * HazardSprites.SoldierScale);
+            var middle = new Vector2(x, enemy.Y - art.MiddleHeight);
             var tint = (int)(enemy.KnockedSeconds * 30) % 2 == 0 ? Color.White : new Color(255, 120, 120);
-            SpriteBatch.Draw(texture, middle, HazardSprites.SoldierFrame(HazardSprites.HurtFrame), tint, enemy.Spin,
-                HazardSprites.SoldierMiddle, HazardSprites.SoldierScale, SpriteEffects.None, 0);
+            SpriteBatch.Draw(art.Texture, middle, art.Frame(art.Hurt), tint, enemy.Spin, art.Middle, art.Scale,
+                SpriteEffects.None, 0);
             return;
         }
 
-        int frame;
-        if (enemy.IsAiming)
-        {
-            frame = enemy.Pose switch
-            {
-                AimPose.Up => HazardSprites.AimUpFrame,
-                AimPose.Down => HazardSprites.AimDownFrame,
-                _ => HazardSprites.StandFrame,
-            };
-        }
-        else if (enemy.Kind == EnemyKind.Flyer)
-            frame = HazardSprites.JumpFrame;
-        else if (enemy.IsRunning)
-            frame = (int)(enemy.Age * 12) % HazardSprites.RunFrames;
-        else
-            frame = HazardSprites.StandFrame;
-
-        var feet = new Vector2(MathF.Round(x), MathF.Round(enemy.Y));
-        SpriteBatch.Draw(texture, feet, HazardSprites.SoldierFrame(frame), Color.White, 0, HazardSprites.SoldierFeet,
-            HazardSprites.SoldierScale, SpriteEffects.None, 0);
+        var (at, origin, rotation) = Placement(enemy, x, art);
+        SpriteBatch.Draw(art.Texture, at, art.Frame(SoldierFrameFor(enemy, art)), Color.White, rotation, origin, art.Scale,
+            SpriteEffects.None, 0);
 
         if (enemy.IsShielded)
-            DrawShield(feet);
+            DrawShield(new Vector2(MathF.Round(x), MathF.Round(enemy.Y)));
+    }
+
+    /// <summary>Which frame of his sheet a (not knocked) soldier shows</summary>
+    private static int SoldierFrameFor(Enemy enemy, SoldierArt art)
+    {
+        if (enemy.IsPunching && art.Punch >= 0)
+        {
+            // crouch, lunge with the fist out, then straighten back up
+            if (enemy.PunchSeconds < enemy.PunchWindup)
+                return art.PunchWindup;
+            return enemy.IsFistOut || enemy.PunchSeconds < enemy.PunchWindup + HazardField.PunchStrikeSeconds + 0.1f
+                ? art.Punch : art.Stand;
+        }
+        if (enemy.Kind == EnemyKind.Flyer && art.Fire >= 0 && enemy.JustFired(AfterFireSeconds))
+            return enemy.JustFired(FlashSeconds) ? art.Fire : art.AfterFire;
+        if (enemy.IsAiming)
+        {
+            // flyers point the level frame at you (turned, see Placement)
+            if (enemy.Kind == EnemyKind.Flyer)
+                return art.AimLevel;
+            return enemy.Pose switch
+            {
+                AimPose.Up => art.AimUp,
+                AimPose.Down => art.AimDown,
+                _ => art.AimLevel,
+            };
+        }
+        if (enemy.Kind == EnemyKind.Flyer)
+            return art.Jump;
+        if (enemy.IsRunning)
+            return (int)(enemy.Age * 12) % art.RunFrames;
+        return art.Stand;
     }
 
     private static readonly Color ShieldColor = new(95, 40, 48);
@@ -338,8 +442,9 @@ public partial class WorldView
             {
                 // jetpack: two flickering flames under his feet
                 float flicker = 0.75f + 0.25f * MathF.Sin(_clock * 45 + enemy.Id);
-                Glow(new Vector2(x + 5, enemy.Y + 4), 13 * flicker, JetColor * 0.9f);
-                Glow(new Vector2(x + 5, enemy.Y + 12), 7 * flicker, Color.White * 0.6f);
+                var jet = SoldierArtFor(enemy, track).Jet;
+                Glow(OnSoldier(enemy, x, jet), 13 * flicker, JetColor * 0.9f);
+                Glow(OnSoldier(enemy, x, jet + new Vector2(0, 8)), 7 * flicker, Color.White * 0.6f);
             }
 
             if (enemy.IsShielded)
@@ -355,7 +460,7 @@ public partial class WorldView
             if (enemy.IsShooter)
             {
                 // red visor glow: this one shoots
-                var head = new Vector2(x + 2, enemy.Y - 58);
+                var head = OnSoldier(enemy, x, new Vector2(2, -58));
                 Glow(head, 9 + 2 * MathF.Sin(_clock * 6 + enemy.Id), AimColor * 0.55f);
             }
 
@@ -396,13 +501,28 @@ public partial class WorldView
                 Glow(new Vector2(bx, bomb.Y), 22 + 10 * progress, BlastColor * (0.35f + 0.4f * blink));
             }
 
-            // lit fuse
+            // lit fuse (flying goo has none)
+            if (ArtAt(track.MetersAt(bomb.X))?.Pumpkin != null)
+                continue;
             float x = (float)(bomb.X - track.ScrollX);
             float rotation = -bomb.Age * 9;
             var fuse = new Vector2(x, bomb.Y) + Vector2.Transform(HazardSprites.PumpkinFuse * HazardSprites.PumpkinScale,
                 Matrix.CreateRotationZ(rotation));
             float flicker = 0.6f + 0.4f * MathF.Sin(_clock * 50 + (float)bomb.X);
             Glow(fuse, 7 * flicker, new Color(255, 230, 120));
+        }
+
+        // hovering pylons ride on a green anti-gravity glow
+        foreach (var pylon in hazards.Pylons)
+        {
+            if (!pylon.IsHovering)
+                continue;
+            float px = (float)(pylon.X - track.ScrollX);
+            if (px < left - 40 || px > right + 40)
+                continue;
+            float hum = 0.75f + 0.25f * MathF.Sin(_clock * 12 + (float)pylon.X);
+            Glow(new Vector2(px, pylon.Y + 6), 26 * hum, HoverGlow * 0.6f);
+            Glow(new Vector2(px, pylon.Y + 14), 12 * hum, Color.White * 0.35f);
         }
 
         DrawHomingEssence(hazards, track, glowOrigin);
@@ -453,6 +573,13 @@ public partial class WorldView
         {
             var at = new Vector2((float)(bullet.X - track.ScrollX), bullet.Y);
             float pulse = 0.5f + 0.5f * MathF.Sin(_clock * 28 + bullet.Age * 10);
+            if (ArtAt(track.MetersAt(bullet.X))?.Bullet != null)
+            {
+                // a goo glob: just a faint sickly glow behind it
+                SpriteBatch.Draw(glow, at, null, GooGlow * (0.3f + 0.2f * pulse), 0, glowOrigin,
+                    (14 + 3 * pulse) / (glow.Width / 2f), SpriteEffects.None, 0);
+                continue;
+            }
             SpriteBatch.Draw(glow, at, null, BulletOutline * (0.35f + 0.35f * pulse), 0, glowOrigin,
                 (12 + 4 * pulse) / (glow.Width / 2f), SpriteEffects.None, 0);
             SpriteBatch.Draw(glow, at, null, BulletCore * 0.8f, 0, glowOrigin, 7 / (glow.Width / 2f), SpriteEffects.None, 0);
@@ -468,6 +595,21 @@ public partial class WorldView
             var direction = new Vector2(bullet.VelocityX, bullet.VelocityY);
             if (direction.LengthSquared() > 1)
                 direction.Normalize();
+
+            if (ArtAt(track.MetersAt(bullet.X)) is { Bullet: Texture2D goo } art)
+            {
+                // VenomWorld's soldiers spit goo: the blob slime shrunk to a bullet, wobbling,
+                // turned to face where it's going, with a dark trail behind it
+                DrawLine(at - direction * 30, at, Color.Black * 0.5f, 5f);
+                var frame = new Rectangle((int)(bullet.Age * 12) % StageArt.BulletFrames * StageArt.BulletFrameWidth, 0,
+                    StageArt.BulletFrameWidth, StageArt.BulletFrameHeight);
+                float turn = MathF.Atan2(direction.Y, direction.X) - MathF.PI;
+                DrawSpriteOutline(art.BulletSilhouette, at, frame, turn, BulletGooCenter, BulletGooScale,
+                    SpriteEffects.None, art.DangerOutline * (0.75f + 0.25f * pulse), 1.6f);
+                SpriteBatch.Draw(goo, at, frame, Color.White, turn, BulletGooCenter, BulletGooScale, SpriteEffects.None, 0);
+                continue;
+            }
+
             DrawLine(at - direction * 34, at, Color.Black * 0.45f, 6f);
             DrawLine(at - direction * 30, at, BulletCore * 0.85f, 2.5f);
 
@@ -478,6 +620,11 @@ public partial class WorldView
             Fill(new RectangleF(at.X - 3, at.Y - 3, 6, 6), BulletCore);
         }
     }
+
+    // the goo bullet's middle (its frames are 32x25) and size: about as big as a normal bullet
+    private static readonly Vector2 BulletGooCenter = new(StageArt.BulletFrameWidth / 2f, StageArt.BulletFrameHeight * 0.6f);
+    private const float BulletGooScale = 0.6f;
+    private static readonly Color GooGlow = new(140, 90, 200);
 
     /// <summary>Hit flashes, essence pops, explosions and dust (additive, over everything in the world)</summary>
     private void DrawEffects(Camera2D camera, RooftopTrack track)

@@ -244,7 +244,7 @@ public partial class WorldView
                    * camera.Transform;
 
         SpriteBatch.End();
-        Game.GraphicsDevice.ScissorRectangle = clip;
+        Game.GraphicsDevice.ScissorRectangle = Stack.ToScreenPixels(clip);   // scissor rectangles are in real pixels
         SpriteBatch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp, null, ScissorRaster,
             null, feed);
 
@@ -293,7 +293,7 @@ public partial class WorldView
         var scene = Matrix.CreateScale(FeedZoom) * Matrix.CreateTranslation(box.X, box.Y, 0) * camera.Transform;
 
         SpriteBatch.End();
-        Game.GraphicsDevice.ScissorRectangle = clip;
+        Game.GraphicsDevice.ScissorRectangle = Stack.ToScreenPixels(clip);   // scissor rectangles are in real pixels
         SpriteBatch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp, null, ScissorRaster,
             null, scene);
 

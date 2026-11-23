@@ -29,10 +29,11 @@ namespace SpiderManEndless;
 /// <item>draw the layers</item>
 /// </list>
 /// <para>
-/// Everything is drawn at the size the game was designed for (<see cref="CanvasWidth"/> x
-/// <see cref="CanvasHeight"/>) into a render target, which is then scaled up to fill the window
-/// or screen (with black bars if the shape differs). So fullscreen on any monitor looks like the
-/// game at 800x480, just bigger, and the mouse is converted to match.
+/// The layers lay everything out on an 800x480 "virtual screen" (<see cref="CanvasWidth"/> x
+/// <see cref="CanvasHeight"/>), the size the game was designed for, but it's DRAWN at the
+/// window's real resolution: the LayerStack scales every SpriteBatch up to fit (keeping the shape,
+/// centered, black bars if needed), and text uses big "_hd" copies of the fonts. So it looks the
+/// same on any screen, just sharp. The mouse is converted back to virtual screen units to match.
 /// </para>
 /// </remarks>
 public class SpiderManEndlessGame : Game
@@ -47,13 +48,8 @@ public class SpiderManEndlessGame : Game
     private readonly UserSettings _settings;
     private readonly SaveFile _save;
 
-    /// <summary>The size the game is drawn at, before it's scaled up to the screen</summary>
+    /// <summary>The size of the virtual screen everything is laid out on (scaled up to fit the window)</summary>
     public const int CanvasWidth = 800, CanvasHeight = 480;
-
-    private RenderTarget2D _canvas;
-    private RenderTarget2D _sharpCanvas;    // the canvas blown up by a whole number, for "sharp bilinear" scaling
-    private SpriteBatch _presentBatch;
-    private Rectangle _canvasOnScreen;      // where the canvas was last drawn in the window
     private ScreenMode _appliedScreenMode;
 
     /// <param name="args">
@@ -63,7 +59,8 @@ public class SpiderManEndlessGame : Game
     public SpiderManEndlessGame(string[] args)
     {
         _graphics = new GraphicsDeviceManager(this);
-        Content.RootDirectory = "Content";
+        // loads each font's sharp "_hd" copy along with it (see SharpFonts)
+        Content = new SharpContentManager(Services, "Content");
         Window.Title = "Spider-Man Endless";
         IsMouseVisible = true;
 
@@ -82,7 +79,7 @@ public class SpiderManEndlessGame : Game
 #endif
         // fullscreen by default; changing it in Options takes effect right away (see Update)
         ApplyScreenMode(_settings.Game.ScreenMode, applyNow: false);
-        _input.MouseTransform = WindowToCanvas;
+        _input.MouseTransform = point => _layers.ToVirtual(point);    // window pixels -> virtual screen
 
         Services.AddService(_settings);
         Services.AddService(_settings.Game);
@@ -103,6 +100,7 @@ public class SpiderManEndlessGame : Game
         // The layer stack retrieves the input services, so it must be created after them.
         // It loads the theme (including the menus' sounds) when its content loads.
         _layers = new LayerStack(this, content => GameTheme.Create(content, _audio));
+        _layers.VirtualSize = new Point(CanvasWidth, CanvasHeight);
         Components.Add(_layers);
 
         _flow = new AppFlow(this, _layers, _uiInput);
@@ -167,24 +165,8 @@ public class SpiderManEndlessGame : Game
         }
     }
 
-    /// <summary>
-    /// Converts a point in the window (e.g. the mouse) to the same point on the canvas
-    /// </summary>
-    private Point WindowToCanvas(Point point)
-    {
-        var area = _canvasOnScreen;
-        if (area.Width <= 0 || area.Height <= 0)
-            return point;
-        return new Point(
-            (int)MathF.Floor((point.X - area.X) * (float)CanvasWidth / area.Width),
-            (int)MathF.Floor((point.Y - area.Y) * (float)CanvasHeight / area.Height));
-    }
-
     protected override void LoadContent()
     {
-        _canvas = new RenderTarget2D(GraphicsDevice, CanvasWidth, CanvasHeight);
-        _presentBatch = new SpriteBatch(GraphicsDevice);
-
         // The game's music and sound effects
         _gameAudio = new GameAudio(_audio, Content, Services.GetService<GameSettings>());
         Services.AddService(_gameAudio);
@@ -214,76 +196,10 @@ public class SpiderManEndlessGame : Game
         base.OnExiting(sender, args);
     }
 
-    protected override bool BeginDraw()
-    {
-        if (!base.BeginDraw())
-            return false;
-
-        // everything draws onto the canvas, at the game's own size
-        GraphicsDevice.SetRenderTarget(_canvas);
-        return true;
-    }
-
     protected override void Draw(GameTime gameTime)
     {
-        GraphicsDevice.Clear(Color.Black);
+        GraphicsDevice.Clear(Color.Black);     // also the black bars, if the window isn't 5:3
 
         base.Draw(gameTime);    // The real drawing happens inside the LayerStack component
-
-        PresentCanvas();
-    }
-
-    /// <summary>
-    /// Draws the canvas scaled up to fill the window, as big as fits while keeping its shape
-    /// (centered, with black bars on the sides or top and bottom if needed)
-    /// </summary>
-    private void PresentCanvas()
-    {
-        GraphicsDevice.SetRenderTarget(null);
-        GraphicsDevice.Clear(Color.Black);
-
-        var screen = GraphicsDevice.PresentationParameters.Bounds;
-        float scale = MathF.Min(screen.Width / (float)CanvasWidth, screen.Height / (float)CanvasHeight);
-        int width = (int)MathF.Round(CanvasWidth * scale), height = (int)MathF.Round(CanvasHeight * scale);
-        _canvasOnScreen = new Rectangle((screen.Width - width) / 2, (screen.Height - height) / 2, width, height);
-
-        // "Sharp bilinear" scaling. A whole-number scale (2x, 3x) can copy each pixel into an exact
-        // square, so it's drawn with point sampling and stays perfectly sharp. A scale like 2.25x
-        // (800x480 on a 1080p screen) can't: point sampling would make some pixels 2 wide and some
-        // 3 (wobbly), and smoothing (linear) the whole way blurs every edge across 2+ screen pixels.
-        // So: first blow it up by the biggest whole number that fits (2x -> 1600x960) with point
-        // sampling, then smooth only the small leftover stretch (1.125x). Edges only blur by a
-        // fraction of a pixel, so it looks crisp but still fills the screen evenly.
-        int wholeScale = Math.Max(1, (int)MathF.Floor(scale + 0.001f));
-        if (MathF.Abs(scale - wholeScale) < 0.001f)
-        {
-            _presentBatch.Begin(samplerState: SamplerState.PointClamp);
-            _presentBatch.Draw(_canvas, _canvasOnScreen, Color.White);
-            _presentBatch.End();
-        }
-        else
-        {
-            if (_sharpCanvas == null || _sharpCanvas.Width != CanvasWidth * wholeScale)
-            {
-                _sharpCanvas?.Dispose();
-                _sharpCanvas = new RenderTarget2D(GraphicsDevice, CanvasWidth * wholeScale, CanvasHeight * wholeScale);
-            }
-
-            GraphicsDevice.SetRenderTarget(_sharpCanvas);
-            _presentBatch.Begin(samplerState: SamplerState.PointClamp);
-            _presentBatch.Draw(_canvas, _sharpCanvas.Bounds, Color.White);
-            _presentBatch.End();
-
-            GraphicsDevice.SetRenderTarget(null);
-            GraphicsDevice.Clear(Color.Black);
-            _presentBatch.Begin(samplerState: SamplerState.LinearClamp);
-            _presentBatch.Draw(_sharpCanvas, _canvasOnScreen, Color.White);
-            _presentBatch.End();
-        }
-
-        // leave the viewport at the canvas size, so anything that looks at it between frames
-        // (e.g. while updating) sees the size the game is drawn at
-        GraphicsDevice.Viewport = new Viewport(0, 0, Math.Min(CanvasWidth, screen.Width),
-            Math.Min(CanvasHeight, screen.Height));
     }
 }

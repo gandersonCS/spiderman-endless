@@ -107,7 +107,7 @@ public class PromptLayer : Layer
     {
         Stack.FillScreen(Color.Black * (Theme.DimOpacity * Transition.Alpha));
 
-        var viewport = Game.GraphicsDevice.Viewport;
+        var viewport = Stack.Screen;
         var font = Theme.TextFont;
         var padding = Theme.PanelPadding;
         float alpha = Transition.Alpha;

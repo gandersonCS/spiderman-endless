@@ -6,7 +6,6 @@ Builds the art for the stages (everything in Textures/Stages/) out of the asset 
 PACKS_DIR is a folder with the packs unzipped into it (each pack keeps its own folder name):
 
     craftpix-net-219100-free-futuristic-city-pixel-art-backgrounds/
-    craftpix-net-736662-free-city-ruin-backgrounds-pixel-art/
     craftpix-net-917640-free-underwater-world-pixel-art-backgrounds/
     Power-Station-Free-Tileset-Pixel-Art/
     pixel_cyberpunk_interior_free_1.0.1/
@@ -109,13 +108,24 @@ def darken(image, factor):
     return img(a)
 
 
-def outline(image, color, alpha=255):
-    """Adds a 1px outline around the visible pixels"""
+def outline(image, color, alpha=255, cell=None):
+    """
+    Adds a 1px outline around the visible pixels. For a sprite sheet, pass the frame size as
+    cell so each frame is outlined on its own (nothing bleeds into the frame next to it)
+    """
+    if cell is not None:
+        cw, ch = cell
+        out = image.copy()
+        for y in range(0, image.height, ch):
+            for x in range(0, image.width, cw):
+                out.paste(outline(image.crop((x, y, x + cw, y + ch)), color, alpha), (x, y))
+        return out
     a = arr(image)
     mask = a[..., 3] > 40
+    padded = np.pad(mask, 1)
     grown = mask.copy()
     for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1)):
-        grown |= np.roll(np.roll(mask, dy, 0), dx, 1)
+        grown |= padded[1 + dy:1 + dy + mask.shape[0], 1 + dx:1 + dx + mask.shape[1]]
     ring = grown & ~mask
     a[ring] = (*color, alpha)
     return img(a)
@@ -181,37 +191,72 @@ def edge_line(color, width=2, side="left"):
 
 
 def tiles_future():
-    # New York's tileset in neon: blue -> cyan/teal, green -> violet, red -> hot pink, a bit brighter
+    # New York's tileset in 2099's colors: steel blue-gray walls, electric blue and violet lights
     def fn(r, g, b):
         h, l, s = colorsys.rgb_to_hls(r, g, b)
         if s < 0.12:
-            return colorsys.hls_to_rgb(0.62, min(1, l * 1.05), 0.25)
-        if 0.5 < h < 0.75:      # blues
-            h = 0.5
-        elif 0.2 < h <= 0.5:    # greens
-            h = 0.78
-        else:                   # reds/oranges
-            h = 0.9
-        return colorsys.hls_to_rgb(h, min(1, l * 1.12), min(1, s * 1.35))
+            return colorsys.hls_to_rgb(0.64, min(1, l * 1.02), 0.22)
+        if 0.5 < h < 0.75:      # blues stay blue, a little deeper
+            h = 0.6
+        elif 0.2 < h <= 0.5:    # greens -> violet
+            h = 0.73
+        else:                   # reds/oranges -> indigo
+            h = 0.68
+        return colorsys.hls_to_rgb(h, min(1, l * 1.08), min(1, s * 1.2))
     save(recolor(CITY, fn), "future_tiles.png")
 
 
 def tiles_underwater():
-    # sunken New York: everything pulled toward deep teal, darker, with the roofs gone mossy
-    def fn(r, g, b):
-        h, l, s = colorsys.rgb_to_hls(r, g, b)
-        r2, g2, b2 = colorsys.hls_to_rgb(0.47 + (h - 0.5) * 0.15, l * 0.8, min(1, s * 0.6 + 0.15))
-        return (r2 * 0.75 + 0.03, g2 * 0.9 + 0.05, b2 * 0.9 + 0.06)
-    sheet = recolor(CITY, fn)
-    # moss on the roof edges
-    a = arr(sheet)
-    for first in PANEL_COLUMNS:
-        y = 1 * 16
-        for x in range(first * 16, (first + 3) * 16):
-            for dy in range(3):
-                if a[y + dy, x, 3] > 0 and (x * 7 + dy * 3) % 5 != 0:
-                    a[y + dy, x, :3] = (60 + (x * 13) % 30, 130 + (x * 7) % 40, 90)
-    save(img(a), "underwater_tiles.png")
+    """
+    A flooded sewer: the Power Station pack's capped brick walls, turned to mossy green-gray stone,
+    with drain grates in place of windows
+    """
+    ps = load(pack("Power-Station-Free-Tileset-Pixel-Art", "1 Tiles", "Tileset.png"))
+
+    def sewer(tile):
+        def fn(r, g, b):
+            h, l, s_ = colorsys.rgb_to_hls(r, g, b)
+            r2, g2, b2 = colorsys.hls_to_rgb(0.33, l * 0.85, 0.12)
+            return (r2 * 0.9, g2 * 0.95 + 0.02, b2 * 0.85 + 0.03)
+        return recolor(tile, fn)
+
+    def t(x, y):
+        return sewer(ps.crop((x, y, x + 16, y + 16)))
+
+    # capped brick wall: the cap along the top (with moss and drips), plain stone below
+    roof = [t(0, 0), t(32, 0), t(80, 0)]
+    body = [t(0, 32), t(32, 32), t(80, 32)]
+    for tile in roof:
+        a = np.array(tile)
+        for x in range(16):
+            for y in range(0, 3 + (x * 5) % 3):
+                if (x * 7 + y) % 4 != 0:
+                    a[y, x, :3] = (58 + (x * 13) % 25, 112 + (x * 11) % 30, 70)
+        tile.paste(Image.fromarray(a, "RGBA"))
+
+    # a drain grate in the wall
+    grate = Image.new("RGBA", (32, 32))
+    ga = np.array(grate)
+    ga[:, :] = (40, 46, 42, 255)
+    ga[2:30, 2:30] = (18, 22, 20, 255)
+    for x in range(4, 30, 5):
+        ga[3:29, x:x + 2] = (78, 88, 80, 255)
+    ga[29:32, 6:26] = (50, 105, 70, 255)        # slime dribbling out
+    grate = Image.fromarray(ga, "RGBA")
+
+    sheet = Image.new("RGBA", CITY.size)
+    for style, first in enumerate(PANEL_COLUMNS):
+        for column in range(3):
+            for row in (1, 2, 5):
+                tile = roof[column] if row == 1 else body[column]
+                if row != 1 and style == 1:
+                    tile = darken(tile, 0.9)
+                if row != 1 and style == 2:
+                    tile = tint(tile, (60, 80, 90), 0.15)
+                sheet.alpha_composite(tile, ((first + column) * 16, row * 16))
+    sheet.alpha_composite(Image.new("RGBA", (32, 32)), WINDOW)
+    sheet.paste(grate, WINDOW)
+    save(sheet, "underwater_tiles.png")
 
 
 def tiles_subway():
@@ -244,19 +289,33 @@ def tiles_subway():
 
 
 def tiles_oscorp():
-    cy = load(pack("pixel_cyberpunk_interior_free_1.0.1", "pixel_cyberpunk_interior_free_1.0.1",
-                   "pixel-cyberpunk-interior.png"))
-    concrete = cy.crop((96, 64, 112, 80))
-    roof = concrete.copy()
+    """
+    A factory floor: a steel walkway with yellow-and-black hazard stripes on top, the Power
+    Station pack's machinery panels below, and inspection hatches for windows
+    """
+    ps = load(pack("Power-Station-Free-Tileset-Pixel-Art", "1 Tiles", "Tileset.png"))
+
+    roof = Image.new("RGBA", (16, 16))
     a = np.array(roof)
-    a[0:3, :, :] = (255, 96, 0, 255)        # the orange stripe from the lab wall
-    a[3, :, :] = (40, 40, 50, 255)
+    a[:, :] = (62, 68, 80, 255)
+    a[0, :] = (190, 198, 210, 255)               # lit edge
+    a[1:3, :] = (128, 136, 150, 255)
+    for x in range(16):
+        for y in range(3, 8):
+            a[y, x] = (235, 190, 30, 255) if ((x + y) // 3) % 2 == 0 else (28, 28, 30, 255)
+    a[8, :] = (30, 32, 38, 255)
+    for x in (3, 12):
+        a[11, x] = (150, 156, 168, 255)          # rivets
     roof = Image.fromarray(a, "RGBA")
-    second = darken(cy.crop((112, 80, 128, 96)), 0.85)
-    body = darken(cy.crop((128, 96, 144, 112)), 0.75)
-    window = darken(cy.crop((0, 64, 32, 96)), 0.9)       # a rounded floor panel as a wall plate
+
+    def panel(x, y):
+        return darken(ps.crop((x, y, x + 16, y + 16)), 0.85)
+
+    second = panel(32, 208)
+    body = [panel(48, 224), panel(96, 208), panel(240, 224)]
+    window = darken(ps.crop((128, 192, 160, 224)), 0.9)
     save(build_tileset(roof, second, body, window,
-                       left_edge=edge_line((30, 34, 44)), right_edge=edge_line((30, 34, 44), side="right")),
+                       left_edge=edge_line((24, 26, 32)), right_edge=edge_line((24, 26, 32), side="right")),
          "oscorp_tiles.png")
 
 
@@ -304,10 +363,24 @@ def save_layers(layers, prefix):
 
 def backdrops_future():
     fut = pack("craftpix-net-219100-free-futuristic-city-pixel-art-backgrounds")
-    ruin = pack("craftpix-net-736662-free-city-ruin-backgrounds-pixel-art")
-    save_layers(numbered_layers(os.path.join(fut, "city 3")), "future_day")
-    save_layers(numbered_layers(os.path.join(ruin, "background 3")), "future_dusk")    # the invasion
-    save_layers(numbered_layers(os.path.join(fut, "city 1")), "future_night")
+    save_layers([cool(layer) for layer in numbered_layers(os.path.join(fut, "city 3"))], "future_day")
+    save_layers([cool(layer) for layer in numbered_layers(os.path.join(fut, "city 1"))], "future_night")
+
+
+def cool(image):
+    """2099's palette: greens turn cyan-blue and pinks/reds turn violet, so it's all blues, grays and purples"""
+    alpha = image.getchannel("A")
+    hsv = np.array(image.convert("RGB").convert("HSV"), np.int32)
+    h = hsv[..., 0]                                 # 0..255
+    green = (h >= 40) & (h < 115)
+    pink = (h >= 205) | (h < 20)
+    h = np.where(green, 135, h)                     # cyan-blue
+    h = np.where(pink, 190, h)                      # violet
+    hsv[..., 0] = h
+    hsv[..., 1] = np.where(pink | green, hsv[..., 1] * 0.85, hsv[..., 1])
+    out = Image.fromarray(hsv.astype(np.uint8), "HSV").convert("RGBA")
+    out.putalpha(alpha)
+    return out
 
 
 def backdrops_underwater():
@@ -407,6 +480,20 @@ def backdrops_oscorp():
         m = monitors[i % len(monitors)]
         m = m.resize((m.width * 2, m.height * 2), Image.NEAREST)
         wall.alpha_composite(m, (x, 70 + (i % 2) * 40))
+    # pipes running along the wall, and a hazard-striped band along the bottom
+    ps = pack("Power-Station-Free-Tileset-Pixel-Art", "3 Objects")
+    tubes = [load(f) for f in sorted(glob.glob(os.path.join(ps, "1 Tube", "*.png")))]
+    pipe_row = 30
+    for i, x in enumerate(range(0, W, 96)):
+        tube = tubes[i % len(tubes)]
+        tube = tube.resize((tube.width * 2, tube.height * 2), Image.NEAREST)
+        wall.alpha_composite(tube, (x, pipe_row + (i % 3) * 14))
+    band = Image.new("RGBA", (W, 14))
+    ba = np.array(band)
+    for x in range(W):
+        for y in range(14):
+            ba[y, x] = (210, 170, 30, 255) if ((x + y) // 7) % 2 == 0 else (30, 30, 32, 255)
+    wall.alpha_composite(Image.fromarray(ba, "RGBA"), (0, H - 80))
     wall = darken(tint(wall, (40, 110, 60), 0.12), 0.65)
     a = arr(wall)
     a[..., 3] = 255
@@ -419,6 +506,12 @@ def backdrops_oscorp():
         rig = rig.resize((int(rig.width * 0.62), int(rig.height * 0.62)), Image.NEAREST)
         layer2.alpha_composite(darken(rig, 0.6), (10, H - rig.height - 20))
         layer2.alpha_composite(darken(rig, 0.6), (W // 2 + 30, H - rig.height - 20))
+    # the big storage tanks and machines from the Power Station pack between the rigs
+    deco = {os.path.basename(f): load(f) for f in glob.glob(os.path.join(ps, "2 Decoration", "*.png"))}
+    big = sorted(deco.values(), key=lambda d: -d.width * d.height)[:3]
+    for i, (thing, x) in enumerate(zip(big, (W // 2 - 70, W - 60, 230))):
+        thing = thing.resize((thing.width * 2, thing.height * 2), Image.NEAREST)
+        layer2.alpha_composite(darken(thing, 0.6), (x - thing.width // 2, H - thing.height - 20))
     layer2 = tint(layer2, (120, 140, 135), 0.45)     # lab haze, pushes it back behind the action
     save(layer2, "oscorp2.png")
 
@@ -486,7 +579,7 @@ def soldier_venom():
             # a lick of red tongue
             if alpha[top + 9, hx + 1] > 0:
                 o[y0 + top + 9, x0 + hx + 1] = (200, 30, 50, 255)
-    sheet = outline(Image.fromarray(o, "RGBA"), (205, 210, 235), 170)
+    sheet = outline(Image.fromarray(o, "RGBA"), (205, 210, 235), 170, cell=(64, 64))
     save(sheet, "venom_soldier.png")
 
 
@@ -497,7 +590,7 @@ def soldier_future():
         if s > 0.35 and (h < 0.08 or h > 0.9):      # the red trim -> cyan glow
             return colorsys.hls_to_rgb(0.5, min(1, l * 1.4 + 0.15), 1.0)
         return colorsys.hls_to_rgb(0.6, min(0.92, 0.35 + l * 1.6), 0.18)
-    save(outline(recolor(SOLDIER, fn), (20, 30, 60), 200), "future_soldier.png")
+    save(outline(recolor(SOLDIER, fn), (20, 30, 60), 200, cell=(64, 64)), "future_soldier.png")
 
 
 def pylon_sheet(frames, size):
@@ -521,7 +614,7 @@ def pylons():
     def neon(r, g, b):
         h, l, s = colorsys.rgb_to_hls(r, g, b)
         if s > 0.3:
-            return colorsys.hls_to_rgb(0.52 if h < 0.15 or h > 0.85 else 0.85, min(1, l * 1.25), 1)
+            return colorsys.hls_to_rgb(0.55 if h < 0.15 or h > 0.85 else 0.74, min(1, l * 1.25), 1)
         return colorsys.hls_to_rgb(0.62, min(1, l * 1.3 + 0.08), 0.2)
     save(recolor(PYLON, neon), "future_pylon.png")
 
@@ -576,6 +669,191 @@ def pylons():
     save(pylon_sheet([frame.transpose(Image.FLIP_TOP_BOTTOM)], (32, 64)), "subway_stalagmite.png")
 
 
+def backdrops_venom():
+    """
+    VenomWorld: New York swallowed by the symbiote. Its skylines go dark gray in a heavy haze
+    (sickly green-gray by day, burning orange-red at dusk, near black at night), with black
+    tendrils crawling over the buildings, and the symbiote task force swarming far off in the sky
+    (small, dark and slow) so they're never mistaken for real ones
+    """
+    def lum_of(a):
+        return (a[..., 0] * 0.3 + a[..., 1] * 0.59 + a[..., 2] * 0.11) / 255
+
+    def sky(layer, top, bottom):
+        a = arr(layer)
+        lum = lum_of(a)
+        visible = a[..., 3] > 0
+        lum = (lum - lum[visible].mean()) if visible.any() else lum
+        t = np.linspace(0, 1, a.shape[0])[:, None, None]
+        grad = np.array(top, np.float32) * (1 - t) + np.array(bottom, np.float32) * t
+        a[..., :3] = np.clip(grad * (1 + lum[..., None] * 0.9), 0, 255)
+        return img(a)
+
+    def buildings(layer, depth, haze, dark, window):
+        """depth 0 = farthest (lost in the haze), 1 = nearest (darkest)"""
+        a = arr(layer)
+        lum = lum_of(a)
+        visible = a[..., 3] > 0
+        mean = lum[visible].mean() if visible.any() else 0.5
+        k = 0.5 + 0.5 * depth
+        base = np.array(haze, np.float32) * (1 - k) + np.array(dark, np.float32) * k
+        color = base * np.clip(1 + (lum - mean)[..., None] * 0.9, 0.6, 1.3)
+        # windows: pixels much brighter than the wall around them glow faintly
+        def box(v):
+            return np.array(Image.fromarray(np.clip(v * 255, 0, 255).astype(np.uint8)).filter(ImageFilter.BoxBlur(3)),
+                            np.float32) / 255
+        weight = box(visible.astype(np.float32))
+        blur = box(lum * visible) / np.maximum(weight, 1e-3)
+        lit = (((lum - blur) > 0.12) & (weight > 0.97))[..., None]     # not the edges against the sky
+        color = np.where(lit, color * 0.55 + np.array(window, np.float32) * 0.45, color)
+        a[..., :3] = np.clip(color, 0, 255)
+        return img(a)
+
+    def tendrils(layer, depth, seed, color):
+        """Thick black symbiote tendrils climbing up the buildings on a layer and draping over their tops"""
+        from PIL import ImageDraw
+        rng = np.random.default_rng(seed)
+        a = arr(layer)
+        solid = a[..., 3] > 200
+        if solid.sum() < 500:
+            return layer
+        mask = Image.new("L", layer.size)
+        draw = ImageDraw.Draw(mask)
+        h = a.shape[0]
+        tops = [(x, int(np.argmax(solid[:, x]))) for x in range(0, a.shape[1]) if solid[:, x].any()]
+        width0 = 3 + 6 * depth
+        for _ in range(int(5 + 9 * depth)):
+            if rng.random() < 0.6:
+                # climbing up from the bottom of the layer
+                x, y = float(rng.uniform(0, a.shape[1])), float(h + 2)
+                angle = -np.pi / 2 + rng.normal(0, 0.35)
+                length = int(rng.uniform(0.4, 0.9) * h)
+            else:
+                # draped over a rooftop, hanging down its face
+                x, y = map(float, tops[rng.integers(len(tops))])
+                angle = np.pi / 2 + rng.normal(0, 0.3)
+                length = int(rng.uniform(30, 90) * (0.6 + 0.6 * depth))
+            turn = 0.0
+            for step in range(length):
+                frac = step / length
+                turn = turn * 0.95 + rng.normal(0, 0.02)
+                angle += turn
+                nx, ny = x + np.cos(angle) * 1.5, y + np.sin(angle) * 1.5
+                w = max(1, width0 * (1 - frac) ** 0.6)
+                draw.ellipse((nx - w / 2, ny - w / 2, nx + w / 2, ny + w / 2), fill=255)
+                x, y = nx, ny
+                if rng.random() < 0.02 and w > 2:          # a thinner offshoot
+                    bx, by = x, y
+                    ba = angle + rng.choice((-1, 1)) * rng.uniform(0.6, 1.3)
+                    bw = w * 0.55
+                    for bstep in range(int(rng.uniform(15, 45))):
+                        ba += rng.normal(0, 0.06)
+                        bx, by = bx + np.cos(ba) * 1.5, by + np.sin(ba) * 1.5
+                        bw = max(1, bw * 0.97)
+                        draw.ellipse((bx - bw / 2, by - bw / 2, bx + bw / 2, by + bw / 2), fill=255)
+        m = np.array(mask) > 0
+        # only on the buildings (a pixel past their edges, so they wrap over roofs)
+        grown = solid.copy()
+        grown[1:] |= solid[:-1]; grown[:, 1:] |= solid[:, :-1]; grown[:, :-1] |= solid[:, 1:]
+        m &= grown
+        # a glossy edge on the upper left side, so they read as wet and round
+        edge = m & ~np.roll(m, 1, 0) | m & ~np.roll(m, 1, 1)
+        a[m, :3] = color
+        a[m, 3] = 255
+        a[edge, :3] = np.minimum(255, np.array(color) + 34 + 20 * depth)
+        return img(a)
+
+    flyer = SOLDIER.crop((128, 64, 192, 128))        # the jump frame
+    def far_flyers(sky_layer, color, seed):
+        rng = np.random.default_rng(seed)
+        out = sky_layer.copy()
+        shape = np.array(flyer)[..., 3] > 0
+        for _ in range(16):
+            scale = rng.uniform(0.18, 0.32)
+            w = max(4, int(64 * scale))
+            f = Image.fromarray(np.where(shape[..., None], np.array((*color, 255), np.uint8),
+                                         np.zeros(4, np.uint8)), "RGBA").resize((w, w), Image.NEAREST)
+            fa = np.array(f)
+            fa[w // 4, w // 3] = (200, 30, 40, 255)          # a red glint for an eye
+            out.alpha_composite(Image.fromarray(fa, "RGBA"),
+                                (int(rng.uniform(0, W - w)), int(rng.uniform(15, H * 0.42))))
+        return out
+
+    #        name     source  n  sky top          sky bottom       haze             dark          windows        tendrils     flyers
+    sets = (("day",   "day",  6, (104, 112, 98),  (160, 166, 142), (112, 118, 106), (30, 32, 34), (170, 182, 140), (6, 6, 8), (40, 42, 40)),
+            ("dusk",  "dawn", 6, (110, 28, 16),   (232, 104, 40),  (128, 62, 44),   (26, 22, 24), (255, 130, 50),  (6, 4, 6), (40, 12, 10)),
+            ("night", "night", 5, (8, 8, 12),     (38, 34, 44),    (40, 38, 48),    (12, 12, 16), (120, 28, 36),   (1, 1, 3), (4, 4, 6)))
+    for name, source, count, top, bottom, haze, dark, window, tendril, flyer_color in sets:
+        for i in range(1, count + 1):
+            layer = load(os.path.join(TEXTURES, f"{source}{i}.png"))
+            if i == 1:
+                layer = far_flyers(sky(layer, top, bottom), flyer_color, i + len(name))
+            else:
+                depth = (i - 2) / max(1, count - 2)
+                layer = buildings(layer, depth, haze, dark, window)
+                if depth > 0.3:
+                    layer = tendrils(layer, depth, 17 * i + len(name), tendril)
+            save(layer, f"venom_{name}{i}.png")
+
+
+def tiles_venom():
+    """New York's tileset gone dark gray, its windows dim"""
+    a = arr(CITY)
+    lum = (a[..., 0] * 0.3 + a[..., 1] * 0.59 + a[..., 2] * 0.11) / 255
+    g = 14 + lum ** 1.15 * 120
+    a[..., 0] = g
+    a[..., 1] = g
+    a[..., 2] = g * 1.06 + 3
+    save(img(a), "venom_tiles.png")
+
+
+def venom_goo():
+    """
+    Black symbiote goo for VenomWorld's tiles (puddles and blobs from the slime packs), and the
+    flying goo that replaces its pumpkin bombs (the blob slime with its red eye)
+    """
+    def black(image, sheen=70):
+        a = arr(image)
+        lum = (a[..., 0] * 0.3 + a[..., 1] * 0.59 + a[..., 2] * 0.11) / 255
+        red_eye = (a[..., 0] > 150) & (a[..., 1] < 90)
+        a[..., 0] = np.where(red_eye, 220, 6 + lum ** 1.5 * sheen)
+        a[..., 1] = np.where(red_eye, 30, 6 + lum ** 1.5 * (sheen - 4))
+        a[..., 2] = np.where(red_eye, 40, 12 + lum ** 1.5 * (sheen + 26))
+        return img(a)
+
+    # building goo, all cut from slime.png (black and glossy), a strip of 32x48 cells:
+    #   0-2: three slices of one long drippy mass, laid one after another along a roof so the
+    #        whole roof is covered
+    #   3-5: the whole slime shrunk to a tile, splattered over the walls near the top
+    mass = black(crop_to_content(load(os.path.join(LOOSE, "slime.png"))), 38)
+    long = mass.resize((96, 48), Image.LANCZOS)
+    cells = [long.crop((i * 32, 0, i * 32 + 32, 48)) for i in range(3)]
+    for width, flip in ((32, False), (28, True), (24, False)):
+        splat = mass.resize((width, int(width * mass.height / mass.width)), Image.LANCZOS)
+        if flip:
+            splat = splat.transpose(Image.FLIP_LEFT_RIGHT)
+        cell = Image.new("RGBA", (32, 48))
+        cell.alpha_composite(splat, ((32 - width) // 2, 4))
+        cells.append(cell)
+    strip = Image.new("RGBA", (32 * len(cells), 48))
+    for i, cell in enumerate(cells):
+        strip.alpha_composite(cell, (i * 32, 0))
+    save(strip, "venom_goo.png")
+
+    # flying goo (VenomWorld's pumpkin bombs): the Tiny_Slime pack's 2-frame slime, 32x16 frames
+    tiny = load(pack("Tiny_Slime", "Slime", "slime.png"))
+    save(outline(black(tiny, 90), (150, 150, 175), 140, cell=(32, 16)), "venom_flying_goo.png")
+
+    # the symbiote soldiers' bullets: the blob slime with its red eye, 4 frames of 32x25 it
+    # wobbles through (drawn small, about the size of a bullet)
+    frames = sorted(glob.glob(pack("Slime", "Individual Sprites", "slime*.png")),
+                    key=lambda f: int(os.path.basename(f)[5:-4]))[:4]
+    sheet = Image.new("RGBA", (32 * len(frames), 25))
+    for i, f in enumerate(frames):
+        sheet.alpha_composite(black(load(f), 90), (i * 32, 0))
+    save(outline(sheet, (150, 150, 175), 140, cell=(32, 25)), "venom_bullet.png")
+
+
 def venom_slime():
     # the green slime, made black and glossy, small enough to sit along a roof edge
     s = load(os.path.join(LOOSE, "slime.png"))
@@ -587,6 +865,83 @@ def venom_slime():
     a[..., 2] = 12 + lum ** 2 * 96
     s = img(a).resize((48, int(48 * s.height / s.width)), Image.LANCZOS)
     save(s, "venom_slime.png")
+
+
+# where each frame is on the SNES Oscorp Guard sheets (both have the same layout): x, y, w, h
+GUARD_BOXES = [
+    (2, 2, 48, 63),                                                                     # 0 stand
+    (2, 67, 32, 64), (35, 67, 48, 64), (84, 67, 64, 64), (149, 67, 32, 64),
+    (182, 67, 48, 64), (231, 67, 48, 64),                                               # 1-6 run
+    (2, 133, 64, 64), (67, 133, 64, 64), (133, 133, 64, 64), (198, 133, 64, 64),
+    (264, 133, 64, 64), (329, 133, 64, 64),                                             # 7-12 fire punch
+    (2, 199, 48, 48), (51, 199, 80, 48),                                                # 13 crouch, 14 lunging punch
+    (2, 315, 48, 64), (51, 315, 64, 48),                                                # 15 hit, 16 knocked flying
+]
+
+# which of those go in each cell of the game's guard sheet (see SoldierArt.Guard in StageArt.cs)
+GUARD_CELLS = [1, 2, 3, 4, 5, 6,     # 0-5 run
+               0,                    # 6 stand
+               13,                   # 7 duck
+               15,                   # 8 jump
+               16,                   # 9 hurt (knocked away)
+               8, 12, 10,            # 10-12 aiming level / up / down (charging a fire punch)
+               13, 14]               # 13 punch wind-up (crouched), 14 punch (lunging, fist out)
+GUARD_CELL = (112, 72)
+
+# the flying guard's frames on the sheets: aiming, firing, after, and (first in the game's sheet)
+# hovering with the gun lowered
+GUARD_FLYER_BOXES = [(2, 545, 50, 80), (2, 381, 64, 80), (2, 463, 64, 80), (67, 463, 64, 80)]
+GUARD_HEAD_X = 64                    # every frame's helmet lines up here, facing left
+
+
+def guards():
+    """
+    The Oscorp guards from the SNES Spider-Man sheets (ripped by Neon Streak): flipped to face
+    left, background removed, each frame lined up by its helmet with the feet on the bottom of
+    a 112x72 cell, 8 cells across
+    """
+    for source, name in (("oscorp_guard_sheet.png", "oscorp_guard.png"),
+                         ("oscorp_guard_beta_sheet.png", "oscorp_guard_beta.png")):
+        sheet = arr(load(os.path.join(HERE, source)))
+        cw, ch = GUARD_CELL
+        out = Image.new("RGBA", (cw * 8, ch * ((len(GUARD_CELLS) + 7) // 8)))
+        for cell, index in enumerate(GUARD_CELLS):
+            x, y, w, h = GUARD_BOXES[index]
+            a = sheet[y:y + h, x:x + w].copy()
+            background = np.all(a[..., :3] == (64, 32, 64), axis=2)
+            a[background] = 0
+            a = a[:, ::-1]                                  # face left
+            visible = a[..., 3] > 0
+            rows = np.nonzero(visible.any(axis=1))[0]
+            top = rows[0]
+            head = np.nonzero(visible[top:top + 8].any(axis=0))[0]
+            head_x = (head[0] + head[-1]) / 2
+            frame = img(a)
+            px = int(round(GUARD_HEAD_X - head_x)) + (cell % 8) * cw
+            py = (cell // 8) * ch + ch - h
+            out.alpha_composite(frame, (max((cell % 8) * cw, px), py))
+        save(outline(out, (20, 18, 26), 160, cell=GUARD_CELL), name)
+
+    # the flying guards with their bazookas: 72x72 cells, 4 across: hovering (gun lowered),
+    # aiming, firing (muzzle flash), just after
+    for source, name in (("oscorp_guard_sheet.png", "oscorp_guard_flyer.png"),
+                         ("oscorp_guard_beta_sheet.png", "oscorp_guard_beta_flyer.png")):
+        sheet = arr(load(os.path.join(HERE, source)))
+        out = Image.new("RGBA", (72 * 4, 72))
+        head_target = None
+        for cell, (x, y, w, h) in enumerate(GUARD_FLYER_BOXES):
+            a = sheet[y:y + h, x:x + w].copy()
+            a[np.all(a[..., :3] == (64, 32, 64), axis=2)] = 0
+            a = a[:, ::-1]
+            visible = a[..., 3] > 0
+            bottom = np.nonzero(visible.any(axis=1))[0][-1]
+            top = np.nonzero(visible.any(axis=1))[0][0]
+            head = np.nonzero(visible[top + 4:top + 14].any(axis=0))[0]      # under the antenna
+            head_x = (head[0] + head[-1]) / 2
+            if head_target is None:
+                head_target = head_x + 4
+            out.alpha_composite(img(a), (cell * 72 + int(round(head_target - head_x)), 70 - bottom))
+        save(outline(out, (20, 18, 26), 160, cell=(72, 72)), name)
 
 
 def train():
@@ -615,8 +970,12 @@ if __name__ == "__main__":
     backdrops_grid()
     backdrops_subway()
     backdrops_oscorp()
+    backdrops_venom()
+    tiles_venom()
+    venom_goo()
     soldier_venom()
     soldier_future()
     pylons()
     venom_slime()
+    guards()
     train()

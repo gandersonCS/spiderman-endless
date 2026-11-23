@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- menufont at 3x the size (54 instead of 18). Never loaded by name: when the game
+     loads Fonts/menufont, this sharp copy is loaded with it, and text is drawn with it at full
+     screen resolution (see CIS580.UI.SharpFonts). Change the size here if you change it there. -->
+<XnaContent xmlns:Graphics="Microsoft.Xna.Framework.Content.Pipeline.Graphics">
+	<Asset Type="Graphics:FontDescription">
+		<!-- Menu text, prompts, options, HUD messages (Theme.TextFont). Komika Axis has every character. -->
+		<FontName>KOMIKAX_.ttf</FontName>
+		<Size>54</Size>
+		<Spacing>1</Spacing>
+		<UseKerning>true</UseKerning>
+		<Style>Regular</Style>
+		<CharacterRegions>
+			<CharacterRegion>
+				<Start>&#32;</Start>
+				<End>&#126;</End>
+			</CharacterRegion>
+		</CharacterRegions>
+	</Asset>
+</XnaContent>

@@ -245,7 +245,7 @@ public class OutfitsLayer : MenuLayer
         _backFade = Math.Clamp(_backFade + (HasFocus && _backFocused ? step : -step), 0f, 1f);
 
         // slide the deck so the picked card stays on screen
-        float width = Game.GraphicsDevice.Viewport.Width;
+        float width = Stack.Screen.Width;
         _scroll = MathHelper.Lerp(_scroll, TargetScroll(width), Math.Min(1, dt * 10));
     }
 
@@ -265,7 +265,7 @@ public class OutfitsLayer : MenuLayer
 
     public override void Draw(GameTime gameTime)
     {
-        var viewport = Game.GraphicsDevice.Viewport;
+        var viewport = Stack.Screen;
         float centerX = viewport.Width / 2f;
         float alpha = Transition.Alpha;
         float slide = Transition.Offset * 60;

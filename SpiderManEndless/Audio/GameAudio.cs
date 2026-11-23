@@ -336,32 +336,34 @@ public sealed class GameAudio
     /// <param name="LoopEnd">Where it jumps back to LoopStart (null = end of the file)</param>
     private readonly record struct LoopInfo(string File, double LoopStart, double? LoopEnd = null);
 
-    // loop points for the run music. I worked these out from each song's tempo and sections so
-    // the loop is a whole number of bars and the jump back lands on a downbeat. if one sounds off,
-    // nudge the numbers but keep the loop length a whole number of bars
+    // loop points for the run music: each song plays to the end of its file, then jumps back to
+    // just after its intro. The loop is a whole number of bars (so the beat carries straight on)
+    // and the last 30 ms of each file are blended into what leads up to the loop start, so the
+    // jump is seamless. If one sounds off, nudge the number but keep the loop a whole number of bars
     private static readonly LoopInfo[] RunTracks =
     {
-        // 90 BPM, 4s intro, 36 bar loop that stops before the fade-out at the end
-        new("Action A", LoopStart: 4.385, LoopEnd: 100.385),
-        // 128 BPM, 2s quiet intro, rest of the song loops (53 bars)
-        new("Action B", LoopStart: 2.340),
-        // 120 BPM, 1s riser, rest of the song loops (34 bars)
+        // 180 BPM, 4.4s intro, 312 beats loop
+        new("Action A", LoopStart: 4.38325),
+        // 154 BPM, 2.2s quiet intro, 256 beats (64 bars) loop
+        new("Action B", LoopStart: 2.21609),
+        // 1s riser, rest of the song loops
         new("Tutorial", LoopStart: 1.0096),
     };
 
     /// <summary>
-    /// Each stage's song (New York uses the run songs above). These rips play through once rather
-    /// than repeating, so each .wav was trimmed before its fade-out and had its last 1.5 s blended
-    /// into its first 1.5 s: jumping back to 1.5 s from the end carries straight on (see ASSETS.md)
+    /// Each stage's song (New York uses the run songs above). Each plays to the end of its file
+    /// (Subway, Tech Lab, VenomWorld and Mothership In were cut short, VenomWorld and Mothership
+    /// In right where their music starts over), then jumps back to just after
+    /// its intro, a whole number of beats back so the rhythm carries straight on (see ASSETS.md)
     /// </summary>
     private static readonly Dictionary<StageId, LoopInfo> StageTracks = new()
     {
-        [StageId.VenomWorld] = new("VenomWorld", LoopStart: 1.5),
-        [StageId.Subway] = new("Subway", LoopStart: 1.5),
-        [StageId.Oscorp] = new("Mothership In", LoopStart: 1.5),
-        [StageId.Grid] = new("Tech Lab", LoopStart: 1.5),
+        [StageId.VenomWorld] = new("VenomWorld", LoopStart: 4.0),
+        [StageId.Subway] = new("Subway", LoopStart: 3.43531),
+        [StageId.Oscorp] = new("Mothership In", LoopStart: 8.0),
+        [StageId.Grid] = new("Tech Lab", LoopStart: 2.29778),
         [StageId.Underwater] = new("Underwater", LoopStart: 1.5),
-        [StageId.Future] = new("Action A 2099", LoopStart: 1.5),
+        [StageId.Future] = new("Action A 2099", LoopStart: 1.08109),
     };
 
     /// <summary>How long the music takes to cross-fade into a new stage's song</summary>

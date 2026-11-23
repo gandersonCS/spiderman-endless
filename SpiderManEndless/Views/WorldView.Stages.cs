@@ -28,7 +28,8 @@ public partial class WorldView
     /// <summary>...and is gone this far in, before anything spawns again</summary>
     private const double TitleEndMeters = 122;
 
-    private const float TitleScale0 = 1.7f;
+    /// <summary>How big the stage's name is on its title card</summary>
+    private const float StageTitleScale = 1.2f;
 
     /// <summary>The stage art at a distance (New York if there's no stage art)</summary>
     private StageArt ArtAt(double meters)
@@ -108,22 +109,28 @@ public partial class WorldView
 
         if (from.LiveRail || to.LiveRail)
             DrawLiveRail(track, left, right, to.LiveRail ? fade : 1 - fade);
-        if (from.RoofGoo != null || to.RoofGoo != null)
+        if (from.Goo != null || to.Goo != null)
         {
-            var goo = to.RoofGoo ?? from.RoofGoo;
-            DrawRoofGoo(track, left, right, goo, to.RoofGoo != null ? fade : 1 - fade);
+            var goo = to.Goo ?? from.Goo;
+            DrawGoo(track, left, right, bottom, goo, to.Goo != null ? fade : 1 - fade);
         }
     }
 
     /// <summary>
-    /// Black symbiote goo along the roof edges: most roof tiles get a blob (picked from the tile's
-    /// column, so the same ones are gooey every time), dripping down over the edge
+    /// Black symbiote goo all over the buildings: every roof buried and dripping over the edge, and
+    /// the top few rows of wall splattered (4 tiles in 10). Which tiles get some is picked from the
+    /// tile's place, so the same ones are gooey every time
     /// </summary>
-    private void DrawRoofGoo(RooftopTrack track, float left, float right, Texture2D goo, float alpha)
+    private void DrawGoo(RooftopTrack track, float left, float right, float bottom, Texture2D goo, float alpha)
     {
         if (alpha <= 0)
             return;
         const int size = RooftopTrack.TileSize;
+        const int piece = 32;
+        const int pieceHeight = 48;
+        const int splatRows = 3;            // how far down the walls the splats go
+        int lastRow = (int)(bottom / size);
+        var color = Color.White * alpha;
         foreach (var building in track.Buildings)
         {
             float x0 = MathF.Round((float)(building.StartColumn * (double)size - track.ScrollX));
@@ -131,14 +138,28 @@ public partial class WorldView
                 continue;
             for (int column = 0; column < building.WidthTiles; column++)
             {
-                uint hash = (uint)(building.StartColumn + column) * 2654435761u;
-                if (hash % 100 >= 62)       // a high chance, but not every tile
+                float x = x0 + column * size;
+                if (x < left - size || x > right)
                     continue;
-                float x = x0 + column * size + (hash >> 8) % 8 - 8;
-                float y = building.TopRow * size - 6;
-                float scale = 0.8f + (hash >> 16) % 5 * 0.1f;
-                SpriteBatch.Draw(goo, new Vector2(x, y), null, Color.White * alpha, 0, Vector2.Zero, scale,
-                    (hash & 1) == 0 ? SpriteEffects.None : SpriteEffects.FlipHorizontally, 0);
+                int worldColumn = building.StartColumn + column;
+
+                // the whole roof is buried under one long drippy mass (three pieces that follow
+                // on from each other), hanging over the edge
+                var roof = new Rectangle(worldColumn % 3 * piece, 0, piece, pieceHeight);
+                SpriteBatch.Draw(goo, new Vector2(x, building.TopRow * size - 10), roof, color);
+
+                // and the walls under it are splattered here and there
+                for (int row = building.TopRow + 1; row <= Math.Min(lastRow, building.TopRow + splatRows); row++)
+                {
+                    uint hash = (uint)(worldColumn * 7919 + row * 104729) * 2654435761u;
+                    if (hash % 100 >= 40u)
+                        continue;
+                    int index = 3 + (int)((hash >> 8) % 3u);
+                    float dx = (hash >> 12) % 8 - 4;
+                    float y = row * size + (hash >> 16) % 8 - 6;
+                    SpriteBatch.Draw(goo, new Vector2(x + dx, y), new Rectangle(index * piece, 0, piece, pieceHeight),
+                        color, 0, Vector2.Zero, 1f, (hash & 1) == 0 ? SpriteEffects.None : SpriteEffects.FlipHorizontally, 0);
+                }
             }
         }
     }
@@ -193,23 +214,38 @@ public partial class WorldView
             float beam = 0.25f + 0.1f * MathF.Sin(_clock * 18);
             Fill(new RectangleF(x - 90, train.GroundY - 26, 90, 14), new Color(255, 240, 170) * (beam * 0.5f));
 
+            // red outline first (don't run into it), then the train over it
+            var silhouette = _stageArt[StageId.Subway].TrainSilhouette;
             var bottom = new Vector2(0, 26);
-            SpriteBatch.Draw(sheet, new Vector2(x, train.GroundY), StageArt.TrainEngine, Color.White, 0, bottom, scale,
-                SpriteEffects.None, 0);
-            for (int car = 0; car < train.Cars; car++)
+            for (int pass = 0; pass < 2; pass++)
             {
-                var part = (train.Id + car) % 3 == 2 ? StageArt.CargoCar : StageArt.PassengerCar;
-                float carX = x + Train.EngineLength + car * Train.CarLength;
-                SpriteBatch.Draw(sheet, new Vector2(carX, train.GroundY), part, Color.White, 0, bottom, scale,
-                    SpriteEffects.None, 0);
+                void Part(Rectangle source, float at)
+                {
+                    var position = new Vector2(at, train.GroundY);
+                    if (pass == 0)
+                        DrawSpriteOutline(silhouette, position, source, 0, bottom, scale, SpriteEffects.None, _stageArt[StageId.Subway].DangerOutline);
+                    else
+                        SpriteBatch.Draw(sheet, position, source, Color.White, 0, bottom, scale, SpriteEffects.None, 0);
+                }
+
+                Part(StageArt.TrainEngine, x);
+                for (int car = 0; car < train.Cars; car++)
+                {
+                    float carX = x + Train.EngineLength + car * Train.CarLength;
+                    if (carX > right + 20)
+                        break;
+                    if (carX + Train.CarLength < left - 20)
+                        continue;
+                    Part((train.Id + car) % 3 == 2 ? StageArt.CargoCar : StageArt.PassengerCar, carX);
+                }
             }
         }
     }
 
     /// <summary>
-    /// The stage's name in the middle of the city, behind the roofs, in the stage's color: it
-    /// zooms in, holds while he runs under it, then zooms past the camera and is gone before the
-    /// stage's first hazards show up
+    /// The stage's name in the middle distance, behind the roofs, in the stage's color: it fades
+    /// in, stays while he runs under it, and fades out before the stage's first hazards show up.
+    /// It stays the same size (nothing growing over the action)
     /// </summary>
     private void DrawTitleCard(Camera2D camera, RooftopTrack track)
     {
@@ -224,42 +260,24 @@ public partial class WorldView
             return;
         float p = (float)((into - TitleStartMeters) / (TitleEndMeters - TitleStartMeters));
 
-        // in (0 - 0.2), hold with a slow push (0.2 - 0.72), then out toward the camera (0.72 - 1)
-        float scale, alpha;
-        if (p < 0.2f)
-        {
-            float t = p / 0.2f;
-            float ease = 1 - (1 - t) * (1 - t) * (1 - t);
-            scale = MathHelper.Lerp(0.35f, 1f, ease);
-            alpha = t;
-        }
-        else if (p < 0.72f)
-        {
-            scale = 1 + (p - 0.2f) * 0.15f;
-            alpha = 1;
-        }
-        else
-        {
-            float t = (p - 0.72f) / 0.28f;
-            scale = 1.08f + t * t * 3.2f;
-            alpha = 1 - t * t;
-        }
+        // fade in over the first fifth, out over the last quarter
+        float alpha = MathHelper.Clamp(MathF.Min(p / 0.2f, (1 - p) / 0.25f), 0, 1);
+        alpha = alpha * alpha * (3 - 2 * alpha);
 
         Rebegin(camera, BlendState.AlphaBlend, SamplerState.LinearClamp);
         var name = StageDirector.ProfileFor(to.Stage).Name;
-        var center = new Vector2(World.Width / 2, 150);
+        var center = new Vector2(World.Width / 2, 120);
         string over = $"STAGE {visit.Number + 1}";
         var nameSize = _font.MeasureString(name);
-        float nameScale = TitleScale0 * scale * MathF.Min(1f, (World.Width - 60) / (nameSize.X * TitleScale0));
+        float nameScale = StageTitleScale * MathF.Min(1f, (World.Width - 80) / (nameSize.X * StageTitleScale));
 
         // a soft dark band behind it so it reads over any backdrop
-        float bandHeight = nameSize.Y * nameScale * 1.15f;
-        Fill(new RectangleF(0, center.Y - bandHeight / 2, World.Width, bandHeight), Color.Black * (0.28f * alpha));
+        float bandHeight = nameSize.Y * nameScale * 1.1f;
+        Fill(new RectangleF(0, center.Y - bandHeight / 2, World.Width, bandHeight), Color.Black * (0.25f * alpha));
         Fill(new RectangleF(0, center.Y - bandHeight / 2, World.Width, 2), to.Theme * (0.7f * alpha));
         Fill(new RectangleF(0, center.Y + bandHeight / 2 - 2, World.Width, 2), to.Theme * (0.7f * alpha));
 
-        DrawThickOutline(over, center - new Vector2(0, bandHeight / 2 + 12 * scale), Color.White * alpha, 0.55f * scale,
-            alpha);
+        DrawThickOutline(over, center - new Vector2(0, bandHeight / 2 + 10), Color.White * alpha, 0.5f, alpha);
         DrawThickOutline(name, center, to.Theme * alpha, nameScale, alpha);
         Rebegin(camera, BlendState.AlphaBlend, SamplerState.PointClamp);
     }

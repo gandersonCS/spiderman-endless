@@ -61,6 +61,8 @@ public enum ThreatKind
     PumpkinBomb,
     /// <summary>A subway train coming down the track at him (jump onto it or swing over)</summary>
     Train,
+    /// <summary>An Oscorp guard winding up a punch on the roof ahead (jump over or kick him from the air)</summary>
+    Puncher,
 }
 
 /// <summary>
@@ -159,6 +161,52 @@ public sealed class Enemy
     internal int ShotsFired { get; set; }
     internal float Cooldown { get; set; }
 
+    /// <summary>
+    /// A flyer turns his whole body to point his gun at you: how far, in radians, from facing
+    /// straight left (positive is clockwise on screen, so negative tips his gun down). 0 when he
+    /// isn't aiming
+    /// </summary>
+    public float AimRotation { get; internal set; }
+
+    /// <summary>A flying Oscorp guard: he carries a bazooka instead of a rifle (it fires from nearer his body)</summary>
+    public bool HasBazooka { get; internal init; }
+
+    /// <summary>His <see cref="Age"/> when he last fired, or -1 if he hasn't (the view shows the muzzle flash)</summary>
+    public float LastShotAge { get; internal set; } = -1;
+
+    /// <summary>True for a moment after he fires</summary>
+    public bool JustFired(float seconds) => LastShotAge >= 0 && Age - LastShotAge < seconds;
+
+    /// <summary>Where a flyer turns about when he aims, relative to his feet (the middle of his body)</summary>
+    public const float FlyerPivotY = -33f;
+
+    // ---- punching (Oscorp guards) ----
+
+    /// <summary>
+    /// A guard who throws a punch when you come at him along the roof (some stages' rooftop
+    /// soldiers). The fist reaches out in front of him: run into it and the run's over; jump over
+    /// him or kick him from the air instead
+    /// </summary>
+    public bool IsPuncher { get; internal init; }
+
+    /// <summary>Seconds into his punch, or -1 if he isn't punching</summary>
+    public float PunchSeconds { get; internal set; } = -1;
+
+    /// <summary>How long this punch's wind-up lasts (shorter as the run goes on)</summary>
+    public float PunchWindup { get; internal set; }
+
+    /// <summary>True while he's punching (winding up or with his fist out)</summary>
+    public bool IsPunching => PunchSeconds >= 0;
+
+    /// <summary>True while his fist is out: this is the part that hurts</summary>
+    public bool IsFistOut => PunchSeconds >= PunchWindup && PunchSeconds < PunchWindup + HazardField.PunchStrikeSeconds;
+
+    /// <summary>He only throws one punch</summary>
+    internal bool HasPunched { get; set; }
+
+    /// <summary>What his fist reaches while it's out: chest high, out in front of him</summary>
+    public HitBox Fist => new(X - BodyHalfWidth - HazardField.PunchReach, Y - 48, X - BodyHalfWidth + 4, Y - 24);
+
     // ---- getting hit ----
 
     /// <summary>True once he's been hit and is flying away (he can't hurt you anymore)</summary>
@@ -195,8 +243,15 @@ public sealed class Enemy
             {
                 AimPose.Up => HazardField.MuzzleUp,
                 AimPose.Down => HazardField.MuzzleDown,
-                _ => HazardField.MuzzleLevel,
+                _ => HasBazooka ? HazardField.MuzzleBazooka : HazardField.MuzzleLevel,
             };
+            if (Kind == EnemyKind.Flyer && AimRotation != 0)
+            {
+                // turned about the middle of his body
+                float cos = MathF.Cos(AimRotation), sin = MathF.Sin(AimRotation);
+                float ry = dy - FlyerPivotY;
+                return (X + dx * cos - ry * sin, Y + FlyerPivotY + dx * sin + ry * cos);
+            }
             return (X + dx, Y + dy);
         }
     }
@@ -240,9 +295,10 @@ public sealed class Pylon
     /// <summary>Height of the pylon (32px sprite at 2x)</summary>
     public const float Height = 62f;
 
-    internal Pylon(double x, float y, float roofY, float fallSeconds)
+    internal Pylon(double x, float y, float roofY, float fallSeconds, bool hovering = false)
     {
         WasDropped = fallSeconds > 0;
+        IsHovering = hovering;
         X = x;
         Y = y;
         RoofY = roofY;
@@ -262,6 +318,12 @@ public sealed class Pylon
 
     /// <summary>True while it's still dropping</summary>
     public bool IsFalling { get; internal set; }
+
+    /// <summary>
+    /// True for one floating in the air above the floor (Oscorp's), bobbing gently: run under it
+    /// or swing over it
+    /// </summary>
+    public bool IsHovering { get; }
 
     /// <summary>True if it dropped from the sky (or the tunnel roof), false if it started on the roof</summary>
     public bool WasDropped { get; }
@@ -350,14 +412,17 @@ public sealed class PumpkinBomb
 /// </remarks>
 public sealed class Train
 {
-    /// <summary>Length of the engine (its 39px sprite at 3x)</summary>
-    public const float EngineLength = 117f;
+    /// <summary>Length of the engine (its 39px sprite at 5x)</summary>
+    public const float EngineLength = 195f;
 
-    /// <summary>Length of each car (51px at 3x)</summary>
-    public const float CarLength = 153f;
+    /// <summary>Length of each car (51px at 5x)</summary>
+    public const float CarLength = 255f;
 
-    /// <summary>From the rails to the roof of the cars (the engine's cab sticks up a little above it)</summary>
-    public const float Height = 60f;
+    /// <summary>
+    /// From the rails to the roof of the cars (20px at 5x). A jump from the track clears it with a
+    /// little room; the engine's cab sticks up above it
+    /// </summary>
+    public const float Height = 100f;
 
     /// <summary>How long a train with this many cars is</summary>
     public static float LengthFor(int cars) => EngineLength + CarLength * cars;

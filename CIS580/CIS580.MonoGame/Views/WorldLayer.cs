@@ -82,11 +82,15 @@ public abstract class WorldLayer : Layer
     {
         var graphics = Game.GraphicsDevice;
         var screenViewport = graphics.Viewport;
+        var screenTransform = SpriteBatch.ScreenTransform;
         ArrangeViews();
 
         foreach (var camera in Cameras)
         {
-            graphics.Viewport = new Viewport(camera.Viewport);
+            // the cameras' viewports are on the virtual screen; the graphics viewport is in real
+            // pixels. Inside it, drawing starts at its corner, so only the scaling is needed
+            graphics.Viewport = new Viewport(Stack.ToScreenPixels(camera.Viewport));
+            SpriteBatch.ScreenTransform = Matrix.CreateScale(Stack.ScreenScale, Stack.ScreenScale, 1);
 
             // Fill the view's background (in screen space)
             SpriteBatch.Begin();
@@ -100,6 +104,7 @@ public abstract class WorldLayer : Layer
         }
 
         graphics.Viewport = screenViewport;
+        SpriteBatch.ScreenTransform = screenTransform;
 
         // Fade in from black as the layer comes on screen, and out to black as it leaves
         if (Transition.Alpha < 1f)
@@ -108,8 +113,8 @@ public abstract class WorldLayer : Layer
 
     private void ArrangeViews()
     {
-        // the viewport, not the back buffer, so this works when drawing into a render target
-        var screen = Game.GraphicsDevice.Viewport.Bounds;
+        // the screen the layers lay out on (the virtual screen), not the real one
+        var screen = Stack.Screen.Bounds;
         var areas = Layout.Arrange(screen, Cameras.Count);
         for (int i = 0; i < Cameras.Count; i++)
             Cameras[i].Viewport = areas[i];

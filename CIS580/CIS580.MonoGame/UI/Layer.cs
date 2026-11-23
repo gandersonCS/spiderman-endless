@@ -111,7 +111,7 @@ public abstract class Layer
     /// <summary>
     /// A SpriteBatch shared by all layers
     /// </summary>
-    protected SpriteBatch SpriteBatch => Stack.SpriteBatch;
+    protected ScaledSpriteBatch SpriteBatch => Stack.SpriteBatch;
 
     /// <summary>
     /// Called when the layer is added to the stack, once graphics are available. Load content here.
@@ -168,7 +168,7 @@ public abstract class Layer
     {
         Stack.FillScreen(Color.Black * (Theme.DimOpacity * Transition.Alpha));
 
-        var viewport = Game.GraphicsDevice.Viewport;
+        var viewport = Stack.Screen;
         var font = Theme.TextFont;
 
         // wrap long messages so the panel stays on screen

@@ -95,7 +95,7 @@ public class ClosetLayer : MenuLayer
 
     public override void Draw(GameTime gameTime)
     {
-        var viewport = Game.GraphicsDevice.Viewport;
+        var viewport = Stack.Screen;
         float centerX = viewport.Width / 2f;
         float alpha = Transition.Alpha;
         float slide = Transition.Offset * 60;     // panel slides up as the closet opens

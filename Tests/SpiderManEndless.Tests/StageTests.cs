@@ -20,17 +20,19 @@ public class StageTests
         return stages.Visits.Select(v => v.Stage).ToList();
     }
 
+    private const double L = StageDirector.StageLengthMeters;
+
     [Fact]
-    public void ARun_StartsInNewYork_AndChangesEvery1000Meters()
+    public void ARun_StartsInNewYork_AndChangesEveryStageLength()
     {
         var stages = new StageDirector(new DeterministicRandom(1));
         Assert.Equal(StageId.NewYork, stages.VisitAt(0).Stage);
-        Assert.Equal(StageId.NewYork, stages.VisitAt(999).Stage);
+        Assert.Equal(StageId.NewYork, stages.VisitAt(L - 1).Stage);
         Assert.NotEqual(StageId.NewYork, stages.VisitAt(StageDirector.StageLengthMeters).Stage);
 
-        var visited = StagesUpTo(stages, 3500);
+        var visited = StagesUpTo(stages, 3.5 * L);
         Assert.Equal(4, visited.Count);
-        Assert.Equal(new[] { 0.0, 1000, 2000, 3000 }, stages.Visits.Select(v => v.StartMeters));
+        Assert.Equal(new[] { 0.0, L, 2 * L, 3 * L }, stages.Visits.Select(v => v.StartMeters));
     }
 
     [Fact]
@@ -38,7 +40,7 @@ public class StageTests
     {
         for (ulong seed = 1; seed <= 30; seed++)
         {
-            var visited = StagesUpTo(new StageDirector(new DeterministicRandom(seed)), 60_000);
+            var visited = StagesUpTo(new StageDirector(new DeterministicRandom(seed)), 140_000);
 
             // the six after New York are all different
             Assert.Equal(AllButNewYork.OrderBy(s => s), visited.Skip(1).Take(6).OrderBy(s => s));
@@ -54,8 +56,8 @@ public class StageTests
     [Fact]
     public void TheSameSeed_PlaysTheSameStages()
     {
-        var a = StagesUpTo(new StageDirector(new DeterministicRandom(7)), 20_000);
-        var b = StagesUpTo(new StageDirector(new DeterministicRandom(7)), 20_000);
+        var a = StagesUpTo(new StageDirector(new DeterministicRandom(7)), 40_000);
+        var b = StagesUpTo(new StageDirector(new DeterministicRandom(7)), 40_000);
         Assert.Equal(a, b);
     }
 
@@ -63,32 +65,32 @@ public class StageTests
     public void TheDifficulty_ResetsAtEachStageChange()
     {
         var stages = new StageDirector(new DeterministicRandom(3));
-        StagesUpTo(stages, 1000);
+        StagesUpTo(stages, L);
 
-        float endOfFirst = stages.DifficultyAt(999);
-        float startOfSecond = stages.DifficultyAt(1000 + StageDirector.CalmAfterMeters);
+        float endOfFirst = stages.DifficultyAt(L - 1);
+        float startOfSecond = stages.DifficultyAt(L + StageDirector.CalmAfterMeters);
         Assert.True(startOfSecond < endOfFirst / 2, $"{startOfSecond} vs {endOfFirst}");
         Assert.True(startOfSecond <= StageDirector.FloorPerStage + 0.13f);
 
         // and it climbs again through the stage
-        Assert.True(stages.DifficultyAt(1900) > startOfSecond + 0.3f);
+        Assert.True(stages.DifficultyAt(1.9 * L) > startOfSecond + 0.3f);
     }
 
     [Fact]
     public void TheCalmStretch_CoversTheStageChange()
     {
         var stages = new StageDirector(new DeterministicRandom(3));
-        Assert.False(stages.IsCalm(500));
-        Assert.False(stages.IsCalm(1000 - StageDirector.CalmBeforeMeters - 1));
-        Assert.True(stages.IsCalm(1000 - StageDirector.CalmBeforeMeters + 1));
-        Assert.True(stages.IsCalm(1000));
-        Assert.True(stages.IsCalm(1000 + StageDirector.CalmAfterMeters - 1));
-        Assert.False(stages.IsCalm(1000 + StageDirector.CalmAfterMeters + 1));
+        Assert.False(stages.IsCalm(L / 2));
+        Assert.False(stages.IsCalm(L - StageDirector.CalmBeforeMeters - 1));
+        Assert.True(stages.IsCalm(L - StageDirector.CalmBeforeMeters + 1));
+        Assert.True(stages.IsCalm(L));
+        Assert.True(stages.IsCalm(L + StageDirector.CalmAfterMeters - 1));
+        Assert.False(stages.IsCalm(L + StageDirector.CalmAfterMeters + 1));
 
         // it holds once he's crossed over too
-        StagesUpTo(stages, 1010);
-        Assert.True(stages.IsCalm(1050));
-        Assert.False(stages.IsCalm(1200));
+        StagesUpTo(stages, L + 10);
+        Assert.True(stages.IsCalm(L + 50));
+        Assert.False(stages.IsCalm(L + 200));
     }
 
     [Fact]
@@ -128,7 +130,7 @@ public class StageTests
         {
             var stages = new StageDirector(new DeterministicRandom(seed));
             var track = new RooftopTrack(new DeterministicRandom(seed), stages);
-            var buildings = BuildTrack(track, 1250);
+            var buildings = BuildTrack(track, L + 250);
 
             for (int i = 1; i < buildings.Count; i++)
             {
@@ -206,5 +208,20 @@ public class StageTests
         second.World.Track.AddPlatform(new Platform(second.World.Track.RunnerTrackX - 100,
             second.World.Track.RunnerTrackX + 500, ground - Train.Height));
         Assert.Equal(ground - Train.Height, second.World.Track.SurfaceAt(second.World.Track.RunnerTrackX, ground - Train.Height - 10));
+    }
+
+    [Fact]
+    public void TheDebugKeys_GoToTheChosenStage_WithTheNormalTransition()
+    {
+        var stages = new StageDirector(new DeterministicRandom(5));
+        var events = new EventQueue<GameEvent>();
+        stages.SkipToStage(StageId.Grid, 200);
+        Assert.Equal(StageId.Grid, stages.NextStage);
+        Assert.True(stages.IsCalm(201));
+        stages.Update(200 + StageDirector.CalmBeforeMeters, events, 1);
+        Assert.Equal(StageId.Grid, stages.Current.Stage);
+
+        // and the stage after it is still a different one
+        Assert.NotEqual(StageId.Grid, stages.NextStage);
     }
 }

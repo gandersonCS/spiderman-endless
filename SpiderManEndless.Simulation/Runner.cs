@@ -643,7 +643,8 @@ public sealed class Runner
         track.IsScrolling = false;
         if (reason == RunEndReason.HitWall)
             VelocityY = -250f;       // little bounce off the wall
-        else if (reason is RunEndReason.Shot or RunEndReason.Blasted or RunEndReason.Tackled or RunEndReason.HitPylon)
+        else if (reason is RunEndReason.Shot or RunEndReason.Blasted or RunEndReason.Tackled or RunEndReason.HitPylon
+                 or RunEndReason.Punched)
             VelocityY = -380f;       // knocked up into the air before he falls
         else if (reason == RunEndReason.Crushed)
             VelocityY = 0f;

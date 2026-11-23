@@ -21,7 +21,7 @@ public class PowerupsLayer : MenuLayer
 
     public override void Draw(GameTime gameTime)
     {
-        var viewport = Game.GraphicsDevice.Viewport;
+        var viewport = Stack.Screen;
         float centerX = viewport.Width / 2f;
         float alpha = Transition.Alpha;
 

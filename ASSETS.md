@@ -177,9 +177,8 @@ script's header says how). New York and VenomWorld reuse the city art above. Whe
 license wasn't on its page, its use follows the license file that came with it.
 
 - **Free Futuristic City Pixel Art Backgrounds** by CraftPix (`future_day*`, `future_night*`, the
-  2099 skyline): <https://craftpix.net/freebies/free-futuristic-city-pixel-art-backgrounds/>
-- **Free City Ruin Backgrounds Pixel Art** by CraftPix (`future_dusk*`, the invasion sky over 2099):
-  <https://craftpix.net/freebies/free-city-ruin-backgrounds-pixel-art/>
+  2099 skyline, with its greens and pinks turned blue and violet by the script):
+  <https://craftpix.net/freebies/free-futuristic-city-pixel-art-backgrounds/>
 - **Free Underwater World Pixel Art Backgrounds** by CraftPix (`underwater*`, the mines):
   <https://craftpix.net/freebies/free-underwater-world-pixel-art-backgrounds/>
 - **Power Station Free Tileset Pixel Art** by CraftPix (`grid_day*`, `grid_night*`, with the sky
@@ -198,10 +197,26 @@ license wasn't on its page, its use follows the license file that came with it.
   `subway_stalagmite`) are drawn by the script in the cave's colors.
 - Subway train (`subway_train`): `train_engine`, `passenger_car` and `cargo_car` GIFs by
   fivebrosstopmosyt (first frame of each). Source: TODO.
-- `Water.png` (Water+ tileset). Source: TODO. Not used in the end (the underwater stage is
-  sunken New York, the city tileset recolored), kept with the originals.
+- `Water.png` (Water+ tileset). Source: TODO. Not used in the end, kept with the originals.
+- Under the Bay's flooded-sewer stone (`underwater_tiles`) and Oscorp's factory floor
+  (`oscorp_tiles`, with the hazard stripes drawn by the script) are made from the **Power Station**
+  pack's tiles; Oscorp's back wall pipes are its tube objects.
+- VenomWorld's skies (`venom_day*`, `venom_dusk*`, `venom_night*`) are New York's own layers
+  turned dark gray in a haze (sickly green-gray by day, orange-red at dusk, near black at night)
+  by the script, which also draws the black symbiote tendrils over the buildings. The symbiote task
+  force (this game's soldier sprite, tiny and dark) swarms far off in the sky. Its buildings
+  (`venom_tiles`) are New York's tileset in dark gray.
+- `Tiny_Slime` pack (`slime.png`, 2 frames): recolored black for the flying goo that replaces
+  VenomWorld's pumpkin bombs (`venom_flying_goo`). Source: TODO.
+- `Slime` (Individual Sprites) pack: the blob slime with the red eye, recolored black, for the
+  symbiote soldiers' goo bullets (`venom_bullet`). Source: TODO.
+- **Oscorp Guards** and **Oscorp Guards (Beta)** from Spider-Man (SNES), ripped by **Neon Streak**
+  ("Feel free to use, but please give credit"), from The Spriters Resource. The rooftop guards in
+  Under the Bay (`oscorp_guard`) and Oscorp Labs (`oscorp_guard_beta`); the original sheets are
+  in `Textures/Originals/`, and the script flips them to face left and lines the frames up.
 - `symbiotepod.png` (`venom_pod`, the pods that replace pylons in VenomWorld). Source: TODO.
-- `slime.png` (`venom_slime`, the symbiote goo on VenomWorld's roofs, recolored black). Source: TODO.
+- `slime.png` (`venom_goo`, the symbiote goo covering VenomWorld's roofs and splattered down
+  their walls, recolored black). Source: TODO.
 - Recolors of this game's own art, by the script: `venom_soldier` (the task force as symbiotes,
   with the eyes and grin added on every frame), `future_soldier`, `future_tiles`,
   `underwater_tiles`, `future_pylon`, `underwater_pylon`, `grid_pylon`.
@@ -220,9 +235,14 @@ is "VenomWorld" from YouTube:
 | `Audio/Loops/Underwater.wav` | Under the Bay |
 | `Audio/Loops/Action A 2099.wav` | Nueva York 2099 |
 
-These rips play through once instead of repeating, so there's no loop in them to find. Each .wav
-was cut just before its fade-out and its last 1.5 s blended into its first 1.5 s; the game loops
-from the end back to 1.5 s (`StageTracks` in `Audio/GameAudio.cs`), which carries straight on.
+These rips play through once instead of repeating. Each .wav (32 kHz, like the run music) plays
+to the end of the file, then jumps back to just after its intro. The loop is a whole number of
+beats long (found from each song's tempo), so the rhythm carries straight on, and the last 30 ms
+of each file are blended into what leads up to the loop start. Subway is cut at 55.8 s and Tech
+Lab at 64.5 s, before their outros. VenomWorld (39.85 s back to 4.0 s) and Mothership In
+(52.65 s back to 8.0 s) are cut where the song starts its main part over, so they loop the way
+the songs do. The run music (Action A/B,
+Tutorial) works the same way. The loop starts are in `Audio/GameAudio.cs`.
 
 ## Fonts
 

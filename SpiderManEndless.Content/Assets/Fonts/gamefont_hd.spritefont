@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- gamefont at 3x the size (84 instead of 28). Never loaded by name: when the game
+     loads Fonts/gamefont, this sharp copy is loaded with it, and text is drawn with it at full
+     screen resolution (see CIS580.UI.SharpFonts). Change the size here if you change it there. -->
+<XnaContent xmlns:Graphics="Microsoft.Xna.Framework.Content.Pipeline.Graphics">
+	<Asset Type="Graphics:FontDescription">
+		<!-- In-game text: distance, essence count, help and game-over messages. Super Squad has every character. -->
+		<FontName>Super Squad.ttf</FontName>
+		<Size>84</Size>
+		<Spacing>1</Spacing>
+		<UseKerning>true</UseKerning>
+		<Style>Regular</Style>
+		<CharacterRegions>
+			<CharacterRegion>
+				<Start>&#32;</Start>
+				<End>&#126;</End>
+			</CharacterRegion>
+		</CharacterRegions>
+	</Asset>
+</XnaContent>

@@ -27,7 +27,7 @@ public class BackgroundLayer : Layer
         float brightness = Transition.Alpha;
 
         SpriteBatch.Begin();
-        SpriteBatch.Draw(_texture, Game.GraphicsDevice.Viewport.Bounds, new Color(brightness, brightness, brightness));
+        SpriteBatch.Draw(_texture, Stack.Screen.Bounds, new Color(brightness, brightness, brightness));
         SpriteBatch.End();
     }
 }

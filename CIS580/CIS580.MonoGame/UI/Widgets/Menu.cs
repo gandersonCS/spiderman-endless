@@ -187,7 +187,7 @@ public sealed class Menu
     /// <param name="topCenter">Where the center of the first item's top goes</param>
     /// <param name="transition">The owning layer's transition</param>
     /// <param name="gameTime">The game time</param>
-    public void Draw(SpriteBatch spriteBatch, UiTheme theme, Vector2 topCenter, Transition transition, GameTime gameTime)
+    public void Draw(ScaledSpriteBatch spriteBatch, UiTheme theme, Vector2 topCenter, Transition transition, GameTime gameTime)
     {
         var font = theme.TextFont;
         float slide = transition.State == TransitionState.Exiting ? transition.Offset * 512 : -transition.Offset * 256;
@@ -241,7 +241,7 @@ public sealed class Menu
         return visible;
     }
 
-    private static void DrawMarker(SpriteBatch spriteBatch, SpriteFont font, string marker, Vector2 position, Color color)
+    private static void DrawMarker(ScaledSpriteBatch spriteBatch, SpriteFont font, string marker, Vector2 position, Color color)
     {
         var origin = new Vector2(font.MeasureString(marker).X / 2, font.LineSpacing / 2f);
         spriteBatch.DrawString(font, marker, position, color, 0, origin, 0.8f, SpriteEffects.None, 0);

@@ -324,7 +324,7 @@ public class MainMenuLayer : MenuLayer
 
     public override void Draw(GameTime gameTime)
     {
-        var viewport = Game.GraphicsDevice.Viewport;
+        var viewport = Stack.Screen;
         float width = viewport.Width, height = viewport.Height;
         float alpha = Transition.Alpha;
 

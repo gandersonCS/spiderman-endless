@@ -72,8 +72,17 @@ public sealed record StageProfile
     /// <summary>Shield chance for rooftop soldiers is multiplied by this</summary>
     public float ShieldScale { get; init; } = 1f;
 
+    /// <summary>
+    /// True if its soldiers are Oscorp guards: the ones on the roofs throw a punch when you come
+    /// at them, and the flyers carry a bazooka (it fires from lower down, nearer his body)
+    /// </summary>
+    public bool OscorpGuards { get; init; }
+
     /// <summary>True if falling pylons and pumpkin bombs can show up from the very start of the stage</summary>
     public bool EverythingFromStart { get; init; }
+
+    /// <summary>Chance a ground pylon floats in the air instead (Oscorp)</summary>
+    public float HoverPylonChance { get; init; }
 
     /// <summary>Flyers come in groups of this many (one shooter at most, the rest fly straight at him)</summary>
     public int FlyerGroup { get; init; } = 1;
@@ -120,7 +129,7 @@ public readonly record struct StageVisit(StageId Stage, int Number, double Start
 public sealed class StageDirector
 {
     /// <summary>How far each stage lasts before the next one</summary>
-    public const double StageLengthMeters = 1000;
+    public const double StageLengthMeters = 2000;
 
     /// <summary>Nothing new spawns this far before a stage change, so it all clears out</summary>
     public const double CalmBeforeMeters = 70;
@@ -135,7 +144,7 @@ public sealed class StageDirector
     /// After the first stage, the difficulty climbs from its floor to the top over this distance
     /// (eased in, like the first stage)
     /// </summary>
-    public const double StageRampMeters = 1000;
+    public const double StageRampMeters = 1500;
 
     /// <summary>Each stage cleared raises the difficulty a new stage starts at by this much...</summary>
     public const float FloorPerStage = 0.04f;
@@ -170,7 +179,7 @@ public sealed class StageDirector
             MinTopRow = 11, MaxTopRow = 11, MaxStepRows = 1,
             SpawnIntervalScale = 0.8f,
             RooftopSoldierWeight = 0, FlyerWeight = 0, PumpkinWeight = 0,
-            GroundPylonWeight = 1.3f, FallingPylonWeight = 1.6f, TrainWeight = 1.8f,
+            GroundPylonWeight = 1.3f, FallingPylonWeight = 1.6f, TrainWeight = 1.4f,
             EverythingFromStart = true,
         },
 
@@ -180,11 +189,13 @@ public sealed class StageDirector
         {
             Id = StageId.Oscorp, Name = "OSCORP LABS",
             NoGapChance = 1f, HardNoGapChance = 1f,
-            MinWidthTiles = 12, MaxWidthTiles = 24,
-            MinTopRow = 9, MaxTopRow = 11, MaxStepRows = 1,
+            MinWidthTiles = 14, MaxWidthTiles = 26,
+            MinTopRow = 12, MaxTopRow = 12, MaxStepRows = 1,
             SpawnIntervalScale = 0.6f,
             ShieldScale = 2f,
-            GroundPylonWeight = 1.8f, PumpkinWeight = 2.2f,
+            OscorpGuards = true,
+            GroundPylonWeight = 2f, PumpkinWeight = 3.5f,
+            HoverPylonChance = 0.4f,
             EverythingFromStart = true,
         },
 
@@ -207,6 +218,7 @@ public sealed class StageDirector
             MinWidthTiles = 8, MaxWidthTiles = 18,
             SpawnIntervalScale = 1.35f,
             RooftopSoldierWeight = 0.6f, FlyerWeight = 0.6f,
+            OscorpGuards = true,
             GroundPylonWeight = 1.6f, FallingPylonWeight = 1.3f,
         },
 
@@ -317,6 +329,21 @@ public sealed class StageDirector
         double soonest = meters + CalmBeforeMeters;
         if (soonest < NextBoundaryMeters)
             NextBoundaryMeters = soonest;
+    }
+
+    /// <summary>
+    /// Like <see cref="SkipToNextStage"/>, but to a chosen stage (the debug keys). The stage it
+    /// would have gone to goes back in the deck for later
+    /// </summary>
+    internal void SkipToStage(StageId stage, double meters)
+    {
+        if (NextStage != stage)
+        {
+            _deck.Insert(0, NextStage);
+            _deck.Remove(stage);
+            NextStage = stage;
+        }
+        SkipToNextStage(meters);
     }
 
     /// <summary>

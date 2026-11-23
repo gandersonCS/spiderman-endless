@@ -49,6 +49,18 @@ public sealed class GameSession : ISimulation
     /// </summary>
     public void RequestStageSkip() => _skipStageRequested = true;
 
+    private StageId? _skipTo;
+
+    /// <summary>
+    /// For testing stages (the debug keys): on the next tick, start the change to this stage
+    /// right away, with the usual calm stretch, fade and title card
+    /// </summary>
+    public void RequestStage(StageId stage)
+    {
+        _skipStageRequested = true;
+        _skipTo = stage;
+    }
+
     /// <inheritdoc/>
     public void AddPlayer(PlayerId player)
     {
@@ -89,7 +101,13 @@ public sealed class GameSession : ISimulation
         {
             _skipStageRequested = false;
             if (World.Runner.State != RunnerState.Dead)
-                World.Stages.SkipToNextStage(World.Track.DistanceMeters);
+            {
+                if (_skipTo is StageId stage)
+                    World.Stages.SkipToStage(stage, World.Track.DistanceMeters);
+                else
+                    World.Stages.SkipToNextStage(World.Track.DistanceMeters);
+            }
+            _skipTo = null;
         }
         World.Stages.Update(World.Track.DistanceMeters, Events, context.Tick);
 
