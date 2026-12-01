@@ -16,10 +16,16 @@ Built with MonoGame 3.8.6 (DesktopGL) and .NET 9, on top of the CIS 580
 |---|---|---|
 | Jump (hold for a higher jump) | Space or A | A or right trigger |
 | Web swing: press again in the air and hold, let go to release | Space or A | A or right trigger |
+| Attack (what he's doing picks the move) | E or left click | X or right bumper |
 | Pause | Esc | Start |
 
-- Running, jumping or swinging into a soldier takes him out. Shielded soldiers can't be beaten, so
-  go over them.
+- Attack soldiers to take them out: a jab on a roof, an upward kick going up (reaches flyers), a
+  dive kick coming down, a swing kick on a web. Landing on a soldier's head works too. Running into
+  one without attacking ends the run, but going over or under one is always fine.
+- Shielded soldiers block jabs and upward kicks: dive kick down over the shield, swing kick them,
+  or just go over them. Oscorp guards throw a punch: get your jab in first, or kick from the air.
+- Right after a hit you plow through: the next soldier you run into goes down too (great for
+  VenomWorld's swarms).
 - Your spider sense flashes before a threat hits. Shots are dodged by changing height, pylons are
   jumped over (or onto), and pumpkin bombs fly along the line you're on, so get off it.
 - Falling into a gap or running into a wall ends the run. You can spend Spider-Essence to continue

@@ -82,6 +82,13 @@ public sealed class GameFeedback
                 foreach (var local in _players)
                     _rumble.Play(local, 0.5f, 0.3f, TimeSpan.FromMilliseconds(90));
                 break;
+            case AttackBlocked:
+                // the shield held: a small jolt, less than a hit
+                _world.Shake(0.15f);
+                _hitStop.Start(TimeSpan.FromMilliseconds(35));
+                foreach (var local in _players)
+                    _rumble.Play(local, 0.35f, 0.1f, TimeSpan.FromMilliseconds(70));
+                break;
             case PumpkinExploded:
                 _world.Shake(0.35f);
                 foreach (var local in _players)

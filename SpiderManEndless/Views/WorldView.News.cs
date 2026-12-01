@@ -130,7 +130,7 @@ public partial class WorldView
 
             case NewsBoard.Soldiers:
                 PostBoard("BREAKING", "TASK FORCE ENGAGES!",
-                    "ONE TOUCH TAKES AN OFFICER DOWN.\nBUT THEIR ROUNDS ARE LETHAL - DODGE THEM!",
+                    "E / CLICK: PUNCH ON A ROOF, KICK IN THE AIR, SWING KICK ON A WEB.\nRUN INTO AN OFFICER WITHOUT ONE AND HE TAKES YOU DOWN!",
                     preview: BoardPreview.Takedown);
                 break;
                 
@@ -429,9 +429,9 @@ public partial class WorldView
             }
         }
 
-        // he runs into a soldier on the roof (jab), or jumps up into a flyer (uppercut)
+        // he jabs a soldier on the roof, or jumps up and kicks a flyer
         if (flyer)
-            DrawReplayHero(t, roofY, hit - 0.4f, 0.95f, 110f, AttackKind.Uppercut, hit);
+            DrawReplayHero(t, roofY, hit - 0.4f, 0.95f, 110f, AttackKind.UpwardKick, hit - 0.05f);
         else
             DrawReplayHero(t, roofY, -1, 0.1f, 0, AttackKind.Jab, hit - 0.05f);
     }

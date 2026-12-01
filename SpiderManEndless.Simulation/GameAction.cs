@@ -11,14 +11,15 @@ namespace SpiderManEndless.Simulation;
 public enum GameAction
 {
     /// <summary>
-    /// The only button. Jump (hold to go higher), press again in the air and hold to swing, and
-    /// press it after dying to restart.
+    /// Jump (hold to go higher), press again in the air and hold to swing, and press it after
+    /// dying to restart.
     /// </summary>
     Jump = 0,
 
     /// <summary>
-    /// Attack (left click). Which attack he does depends on what he's doing: a jab punch on a
-    /// roof, an upward kick while rising, an air kick while falling. See <see cref="AttackKind"/>.
+    /// Attack (E or left click). Which attack he does depends on what he's doing: a jab punch on a
+    /// roof, an upward kick while rising, a dive kick while falling, a swing kick on a web. See
+    /// <see cref="AttackKind"/>.
     /// </summary>
     Attack = 1,
 }

@@ -376,6 +376,46 @@ public class RunnerTests
     }
 
     [Fact]
+    public void Attacking_WhileSwinging_IsASwingKick()
+    {
+        // jump, press again and hold to swing, then attack once he's on the web
+        GameSession session = null;
+        var (s, runner) = Start(1, tick =>
+        {
+            var actions = tick is >= 3 and < 8 || tick >= 14 ? Holding(GameAction.Jump) : default;
+            if (session?.World.Runner.State == RunnerState.Swinging)
+                actions = actions.With(GameAction.Attack);
+            return actions;
+        });
+        session = s;
+        for (int i = 0; i < 120 && session.World.Runner.Attack == AttackKind.None; i++)
+            runner.Step();
+
+        Assert.Equal(AttackKind.SwingKick, session.World.Runner.Attack);
+    }
+
+    [Fact]
+    public void Whiffing_LeavesAMomentBeforeTheNextAttack()
+    {
+        var (session, runner) = Start(1, tick => tick == 2 ? Holding(GameAction.Attack) : default);
+        var him = session.World.Runner;
+        for (int i = 0; i < 3; i++)
+            runner.Step();
+        Assert.True(him.IsAttacking);
+
+        int guard = 0;
+        while (him.IsAttacking && guard++ < 100)
+            runner.Step();
+        Assert.True(him.IsRecovering, "an attack that hit nothing should leave him recovering");
+
+        guard = 0;
+        while (him.IsRecovering && guard++ < 100)
+            runner.Step();
+        float seconds = guard * (float)runner.TickDuration.TotalSeconds;
+        Assert.InRange(seconds, Runner.WhiffRecoverySeconds - 0.04f, Runner.WhiffRecoverySeconds + 0.04f);
+    }
+
+    [Fact]
     public void Jumping_CutsOffAJab()
     {
         // jab just before jumping, so he leaves the roof mid-punch

@@ -93,16 +93,158 @@ public class HazardFieldTests
     }
 
     [Fact]
-    public void RunningIntoASoldier_PunchesHimAutomatically()
+    public void RunningIntoASoldier_WithoutAttacking_EndsTheRun()
     {
         var (session, runner) = Start(_ => default);
         Steps(runner, 3);
         var enemy = SoldierAhead(session, 60);
 
         Steps(runner, 30);
+        Assert.Equal(RunEndReason.Tackled, session.World.Runner.EndReason);
+        Assert.False(enemy.IsKnocked);
+    }
+
+    [Fact]
+    public void AJab_BouncesOffAShield_AndRunningOnIntoItStillEndsTheRun()
+    {
+        var (session, runner) = Start(tick => tick >= 5 ? Holding(GameAction.Attack) : default);
+        Steps(runner, 3);
+        var world = session.World;
+        double x = world.Track.RunnerTrackX + 70;
+        var enemy = new Enemy(world.Hazards.NextId(), EnemyKind.Rooftop, false, x, world.Track.RoofAt(x).Value, 0)
+        {
+            IsShielded = true,
+        };
+        world.Hazards.Add(enemy);
+
+        Steps(runner, 30);
+        Assert.Single(session.Events.Pending.OfType<AttackBlocked>());
+        Assert.False(enemy.IsKnocked);
+        Assert.Equal(RunEndReason.Tackled, world.Runner.EndReason);
+    }
+
+    [Fact]
+    public void ADiveKick_OverAShield_BeatsHim()
+    {
+        // jump, then press attack once he's coming down close to the shield's top
+        GameSession session = null;
+        float shieldTop = 0;
+        var (s, runner) = Start(tick =>
+        {
+            var him = session?.World.Runner;
+            var actions = tick is >= 3 and < 20 ? Holding(GameAction.Jump) : default;
+            if (him != null && him.State == RunnerState.Airborne && him.VelocityY > 0 && him.FeetY > shieldTop - 60)
+                actions = actions.With(GameAction.Attack);
+            return actions;
+        });
+        session = s;
+        Steps(runner, 3);
+        var world = session.World;
+        double x = world.Track.RunnerTrackX + 250 * RooftopTrack.BaseSpeed / 360f;     // about where the jump comes down
+        float roof = world.Track.RoofAt(x).Value;
+        var enemy = new Enemy(world.Hazards.NextId(), EnemyKind.Rooftop, false, x, roof, 0) { IsShielded = true };
+        shieldTop = enemy.ShieldedBody.Top;
+        world.Hazards.Add(enemy);
+
+        for (int i = 0; i < 90 && !enemy.IsKnocked && world.Runner.State != RunnerState.Dead; i++)
+            runner.Step();
+        Assert.True(enemy.IsKnocked, "the dive kick should have broken through the shield");
+        Assert.NotEqual(RunnerState.Dead, world.Runner.State);
+        Assert.Contains(session.Events.Pending, e => e is EnemyDefeated { ShieldBroken: true });
+    }
+
+    [Fact]
+    public void LandingOnASoldiersHead_TakesHimDown()
+    {
+        // a jump that comes down on top of him, no attack pressed
+        var (session, runner) = Start(tick => tick is >= 3 and < 20 ? Holding(GameAction.Jump) : default);
+        Steps(runner, 3);
+        var world = session.World;
+        Enemy enemy = null;
+        for (int i = 0; i < 90 && world.Runner.State != RunnerState.Dead && enemy?.IsKnocked != true; i++)
+        {
+            // drop a soldier right under him as he's coming down
+            if (enemy == null && world.Runner.VelocityY > 0 && world.Runner.FeetY > world.Track.RoofAt(world.Track.RunnerTrackX) - Enemy.BodyHeight - 12)
+            {
+                double x = world.Track.RunnerTrackX + 12;
+                enemy = new Enemy(world.Hazards.NextId(), EnemyKind.Rooftop, false, x, world.Track.RoofAt(x).Value, 0);
+                world.Hazards.Add(enemy);
+            }
+            runner.Step();
+        }
+        Assert.NotNull(enemy);
         Assert.True(enemy.IsKnocked);
+        Assert.NotEqual(RunnerState.Dead, world.Runner.State);
+    }
+
+    [Fact]
+    public void AJab_CantReachAFlyer_ButAnUpwardKickFromAFullJumpCan()
+    {
+        var (session, runner) = Start(_ => default);
+        Steps(runner, 3);
+        var world = session.World;
+        float roof = world.Runner.FeetY;
+
+        // lowest a flyer normally flies: over a jab's head
+        var low = new Enemy(0, EnemyKind.Flyer, false, world.Track.RunnerTrackX + 20, roof - HazardField.MinFlyerAboveRoof, 0);
+        var jabReach = new HitBox(world.Track.RunnerTrackX - 8, roof - 66, world.Track.RunnerTrackX + 60, roof + 4);
+        Assert.False(jabReach.Overlaps(low.Body));
+
+        // jump (held for full height) and kick at the top: reaches a flyer as high as MaxFlyerReach
+        bool kicked = false;
+        GameSession s2 = null;
+        var (session2, runner2) = Start(tick =>
+        {
+            var actions = tick is >= 3 and < 40 ? Holding(GameAction.Jump) : default;
+            var him = s2?.World.Runner;
+            if (him != null && him.State == RunnerState.Airborne && him.VelocityY > -150)
+                actions = actions.With(GameAction.Attack);
+            return actions;
+        });
+        s2 = session2;
+        Steps(runner2, 3);
+        var w2 = session2.World;
+        float roof2 = w2.Runner.FeetY;
+        for (int i = 0; i < 60 && w2.Runner.State != RunnerState.Dead; i++)
+        {
+            runner2.Step();
+            if (w2.Runner.Attack == AttackKind.UpwardKick && w2.Runner.IsAttackActive)
+            {
+                var high = new Enemy(0, EnemyKind.Flyer, false, w2.Track.RunnerTrackX + 25, roof2 - HazardField.MaxFlyerReach, 0);
+                kicked |= HazardField.AttackBox(w2.Track, w2.Runner).Overlaps(high.Body);
+            }
+        }
+        Assert.True(kicked, "an upward kick at the top of a full jump should reach the highest flyer");
+    }
+
+    [Fact]
+    public void AFlyerTooHighToReach_DriftsDownIntoReach()
+    {
+        var (session, runner) = Start(_ => default);
+        Steps(runner, 3);
+        var world = session.World;
+        float roof = world.Runner.FeetY;
+        double x = world.Track.RunnerTrackX + 600;
+        var flyer = new Enemy(world.Hazards.NextId(), EnemyKind.Flyer, false, x, roof - 280, speed: 60);
+        world.Hazards.Add(flyer);
+
+        Steps(runner, 50);
+        Assert.InRange(flyer.Y, roof - HazardField.MaxFlyerReach - 10, roof - HazardField.MinFlyerAboveRoof + 40);
+    }
+
+    [Fact]
+    public void AfterOneHit_RunningIntoTheNextSoldier_TakesHimDownToo()
+    {
+        // one attack, two soldiers close together: the second goes down as he plows on through
+        var (session, runner) = Start(tick => tick == 5 ? Holding(GameAction.Attack) : default);
+        Steps(runner, 3);
+        var first = SoldierAhead(session, 45);
+        var second = SoldierAhead(session, 75);
+
+        Steps(runner, 25);
+        Assert.True(first.IsKnocked);
+        Assert.True(second.IsKnocked);
         Assert.NotEqual(RunnerState.Dead, session.World.Runner.State);
-        Assert.Contains(session.Events.Pending, e => e is RunnerAttacked { Kind: AttackKind.Jab });
     }
 
     [Fact]
@@ -646,10 +788,14 @@ public class HazardFieldTests
     }
 
     [Fact]
-    public void JumpingIntoASoldier_BeatsHim()
+    public void KickingASoldier_FromTheAir_BeatsHim()
     {
-        // in the air, touching a soldier counts as a kick
-        var (session, runner) = Start(tick => tick >= 3 && tick < 30 ? Holding(GameAction.Jump) : default);
+        // jump, then attack on the way up: an upward kick
+        var (session, runner) = Start(tick =>
+        {
+            var actions = tick >= 3 && tick < 30 ? Holding(GameAction.Jump) : default;
+            return tick == 6 ? actions.With(GameAction.Attack) : actions;
+        });
         Steps(runner, 3);
         var enemy = SoldierAhead(session, 45);
 
@@ -847,7 +993,7 @@ public class HazardFieldTests
     }
 
     [Fact]
-    public void TheContactAttack_DependsOnWhereTheSoldierIs()
+    public void TheAutomaticAttack_DependsOnWhereTheSoldierIs()
     {
         Assert.Equal(AttackKind.Jab, HazardField.ContactAttack(onGround: true, 200, 150));
         Assert.Equal(AttackKind.AirKick, HazardField.ContactAttack(onGround: false, 200, 260));     // below

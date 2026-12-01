@@ -17,10 +17,12 @@ namespace SpiderManEndless.Simulation;
 /// hazards didn't change what city a seed makes.
 /// </para>
 /// <para>
-/// Everything is one hit. Getting shot, crushed, blown up, or running into a soldier or the side
-/// of a pylon ends the run (<see cref="Runner.Kill"/>). Attacking a soldier beats him: he gets
-/// knocked back in a random direction, then bursts into Spider-Essence that flies to you. Beating
-/// a soldier or a close call makes him briefly invulnerable to hazards (not to gaps or walls).
+/// Everything is one hit. Getting shot, crushed, blown up, or running into a soldier (without
+/// attacking) or the side of a pylon ends the run (<see cref="Runner.Kill"/>). Attacking a soldier
+/// beats him: he gets knocked back in a random direction, then bursts into Spider-Essence that flies
+/// to you. Beating a soldier or a close call makes him briefly invulnerable to hazards (not to gaps
+/// or walls), and running into another soldier while he's invulnerable takes that one down too, so
+/// one good hit can carry him through a swarm.
 /// </para>
 /// <para>
 /// Difficulty (<see cref="Difficulty"/>, 0 to 1) climbs with distance: faster bullets, flyers and
@@ -37,15 +39,22 @@ namespace SpiderManEndless.Simulation;
 /// from a gap), and things on roofs are spaced so there's room to land between them.
 /// </para>
 /// <para>
-/// Every threat has one move that answers it:
+/// Every threat has a move that answers it. The attack button does a different move depending on
+/// what he's doing (see <see cref="AttackKind"/>), so soldiers are answered by being in the right
+/// place when you press it:
 /// <list type="bullet">
-/// <item>Soldier (shooting or not): run, jump or swing into him and he goes down. Shooters' bullets are dodged by changing height</item>
-/// <item>Shielded soldier on a roof (sets off the spider sense): jump or swing over him (he can't be beaten)</item>
+/// <item>Soldier on a roof (standing, running at you, or shooting): jab him, kick him from the air,
+/// or land on his head. Shooters' bullets are dodged by changing height first</item>
+/// <item>Oscorp guard (throws a punch): jab him before his fist comes out, or kick him from the air</item>
+/// <item>Shielded soldier on a roof (sets off the spider sense): a jab or upward kick just hits the
+/// shield. Dive kick down onto him (attack while falling) or swing kick him; or just go over him</item>
+/// <item>Soldier in the air (shooting or not): a jab can't reach him. Upward kick (attack while
+/// jumping up), dive kick, or swing kick. Flyers drop into reach of a jump from the roof he's on</item>
 /// <item>Pylon on a roof: jump over it (or onto it: the top is solid)</item>
 /// <item>Pylon dropping from the sky: swing, to get past before it lands</item>
-/// <item>Soldier in the air (shooting or not): jump or swing into him, he's uppercut automatically</item>
 /// <item>Pumpkin bomb: shows up at the right edge at his height, then launches along that line: get off the line (jump, drop or swing)</item>
 /// </list>
+/// Running into a soldier without attacking ends the run. Going over or under one is always fine.
 /// </para>
 /// </remarks>
 public sealed class HazardField
@@ -162,6 +171,21 @@ public sealed class HazardField
     /// <summary>Flyers hover this high above the roof (their feet) when he's been on the roofs</summary>
     public const float MinFlyerAboveRoof = 95f;
     public const float MaxFlyerAboveRoof = 185f;
+
+    /// <summary>
+    /// The highest a flyer's feet can be above the roof he last stood on and still be hit by an
+    /// upward kick from a full jump. Flyers above this drift down into reach as they come at him
+    /// </summary>
+    public const float MaxFlyerReach = 170f;
+
+    /// <summary>How fast a flyer drifts down into reach (units/sec)</summary>
+    public const float FlyerDescendSpeed = 140f;
+
+    /// <summary>Flyers start drifting down once they're this close ahead of him (on screen)</summary>
+    public const float FlyerDescendAhead = World.Width * 0.85f;
+
+    /// <summary>A flyer drifting down stays at least this far above the roofs under him</summary>
+    public const float FlyerRoofClearance = 70f;
 
     /// <summary>When he's been in the air, flyers come in this far above/below his usual height</summary>
     public const float FlyerHeightSpread = 50f;
@@ -292,6 +316,15 @@ public sealed class HazardField
     /// </summary>
     public const float ShieldBounceReach = 22f;
 
+    /// <summary>
+    /// A dive kick beats a shielded soldier if his feet are no lower than this below the top of
+    /// the shield (he's coming down over it, not into the front of it)
+    /// </summary>
+    public const float DiveKickReach = 26f;
+
+    /// <summary>Landing on a soldier's head (feet this close to his top, falling) takes him down</summary>
+    public const float StompReach = 18f;
+
     /// <summary>Most spider-sense threats at once: 1 early on, 2 mid-run, 3 when it's hardest</summary>
     public static int MaxThreatsAt(float difficulty) => difficulty < 0.45f ? 1 : difficulty < 0.8f ? 2 : 3;
 
@@ -322,6 +355,8 @@ public sealed class HazardField
     /// <summary>Essence a soldier drops before the combo, at the start of a run (shooters are worth more)...</summary>
     public const int SoldierEssence = 4;
     public const int ShooterEssence = 6;
+    /// <summary>A shielded soldier is the hardest to take down, so he's worth the most</summary>
+    public const int ShieldedEssence = 8;
     /// <summary>...and it goes up to this many times that at full difficulty</summary>
     public const float HardEssenceBonus = 2f;
 
@@ -378,6 +413,7 @@ public sealed class HazardField
     private float _difficulty;
     private float _averageFeetY;
     private bool _hasAverageFeetY;
+    private float? _lastRoofY;
 
     public HazardField(DeterministicRandom random)
     {
@@ -643,6 +679,7 @@ public sealed class HazardField
         KilledBy = null;
         _groundedSeconds = 10f;
         _swingFlight = false;
+        _lastRoofY = null;
         UpdatePlatforms(track);
     }
 
@@ -1235,6 +1272,8 @@ public sealed class HazardField
         long tick, float dt, double scrollDelta, bool alive)
     {
         var body = RunnerBox(track, runner);
+        if (runner.State == RunnerState.Running || _lastRoofY is null)
+            _lastRoofY = runner.State == RunnerState.Running ? runner.FeetY : track.GroundYAt(track.RunnerTrackX);
 
         for (int i = 0; i < _enemies.Count; i++)
         {
@@ -1266,63 +1305,20 @@ public sealed class HazardField
             if (!alive)
                 continue;
 
-            // a shielded soldier is a wall: touching him ends the run, nothing beats him
             if (enemy.IsShielded)
             {
-                // spider sense as soon as he comes on screen
-                if (!enemy.Sensed && enemy.X - track.ScrollX <= World.Width - 20)
-                {
-                    enemy.Sensed = true;
-                    events.Raise(new SpiderSenseTriggered(tick, ThreatKind.ShieldedSoldier));
-                }
-
-                // ...and again when he's close, unless he's already above him (jumping or swinging over)
-                bool closeAhead = enemy.X - track.RunnerTrackX <= ShieldCloseWarning && enemy.X > track.RunnerTrackX;
-                if (!enemy.SensedClose && closeAhead && runner.FeetY > enemy.Y - Enemy.BodyHeight)
-                {
-                    enemy.SensedClose = true;
-                    events.Raise(new SpiderSenseTriggered(tick, ThreatKind.ShieldedSoldier));
-                }
-
-                var lethal = LethalBox(track, runner);
-                var shield = enemy.ShieldedBody;
-                // coming down on top of him (landing, or a swing dipping low): bounce off his shield
-                // instead of dying. Only running (or flying) into the front of it ends the run
-                if (lethal.Overlaps(shield) && runner.State != RunnerState.Running && runner.VelocityY >= 0
-                    && runner.FeetY <= shield.Top + ShieldBounceReach)
-                {
-                    runner.BounceOff(track);
-                    continue;
-                }
-
-                if (!IsInvulnerable && lethal.Overlaps(shield))
-                {
-                    Kill(track, runner, RunEndReason.Tackled, enemy.X, enemy.Y - Enemy.BodyHeight / 2);
-                    alive = false;
-                    continue;
-                }
-
-                // clearing him with not much room to spare is a close call
-                if (!enemy.Passed)
-                {
-                    if (shield.Right < lethal.Left)
-                    {
-                        enemy.Passed = true;
-                        CloseCall(enemy.Closest, enemy.X, shield.Top, track, runner, essence, events, tick);
-                    }
-                    else if (lethal.Right > shield.Left - NearMissDistance)
-                    {
-                        enemy.Closest = MathF.Min(enemy.Closest, lethal.DistanceTo(shield));
-                    }
-                }
+                if (UpdateShielded(enemy, track, runner, essence, events, tick))
+                    alive = runner.State != RunnerState.Dead;
                 continue;
             }
 
-            // a guard's fist, once it's out, beats running into him along the roof (an attack still
-            // beats it, and so does coming at him through the air: that's a kick)
-            bool attacked = runner.IsAttacking && AttackBox(track, runner).Overlaps(enemy.Body);
+            var lethal = LethalBox(track, runner);
+            bool attacked = runner.IsAttackActive && AttackBox(track, runner).Overlaps(enemy.Body);
+
+            // a guard's fist, once it's out, beats running into him along the roof. Getting your
+            // jab in first beats it (and so does coming at him through the air: that's a kick)
             if (enemy.IsFistOut && !attacked && !IsInvulnerable && runner.State == RunnerState.Running
-                && LethalBox(track, runner).Overlaps(enemy.Fist))
+                && lethal.Overlaps(enemy.Fist))
             {
                 var fist = enemy.Fist;
                 Kill(track, runner, RunEndReason.Punched, fist.Left, (fist.Top + fist.Bottom) / 2);
@@ -1330,19 +1326,120 @@ public sealed class HazardField
                 continue;
             }
 
-            // everyone else goes down on contact: a punch on the roof, an uppercut in the air
-            // (there's no attack button). The attack box still counts too, for the attack action
-            bool contact = body.Overlaps(enemy.Body) || attacked;
-            if (contact)
+            if (attacked)
             {
-                var enemyBody = enemy.Body;
-                runner.AutoAttack(ContactAttack(runner.State == RunnerState.Running,
-                    runner.FeetY - RunnerHeight / 2, (enemyBody.Top + enemyBody.Bottom) / 2));
+                runner.AttackLanded();
                 Defeat(enemy, events, tick);
                 continue;
             }
 
+            var enemyBody = enemy.Body;
+            float enemyMiddle = (enemyBody.Top + enemyBody.Bottom) / 2;
+
+            // coming down on his head takes him out (and bounces him back up, Mario style)
+            if (runner.State == RunnerState.Airborne && runner.VelocityY > 0 && lethal.Overlaps(enemyBody)
+                && runner.FeetY <= enemyBody.Top + StompReach)
+            {
+                runner.AutoAttack(AttackKind.AirKick);
+                Defeat(enemy, events, tick);
+                runner.BounceOff(track);
+                continue;
+            }
+
+            // right after a hit (or a close call) he plows on through: running into the next one
+            // takes him down too, so one good hit carries him through a swarm
+            if (IsInvulnerable && body.Overlaps(enemy.ContactBody))
+            {
+                runner.AutoAttack(ContactAttack(runner.State == RunnerState.Running,
+                    runner.FeetY - RunnerHeight / 2, enemyMiddle));
+                Defeat(enemy, events, tick);
+                continue;
+            }
+
+            // running into him without attacking: he takes you down
+            if (lethal.Overlaps(enemy.ContactBody))
+            {
+                Kill(track, runner, RunEndReason.Tackled, enemy.X, enemyMiddle);
+                alive = false;
+                continue;
+            }
         }
+    }
+
+    /// <summary>
+    /// A shielded soldier. The front of the shield blocks a jab or an upward kick (and touching it
+    /// ends the run), but he can be beaten from above with a dive kick, or by a swing kick. Landing
+    /// on top of him without attacking bounces him off. Returns true if the run ended
+    /// </summary>
+    private bool UpdateShielded(Enemy enemy, RooftopTrack track, Runner runner, EssenceField essence,
+        EventQueue<GameEvent> events, long tick)
+    {
+        // spider sense as soon as he comes on screen
+        if (!enemy.Sensed && enemy.X - track.ScrollX <= World.Width - 20)
+        {
+            enemy.Sensed = true;
+            events.Raise(new SpiderSenseTriggered(tick, ThreatKind.ShieldedSoldier));
+        }
+
+        // ...and again when he's close, unless he's already above him (jumping or swinging over)
+        bool closeAhead = enemy.X - track.RunnerTrackX <= ShieldCloseWarning && enemy.X > track.RunnerTrackX;
+        if (!enemy.SensedClose && closeAhead && runner.FeetY > enemy.Y - Enemy.BodyHeight)
+        {
+            enemy.SensedClose = true;
+            events.Raise(new SpiderSenseTriggered(tick, ThreatKind.ShieldedSoldier));
+        }
+
+        var lethal = LethalBox(track, runner);
+        var shield = enemy.ShieldedBody;
+
+        if (runner.IsAttackActive && AttackBox(track, runner).Overlaps(shield))
+        {
+            bool overTheTop = runner.Attack == AttackKind.AirKick && runner.FeetY <= shield.Top + DiveKickReach;
+            if (overTheTop || runner.Attack == AttackKind.SwingKick)
+            {
+                runner.AttackLanded();
+                Defeat(enemy, events, tick, shieldBroken: true);
+                return false;
+            }
+
+            // a jab or a kick into the front of the shield just bounces off it (once per attack)
+            if (enemy.BlockedAttackAt != runner.AttackStartTick)
+            {
+                enemy.BlockedAttackAt = runner.AttackStartTick;
+                enemy.LastBlockAge = enemy.Age;
+                events.Raise(new AttackBlocked(tick, shield.Left, (shield.Top + shield.Bottom) / 2));
+            }
+        }
+
+        // coming down on top of him (landing, or a swing dipping low): bounce off his shield
+        // instead of dying. Only running (or flying) into the front of it ends the run
+        if (lethal.Overlaps(shield) && runner.State != RunnerState.Running && runner.VelocityY >= 0
+            && runner.FeetY <= shield.Top + ShieldBounceReach)
+        {
+            runner.BounceOff(track);
+            return false;
+        }
+
+        if (!IsInvulnerable && lethal.Overlaps(shield))
+        {
+            Kill(track, runner, RunEndReason.Tackled, enemy.X, enemy.Y - Enemy.BodyHeight / 2);
+            return true;
+        }
+
+        // clearing him with not much room to spare is a close call
+        if (!enemy.Passed)
+        {
+            if (shield.Right < lethal.Left)
+            {
+                enemy.Passed = true;
+                CloseCall(enemy.Closest, enemy.X, shield.Top, track, runner, essence, events, tick);
+            }
+            else if (lethal.Right > shield.Left - NearMissDistance)
+            {
+                enemy.Closest = MathF.Min(enemy.Closest, lethal.DistanceTo(shield));
+            }
+        }
+        return false;
     }
 
     /// <summary>
@@ -1393,6 +1490,7 @@ public sealed class HazardField
                 : enemy.IsAiming ? track.Speed
                 : track.Speed * FlyingShooterKeepUp;
             enemy.X += vx * dt;
+            DescendIntoReach(enemy, track, dt);
             enemy.Y = enemy.HoverY + 8f * MathF.Sin(enemy.Age * 3.1f + enemy.Id);
             return;
         }
@@ -1406,6 +1504,26 @@ public sealed class HazardField
             enemy.X = next;
         else
             enemy.IsRunning = false;
+    }
+
+    /// <summary>
+    /// A flyer coming at him drifts down (never up) until an upward kick from a full jump off the
+    /// roof he's on (or last stood on) can reach him, but never down into the roofs under him.
+    /// Without this, a flyer that spawned over a tall building could be out of reach for good
+    /// once he dropped to a lower one
+    /// </summary>
+    private void DescendIntoReach(Enemy enemy, RooftopTrack track, float dt)
+    {
+        if (_lastRoofY is not float roof)
+            return;
+        float ahead = (float)(enemy.X - track.RunnerTrackX);
+        if (ahead <= 0 || ahead > FlyerDescendAhead)
+            return;
+
+        float lowestAllowed = HighestRoof(track, enemy.X - 60, enemy.X + 60) - FlyerRoofClearance;
+        float target = MathF.Min(roof - MaxFlyerReach, lowestAllowed);
+        if (enemy.HoverY < target)
+            enemy.HoverY = MathF.Min(target, enemy.HoverY + FlyerDescendSpeed * dt);
     }
 
     private bool PylonNear(double x, float distance)
@@ -1563,7 +1681,7 @@ public sealed class HazardField
     /// He got hit: knock him back in a random direction (away from Spider-Man), count the combo,
     /// and give Spider-Man a moment of invulnerability
     /// </summary>
-    private void Defeat(Enemy enemy, EventQueue<GameEvent> events, long tick)
+    private void Defeat(Enemy enemy, EventQueue<GameEvent> events, long tick, bool shieldBroken = false)
     {
         enemy.IsKnocked = true;
         enemy.KnockedSeconds = 0;
@@ -1582,13 +1700,13 @@ public sealed class HazardField
         InvulnerableSeconds = MathF.Max(InvulnerableSeconds, DefeatInvulnerableSeconds);
 
         // worth more the further into the run, then the combo multiplies it
-        int baseEssence = enemy.IsShooter ? ShooterEssence : SoldierEssence;
+        int baseEssence = enemy.IsShooter ? ShooterEssence : enemy.IsShielded ? ShieldedEssence : SoldierEssence;
         int scaled = (int)MathF.Round(baseEssence * Lerp(1f, HardEssenceBonus, _difficulty));
         enemy.EssenceValue = Math.Min(MaxEssencePerSoldier, scaled * ComboMultiplier);
 
         var center = enemy.Body;
         events.Raise(new EnemyDefeated(tick, enemy.X, (center.Top + center.Bottom) / 2, enemy.Kind, enemy.IsShooter,
-            Combo, ComboMultiplier));
+            Combo, ComboMultiplier, shieldBroken));
     }
 
     /// <summary>Another hit (a soldier beaten or a close call): the combo goes up and its timer restarts</summary>
@@ -1957,15 +2075,23 @@ public sealed class HazardField
         => HitBox.Standing(track.RunnerTrackX, runner.FeetY - LethalFeetInset, LethalHalfWidth, LethalHeight);
 
     /// <summary>
-    /// Where his attack reaches: in front of him, a bit taller than his body. Kicks reach a little
-    /// further up and down than the jab
+    /// Where his attack reaches, which depends on the attack: the jab is out in front at body
+    /// height (it can't reach a flyer), the upward kick reaches high above his head (for flyers),
+    /// the dive kick reaches down under his feet (over a shield), and the swing kick reaches
+    /// furthest of all
     /// </summary>
     public static HitBox AttackBox(RooftopTrack track, Runner runner)
     {
         double x = track.RunnerTrackX;
-        return runner.Attack == AttackKind.Jab
-            ? new HitBox(x - 8, runner.FeetY - 66, x + 60, runner.FeetY + 4)
-            : new HitBox(x - 18, runner.FeetY - 88, x + 56, runner.FeetY + 18);
+        float feet = runner.FeetY;
+        return runner.Attack switch
+        {
+            AttackKind.Jab => new HitBox(x - 8, feet - 66, x + 60, feet + 4),
+            AttackKind.UpwardKick => new HitBox(x - 14, feet - 118, x + 50, feet - 10),
+            AttackKind.AirKick => new HitBox(x - 16, feet - 46, x + 54, feet + 30),
+            AttackKind.SwingKick => new HitBox(x - 22, feet - 96, x + 72, feet + 26),
+            _ => new HitBox(x - 18, feet - 88, x + 56, feet + 18),
+        };
     }
 
     private int CountThreats()

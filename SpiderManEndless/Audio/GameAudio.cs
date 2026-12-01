@@ -561,8 +561,16 @@ public sealed class GameAudio
                 _gunshot.Play(pan: PanFor(world, fired.X));
                 break;
             case EnemyDefeated defeated:
-                // a shooter, or a big combo, gets the heavy punch
-                PlayPunch(heavy: defeated.WasShooter || defeated.Combo >= 3, pan: PanFor(world, defeated.X));
+                // a shooter, a broken shield, or a big combo gets the heavy punch
+                PlayPunch(heavy: defeated.WasShooter || defeated.ShieldBroken || defeated.Combo >= 3,
+                    pan: PanFor(world, defeated.X));
+                if (defeated.ShieldBroken)
+                    _pylonSlam.Play(volume: 0.6f, pitch: 0.35f, pan: PanFor(world, defeated.X));
+                break;
+            case AttackBlocked blocked:
+                // a dull clang off the riot shield
+                _pylonSlam.Play(volume: 0.5f, pitch: 0.6f, pan: PanFor(world, blocked.X));
+                _punchLight.Play(volume: 0.5f, pitch: -0.3f, pan: PanFor(world, blocked.X));
                 break;
             case EnemyExploded exploded:
                 _essenceBurst.Play(pan: PanFor(world, exploded.X));

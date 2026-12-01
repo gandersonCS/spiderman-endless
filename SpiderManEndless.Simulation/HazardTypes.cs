@@ -55,7 +55,7 @@ public enum ThreatKind
     Shooter,
     /// <summary>A task force pylon dropping out of the sky</summary>
     FallingPylon,
-    /// <summary>A shielded soldier on the roof ahead (jump or swing over him)</summary>
+    /// <summary>A shielded soldier on the roof ahead (dive kick or swing kick him, or go over him)</summary>
     ShieldedSoldier,
     /// <summary>A pumpkin bomb flying in from the right</summary>
     PumpkinBomb,
@@ -63,14 +63,14 @@ public enum ThreatKind
     Train,
     /// <summary>A lightning beam's line showing across the screen, about to fire (the Grid)</summary>
     Beam,
-    /// <summary>An Oscorp guard winding up a punch on the roof ahead (jump over or kick him from the air)</summary>
+    /// <summary>An Oscorp guard winding up a punch on the roof ahead (jab him first, jump over him, or kick him from the air)</summary>
     Puncher,
 }
 
 /// <summary>
-/// A task force soldier. Some shoot at you (spider sense goes off while they aim), some don't
-/// (safe to punch). Any of them can be beaten with an attack, and running into one without
-/// attacking ends the run.
+/// A task force soldier. Some shoot at you (spider sense goes off while they aim), some don't.
+/// Any of them can be beaten with the right attack (see <see cref="HazardField"/>), and running
+/// into one without attacking ends the run.
 /// </summary>
 /// <remarks>Position is the bottom center of the sprite (his feet).</remarks>
 public sealed class Enemy
@@ -98,8 +98,9 @@ public sealed class Enemy
     public bool IsShooter { get; }
 
     /// <summary>
-    /// A rooftop soldier behind a riot shield. Can't be beaten and never shoots: he's a wall
-    /// on the roof. Jump or swing over him (touching him ends the run)
+    /// A rooftop soldier behind a riot shield. Never shoots. The shield blocks a jab or an upward
+    /// kick, but a dive kick down over the top of it, or a swing kick, beats him. Or just jump or
+    /// swing over him (touching the shield ends the run)
     /// </summary>
     public bool IsShielded { get; internal init; }
 
@@ -124,8 +125,14 @@ public sealed class Enemy
     /// <summary>Y of his feet</summary>
     public float Y { get; internal set; }
 
-    /// <summary>Flyers bob around this height</summary>
-    internal float HoverY { get; }
+    /// <summary>Flyers bob around this height (they drift down into his reach as they come at him)</summary>
+    internal float HoverY { get; set; }
+
+    /// <summary>The tick the last attack his shield blocked started on (so one attack only clangs once)</summary>
+    internal long BlockedAttackAt { get; set; } = -1;
+
+    /// <summary>His <see cref="Age"/> when his shield last blocked an attack, or -1 (the view flashes the shield)</summary>
+    public float LastBlockAge { get; internal set; } = -1;
 
     /// <summary>
     /// Track-space speed. Rooftop runners move left (toward you) at this, flyers fly at you at
@@ -186,8 +193,8 @@ public sealed class Enemy
 
     /// <summary>
     /// A guard who throws a punch when you come at him along the roof (some stages' rooftop
-    /// soldiers). The fist reaches out in front of him: run into it and the run's over; jump over
-    /// him or kick him from the air instead
+    /// soldiers). The fist reaches out in front of him: run into it and the run's over. Jab him
+    /// before it comes out, jump over him, or kick him from the air instead
     /// </summary>
     public bool IsPuncher { get; internal init; }
 

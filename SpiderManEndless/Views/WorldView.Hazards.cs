@@ -61,8 +61,15 @@ public partial class WorldView
         {
             case EnemyDefeated defeated:
                 _effects.Add(new HazardEffect(EffectKind.HitFlash, defeated.X, defeated.Y, _clock, 0.16f));
+                if (defeated.ShieldBroken)
+                    _popups.Add(new Popup("SHIELD BREAK!", defeated.X, defeated.Y - 26, _clock, ShieldBreakColor));
                 if (defeated.Multiplier >= 2)
                     _popups.Add(new Popup($"x{defeated.Multiplier} COMBO!", defeated.X, defeated.Y - 46, _clock, ComboColor));
+                break;
+            case AttackBlocked blocked:
+                // a spark off the shield: that didn't work, come down on him from above
+                _effects.Add(new HazardEffect(EffectKind.HitFlash, blocked.X, blocked.Y, _clock, 0.1f));
+                _popups.Add(new Popup("BLOCKED!", blocked.X, blocked.Y - 40, _clock, BlockedColor));
                 break;
             case EnemyExploded exploded:
                 _effects.Add(new HazardEffect(EffectKind.EssencePop, exploded.X, exploded.Y, _clock, 0.35f));
@@ -290,8 +297,9 @@ public partial class WorldView
 
     /// <summary>
     /// Outlines on everything you can run into, so you can read the screen at a glance even going
-    /// fast: red on what you mustn't touch (pylons, pumpkin bombs and goo, shielded soldiers), white
-    /// on soldiers you can punch. Drawn under the sprites, which then cover the middle
+    /// fast: red on what you mustn't touch (pylons, pumpkin bombs and goo, shielded soldiers, a guard
+    /// mid-punch), white on soldiers to attack (running into any soldier without attacking still
+    /// ends the run). Drawn under the sprites, which then cover the middle
     /// </summary>
     private void DrawDangerOutlines(Camera2D camera, HazardField hazards, RooftopTrack track, float left, float right)
     {
@@ -358,7 +366,7 @@ public partial class WorldView
             SpriteEffects.None, 0);
 
         if (enemy.IsShielded)
-            DrawShield(new Vector2(MathF.Round(x), MathF.Round(enemy.Y)));
+            DrawShield(new Vector2(MathF.Round(x), MathF.Round(enemy.Y)), enemy);
     }
 
     /// <summary>Which frame of his sheet a (not knocked) soldier shows</summary>
@@ -395,12 +403,22 @@ public partial class WorldView
 
     private static readonly Color ShieldColor = new(95, 40, 48);
     private static readonly Color ShieldEdge = new(255, 70, 60);
+    private static readonly Color BlockedColor = new(200, 210, 225);
+    private static readonly Color ShieldBreakColor = new(255, 200, 40);
+
+    /// <summary>How long the shield flashes white after blocking an attack</summary>
+    private const float BlockFlashSeconds = 0.18f;
+
+    /// <summary>How often a glint runs along the top of a shield (its weak spot: come down on it)</summary>
+    private const float ShieldGlintPeriod = 1.3f;
 
     /// <summary>
     /// A riot shield held out in front of him (drawn in code): a tall glassy panel with a bright
-    /// edge and a "can't touch this" stripe, so you can spot shielded soldiers from across the screen
+    /// edge and a "can't touch this" stripe, so you can spot shielded soldiers from across the screen.
+    /// A glint keeps running along its top edge (the way past it is from above), and it flashes
+    /// white when it blocks an attack
     /// </summary>
-    private void DrawShield(Vector2 feet)
+    private void DrawShield(Vector2 feet, Enemy enemy)
     {
         var panel = new RectangleF(feet.X - 30, feet.Y - Enemy.BodyHeight + 2, 14, Enemy.BodyHeight - 4);
         float pulse = 0.5f + 0.5f * MathF.Sin(_clock * 5);
@@ -412,6 +430,22 @@ public partial class WorldView
         Fill(new RectangleF(panel.X + 3, panel.Y + 8, panel.Width - 6, 4), Color.White * 0.35f);       // glare
         Fill(new RectangleF(panel.X, panel.Y + panel.Height * 0.55f, panel.Width, 5), new Color(255, 200, 40));  // stripe
         Fill(new RectangleF(panel.X, panel.Y + panel.Height * 0.55f + 5, panel.Width, 3), Color.Black * 0.7f);
+
+        // the glint: a bright spot sliding across the top edge, then a pause
+        float glint = ((_clock + enemy.Id * 0.37f) % ShieldGlintPeriod) / 0.35f;
+        if (glint < 1)
+        {
+            float gx = panel.X - 3 + (panel.Width + 2) * glint;
+            Fill(new RectangleF(gx, panel.Y - 2, 5, 4), Color.White);
+            Fill(new RectangleF(gx + 1, panel.Y - 4, 3, 8), Color.White * 0.6f);
+        }
+
+        // just blocked an attack: the whole panel flashes white
+        if (enemy.LastBlockAge >= 0 && enemy.Age - enemy.LastBlockAge < BlockFlashSeconds)
+        {
+            float t = (enemy.Age - enemy.LastBlockAge) / BlockFlashSeconds;
+            Fill(panel, Color.White * (0.8f * (1 - t)));
+        }
     }
 
     /// <summary>

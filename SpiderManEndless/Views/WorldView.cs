@@ -791,6 +791,7 @@ public static class SpiderFrames
         if (kind == AttackKind.AirKick)
             return AirKick[seconds < AirKickWindUpSeconds ? 0 : 1];
 
+        // the swing kick uses the upward kick's frames (legs out ahead while he hangs on)
         var frames = kind switch
         {
             AttackKind.Jab => JabPunch,

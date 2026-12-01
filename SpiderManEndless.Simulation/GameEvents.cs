@@ -117,8 +117,18 @@ public sealed record BulletFired(long Tick, double X, float Y) : GameEvent(Tick)
 /// <param name="Y">Middle of the soldier's body</param>
 /// <param name="Combo">Soldiers beaten in a row, including this one</param>
 /// <param name="Multiplier">What the combo multiplies this soldier's essence by</param>
-public sealed record EnemyDefeated(long Tick, double X, float Y, EnemyKind Kind, bool WasShooter, int Combo, int Multiplier)
+/// <param name="ShieldBroken">True if he was a shielded soldier (a dive kick or swing kick broke through)</param>
+public sealed record EnemyDefeated(long Tick, double X, float Y, EnemyKind Kind, bool WasShooter, int Combo, int Multiplier,
+    bool ShieldBroken = false)
     : GameEvent(Tick);
+
+/// <summary>
+/// His attack hit the front of a riot shield and bounced off (a jab or upward kick can't get
+/// through: dive kick over it or swing kick it). The view flashes the shield, the audio clangs
+/// </summary>
+/// <param name="X">Track x of the front of the shield</param>
+/// <param name="Y">Middle of the shield</param>
+public sealed record AttackBlocked(long Tick, double X, float Y) : GameEvent(Tick);
 
 /// <summary>A beaten soldier burst into <paramref name="Essence"/> Spider-Essence, which flies to Spider-Man</summary>
 public sealed record EnemyExploded(long Tick, double X, float Y, int Essence) : GameEvent(Tick);
@@ -159,7 +169,7 @@ public enum NewsBoard
     Controls,
     /// <summary>Trust your spider sense. Early in the run, before anything dangerous shows up</summary>
     SpiderSense,
-    /// <summary>Touch soldiers to take them down, dodge their shots. Right before the first normal soldier</summary>
+    /// <summary>Attack soldiers to take them down, dodge their shots. Right before the first normal soldier</summary>
     Soldiers,
 }
 

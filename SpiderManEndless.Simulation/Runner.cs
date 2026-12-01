@@ -16,8 +16,10 @@ public enum RunnerState
 }
 
 /// <summary>
-/// Which attack he's doing. They all do the same damage, they just look (and are timed) differently.
-/// Picked when the attack starts, from what he's doing at that moment.
+/// Which attack he's doing. Picked when the attack starts, from what he's doing at that moment
+/// (one button, his state picks the move). What each one can beat is up to the enemy: a jab can't
+/// reach a flyer or get through a riot shield, a dive kick comes down over the shield, a swing
+/// kick smashes through anything. See <see cref="HazardField"/>.
 /// </summary>
 public enum AttackKind
 {
@@ -27,18 +29,20 @@ public enum AttackKind
     Jab,
     /// <summary>In the air, moving up: upward kick</summary>
     UpwardKick,
-    /// <summary>In the air, falling: air kick</summary>
+    /// <summary>In the air, falling: a dive kick (comes down over riot shields)</summary>
     AirKick,
     /// <summary>
     /// Only from running into a soldier in the air (or just after landing): he uppercuts him
     /// automatically. Not something the attack button does
     /// </summary>
     Uppercut,
+    /// <summary>On a web: a swing kick, the strongest attack (reaches furthest, breaks shields)</summary>
+    SwingKick,
 }
 
 /// <summary>
 /// Input for the runner this tick, merged from all players. Jump button: press on a roof to jump,
-/// press again in the air (like a double jump) and hold to swing. Attack button (click): attack.
+/// press again in the air (like a double jump) and hold to swing. Attack button (E or left click): attack.
 /// </summary>
 public readonly record struct RunnerInput(bool JumpPressed, bool JumpDown, bool AttackPressed = false);
 
@@ -66,10 +70,13 @@ public readonly record struct RunnerInput(bool JumpPressed, bool JumpDown, bool 
 /// falling in a gap ends the run.
 /// </para>
 /// <para>
-/// Attacking: one button, three looks. On a roof it's a jab, in the air (jumping or swinging)
-/// it's an upward kick if he's going up and an air kick if he's coming down. Attacks don't
-/// change his movement. A jab gets cut off if he leaves the roof, and a kick if he lands.
-/// Pressing attack during an attack queues the next one if it's close to the end (attack buffer).
+/// Attacking: one button, and what he's doing picks the move. On a roof it's a jab, jumping up it's
+/// an upward kick (reaches high, for flyers), coming down it's a dive kick (over shields), and on a
+/// web it's a swing kick (reaches furthest, beats everything). Attacks don't change his movement.
+/// A jab gets cut off if he leaves the roof, and a kick if he lands. Only the middle of an attack
+/// hits (<see cref="IsAttackActive"/>), and an attack that hits nothing leaves him a moment to
+/// recover (<see cref="WhiffRecoverySeconds"/>) so mashing the button isn't as good as timing it.
+/// Pressing attack near the end of an attack queues the next one (attack buffer).
 /// </para>
 /// </remarks>
 public sealed class Runner
@@ -154,6 +161,18 @@ public sealed class Runner
     public const float UpwardKickSeconds = 0.35f;
     public const float AirKickSeconds = 0.30f;
     public const float UppercutSeconds = 0.32f;
+    public const float SwingKickSeconds = 0.36f;
+
+    /// <summary>An attack hits from this far into it (0: right away, things come at him fast)...</summary>
+    public const float AttackActiveFrom = 0f;
+    /// <summary>...until this share of the way through (the rest is the follow-through)</summary>
+    public const float AttackActiveShare = 0.75f;
+
+    /// <summary>
+    /// After an attack that hit nothing he can't attack again for this long. Hitting something
+    /// skips it, so chaining hits (a VenomWorld swarm) flows
+    /// </summary>
+    public const float WhiffRecoverySeconds = 0.18f;
     /// <summary>An attack press this close to the end of the current attack starts the next one right after</summary>
     public const float AttackBufferSeconds = 0.12f;
 
@@ -170,6 +189,8 @@ public sealed class Runner
     private bool _webLocked;
     private float _deadSeconds;
     private float _attackBuffer;
+    private float _attackRecovery;
+    private bool _attackLanded;
 
     // pendulum state. theta = rope angle from straight down (negative means he's behind the anchor),
     // omega = how fast it's changing
@@ -216,11 +237,25 @@ public sealed class Runner
     /// <summary>The attack he's doing right now (None if he isn't)</summary>
     public AttackKind Attack { get; private set; }
 
-    /// <summary>Time since the current attack started, for the animation (and hit timing later)</summary>
+    /// <summary>Time since the current attack started, for the animation and hit timing</summary>
     public float AttackSeconds { get; private set; }
+
+    /// <summary>The tick the current attack started on (tells one attack from the next)</summary>
+    public long AttackStartTick { get; private set; } = -1;
 
     /// <summary>True while an attack is happening</summary>
     public bool IsAttacking => Attack != AttackKind.None;
+
+    /// <summary>
+    /// True during the part of the attack that hits (the wind-up and follow-through don't)
+    /// </summary>
+    public bool IsAttackActive => Attack != AttackKind.None
+        && AttackSeconds >= AttackActiveFrom && AttackSeconds <= DurationOf(Attack) * AttackActiveShare;
+
+    /// <summary>True for a moment after an attack that hit nothing (he can't attack yet)</summary>
+    public bool IsRecovering => _attackRecovery > 0;
+
+    private bool _autoAttack;
 
     /// <summary>How long an attack lasts, in seconds</summary>
     public static float DurationOf(AttackKind kind) => kind switch
@@ -229,6 +264,7 @@ public sealed class Runner
         AttackKind.UpwardKick => UpwardKickSeconds,
         AttackKind.AirKick => AirKickSeconds,
         AttackKind.Uppercut => UppercutSeconds,
+        AttackKind.SwingKick => SwingKickSeconds,
         _ => 0f,
     };
 
@@ -299,6 +335,8 @@ public sealed class Runner
             return;
         }
 
+        _attackRecovery = MathF.Max(0, _attackRecovery - dt);
+
         if (Attack != AttackKind.None)
         {
             AttackSeconds += dt;
@@ -306,21 +344,30 @@ public sealed class Runner
             // a jab only on a roof, kicks only in the air (the uppercut plays out wherever it started)
             bool wrongPlace = Attack != AttackKind.Uppercut && (Attack == AttackKind.Jab) != onGround;
             if (wrongPlace || AttackSeconds >= DurationOf(Attack))
+            {
+                // swung at nothing: a moment before the next one
+                if (!_attackLanded && !_autoAttack)
+                    _attackRecovery = WhiffRecoverySeconds;
                 Attack = AttackKind.None;
+            }
         }
 
-        if (Attack == AttackKind.None && _attackBuffer > 0)
+        if (Attack == AttackKind.None && _attackBuffer > 0 && _attackRecovery <= 0)
             StartAttack();
     }
 
     private void StartAttack()
     {
-        // ground = jab, going up = upward kick, coming down = air kick
+        // ground = jab, on a web = swing kick, going up = upward kick, coming down = dive kick
         Attack = State == RunnerState.Running ? AttackKind.Jab
+            : State == RunnerState.Swinging ? AttackKind.SwingKick
             : VelocityY < 0 ? AttackKind.UpwardKick
             : AttackKind.AirKick;
         AttackSeconds = 0;
         _attackBuffer = 0;
+        _attackLanded = false;
+        _autoAttack = false;
+        AttackStartTick = _tick;
         _events.Raise(new RunnerAttacked(_tick, Attack));
     }
 
@@ -448,6 +495,9 @@ public sealed class Runner
         Attack = AttackKind.None;
         AttackSeconds = 0;
         _attackBuffer = 0;      // ...or attack, if they clicked the Continue button
+        _attackRecovery = 0;
+        _attackLanded = false;
+        _autoAttack = false;
     }
 
     private void Jump()
@@ -612,8 +662,8 @@ public sealed class Runner
     }
 
     /// <summary>
-    /// He touched a soldier: plays the attack that fits (attacks are automatic, see
-    /// <see cref="HazardField.ContactAttack"/>)
+    /// He beat a soldier without pressing attack (stomping on one, or plowing on through a swarm
+    /// right after a hit): plays the attack that fits (see <see cref="HazardField.ContactAttack"/>)
     /// </summary>
     internal void AutoAttack(AttackKind kind)
     {
@@ -622,7 +672,20 @@ public sealed class Runner
         Attack = kind;
         AttackSeconds = 0;
         _attackBuffer = 0;
+        _attackLanded = true;
+        _autoAttack = true;
+        _attackRecovery = 0;
+        AttackStartTick = _tick;
         _events.Raise(new RunnerAttacked(_tick, Attack));
+    }
+
+    /// <summary>
+    /// His attack hit something: no recovery after it, and he can go straight into the next one
+    /// </summary>
+    internal void AttackLanded()
+    {
+        _attackLanded = true;
+        _attackRecovery = 0;
     }
 
     /// <summary>
