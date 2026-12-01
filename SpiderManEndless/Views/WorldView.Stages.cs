@@ -8,10 +8,9 @@ using SpiderManEndless.Simulation;
 namespace SpiderManEndless.Views;
 
 /// <summary>
-/// The stages half of the world view: which stage's art to draw, the change from one stage to the
-/// next (the backdrop and the tiles fade across while he keeps running, then the title card zooms
-/// through behind the roofs), and the stage-only extras: symbiote goo on the roofs, the live rail in
-/// the subway's gaps, and the trains.
+/// The stages half of the world view: which stage's art to draw (the change from one stage to the
+/// next is a cutscene, see WorldView.Cutscene.cs), and the stage-only extras: symbiote goo on the
+/// roofs, the live rail in the subway's gaps, and the trains.
 /// </summary>
 /// <remarks>
 /// Everything here goes by the distance run (like the day/night cycle), so it pauses with the game
@@ -21,15 +20,6 @@ namespace SpiderManEndless.Views;
 public partial class WorldView
 {
     private IReadOnlyDictionary<StageId, StageArt> _stageArt;
-
-    /// <summary>The title card starts this far into a new stage (once the backdrop has mostly faded across)...</summary>
-    private const double TitleStartMeters = 28;
-
-    /// <summary>...and is gone this far in, before anything spawns again</summary>
-    private const double TitleEndMeters = 122;
-
-    /// <summary>How big the stage's name is on its title card</summary>
-    private const float StageTitleScale = 1.2f;
 
     /// <summary>The stage art at a distance (New York if there's no stage art)</summary>
     private StageArt ArtAt(double meters)
@@ -44,14 +34,15 @@ public partial class WorldView
     private (StageArt from, StageArt to, float fade, StageVisit visit) StageBlend(double meters)
     {
         var stages = _session.World.Stages;
-        var visit = stages.VisitAt(meters);
-        var to = _stageArt[visit.Stage];
-        if (visit.Number == 0 || visit.Number - 1 >= stages.Visits.Count)
-            return (to, to, 1, visit);
-
-        var from = _stageArt[stages.Visits[visit.Number - 1].Stage];
-        float t = (float)Math.Clamp((meters - visit.StartMeters) / StageDirector.FadeMeters, 0, 1);
-        return (from, to, t * t * (3 - 2 * t), visit);
+        var cutscene = _session.World.Cutscene;
+        var current = stages.Current;
+        if (cutscene != null)
+        {
+            // the scenery changes over during the cutscene (hidden, or faded for the subway sinking)
+            return (_stageArt[cutscene.From], _stageArt[cutscene.To], CutsceneFade(cutscene), current);
+        }
+        var art = _stageArt[current.Stage];
+        return (art, art, 1, current);
     }
 
     /// <summary>A new stage started: pick its time of day (VenomWorld keeps New York's, it's the same city)</summary>
@@ -240,69 +231,5 @@ public partial class WorldView
                 }
             }
         }
-    }
-
-    /// <summary>
-    /// The stage's name in the middle distance, behind the roofs, in the stage's color: it fades
-    /// in, stays while he runs under it, and fades out before the stage's first hazards show up.
-    /// It stays the same size (nothing growing over the action)
-    /// </summary>
-    private void DrawTitleCard(Camera2D camera, RooftopTrack track)
-    {
-        if (_stageArt == null || _font == null)
-            return;
-        double meters = track.DistanceMeters;
-        var (_, to, _, visit) = StageBlend(meters);
-        if (visit.Number == 0)
-            return;
-        double into = meters - visit.StartMeters;
-        if (into < TitleStartMeters || into > TitleEndMeters)
-            return;
-        float p = (float)((into - TitleStartMeters) / (TitleEndMeters - TitleStartMeters));
-
-        // fade in over the first fifth, out over the last quarter
-        float alpha = MathHelper.Clamp(MathF.Min(p / 0.2f, (1 - p) / 0.25f), 0, 1);
-        alpha = alpha * alpha * (3 - 2 * alpha);
-
-        Rebegin(camera, BlendState.AlphaBlend, SamplerState.LinearClamp);
-        var name = StageDirector.ProfileFor(to.Stage).Name;
-        var center = new Vector2(World.Width / 2, 120);
-        string over = $"STAGE {visit.Number + 1}";
-        var nameSize = _font.MeasureString(name);
-        float nameScale = StageTitleScale * MathF.Min(1f, (World.Width - 80) / (nameSize.X * StageTitleScale));
-
-        // a soft dark band behind it so it reads over any backdrop
-        float bandHeight = nameSize.Y * nameScale * 1.1f;
-        Fill(new RectangleF(0, center.Y - bandHeight / 2, World.Width, bandHeight), Color.Black * (0.25f * alpha));
-        Fill(new RectangleF(0, center.Y - bandHeight / 2, World.Width, 2), to.Theme * (0.7f * alpha));
-        Fill(new RectangleF(0, center.Y + bandHeight / 2 - 2, World.Width, 2), to.Theme * (0.7f * alpha));
-
-        DrawThickOutline(over, center - new Vector2(0, bandHeight / 2 + 10), Color.White * alpha, 0.5f, alpha);
-        DrawThickOutline(name, center, to.Theme * alpha, nameScale, alpha);
-        Rebegin(camera, BlendState.AlphaBlend, SamplerState.PointClamp);
-    }
-
-    private void DrawThickOutline(string text, Vector2 center, Color color, float scale, float alpha)
-    {
-        var origin = _font.MeasureString(text) / 2;
-        float r = MathF.Max(2, 3 * scale);
-        for (int i = 0; i < 8; i++)
-        {
-            float angle = i * MathF.PI / 4;
-            SpriteBatch.DrawString(_font, text, center + new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * r,
-                Color.Black * (0.85f * alpha), 0, origin, scale, SpriteEffects.None, 0);
-        }
-        SpriteBatch.DrawString(_font, text, center, color, 0, origin, scale, SpriteEffects.None, 0);
-    }
-
-    /// <summary>The stage's name under the distance counter, e.g. "2 - VENOMWORLD"</summary>
-    private void DrawStageLabel(RooftopTrack track)
-    {
-        if (_stageArt == null || _font == null)
-            return;
-        var visit = _session.World.Stages.VisitAt(track.DistanceMeters);
-        var art = _stageArt[visit.Stage];
-        string text = $"{visit.Number + 1} - {StageDirector.ProfileFor(visit.Stage).Name}";
-        DrawOutlined(text, new Vector2(16, 88), Vector2.Zero, Color.Lerp(art.Theme, Color.White, 0.35f), 0.42f);
     }
 }

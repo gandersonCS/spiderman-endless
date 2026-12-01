@@ -140,8 +140,12 @@ loops (procedurally generated, public domain). They still get built but the game
 - `Audio/Sfx/WebWhoosh1-4.wav` (swing swoosh), `NimbleJump1-5.wav` (jump) and `WebTension.wav` /
   `WebTension1-3.wav` (web pulled taut) - `Audio/Sfx_Originals/build_sfx.py` (filtered noise and sine
   sweeps).
-- `Audio/Sfx/SpiderSense.wav`, `PumpkinBlast.wav` (pumpkin bomb explosion) and `PylonSlam.wav` (pylon
-  landing) - `Audio/Sfx_Originals/synth_hazard_sfx.py` (sine partials and filtered noise).
+- `Audio/Sfx/PumpkinBlast.wav` (pumpkin bomb explosion) and `PylonSlam.wav` (pylon landing) -
+  `Audio/Sfx_Originals/synth_hazard_sfx.py` (sine partials and filtered noise). That script also
+  made the old spider sense sound.
+- `Audio/Sfx/SpiderSense.wav` - "Spider-Man Ultimate Spider Sense" from myinstants.com
+  (<https://www.myinstants.com/en/instant/spider-man-ultimate-spider-sense-73763/>), trimmed,
+  faded out at the end and turned up, as 44.1 kHz mono.
 
 ### From other people, processed by `build_sfx.py`
 
@@ -243,6 +247,16 @@ Lab at 64.5 s, before their outros. VenomWorld (39.85 s back to 4.0 s) and Mothe
 (52.65 s back to 8.0 s) are cut where the song starts its main part over, so they loop the way
 the songs do. The run music (Action A/B,
 Tutorial) works the same way. The loop starts are in `Audio/GameAudio.cs`.
+
+### Stage changes and the Grid's lightning
+
+- `Textures/Stages/portal.png` - the free "Portal" pack (Portal_For_Kroote, `Textures/Originals/Portal`:
+  "free to use in personal or commercial projects"), its 16 frames halved and put on one sheet.
+- `Textures/Stages/grid_beam.png` - `Textures/Originals/Lightning_Cyan.png` (there's a yellow
+  version too, `Lightning_Yellow.png`, for later), turned a quarter so the bolts shoot sideways.
+  Source: TODO.
+- The web zip, the wall breaking and the rest of the cutscenes are drawn in code
+  (`Views/WorldView.Cutscene.cs`) with Spider-Man's own frames.
 
 ## Fonts
 

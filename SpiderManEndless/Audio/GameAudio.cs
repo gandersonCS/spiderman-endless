@@ -47,6 +47,8 @@ public sealed class GameAudio
     private readonly SoundCue _closeCall;
     private readonly SoundCue _essenceBurst;
     private readonly SoundCue _trainArrive;
+    private readonly SoundCue _zipWhoosh;
+    private readonly SoundCue _zipTension;
     private readonly ContentManager _content;
 
     // each stage's song, loaded the first time it's needed (they're big, so not all at once).
@@ -55,7 +57,7 @@ public sealed class GameAudio
     private TimeSpan _lastSpiderSense = TimeSpan.FromHours(-1);
 
     /// <summary>Spider sense tingles closer together than this are skipped, so a burst of threats doesn't stack up</summary>
-    private static readonly TimeSpan SpiderSenseGap = TimeSpan.FromSeconds(0.35);
+    private static readonly TimeSpan SpiderSenseGap = TimeSpan.FromSeconds(1.0);
     private TimeSpan _newBestLength;
     private TimeSpan _unduckIn;            // time left until the music comes back up after the new-best jingle
 
@@ -243,12 +245,14 @@ public sealed class GameAudio
 
         // ---- hazards ----
 
-        // the spider sense tingle, synthesized (Sfx_Originals/synth_hazard_sfx.py)
+        // the spider sense: the "ultimate spider sense" tingle (from myinstants.com, trimmed and
+        // levelled). It's about two seconds long, so a new threat doesn't cut it off and start it
+        // over: it plays out, and the next one can only start a second after it began
         _spiderSense = new SoundCue(audio.Effects, content.Load<SoundEffect>("Audio/Sfx/SpiderSense"))
         {
             MaxInstances = 1,
-            Volume = 0.7f,
-            PitchVariation = 0.03f,
+            StealOldest = false,
+            Volume = 0.75f,
         };
 
         // task force rifles: a laser zap
@@ -291,6 +295,18 @@ public sealed class GameAudio
 
         // dying is getting hit hard, so it uses the heavy punches (old one: Sfx/Hit)
         _deathHit = _punchHeavy;
+
+        // the stage-change cutscenes: a big whoosh when he's flung off (or leaps through the
+        // portal), and the web pulled taut for the slingshot
+        _zipWhoosh = new SoundCue(audio.Effects, content.Load<SoundEffect>("Audio/Sfx/AirDash"))
+        {
+            Volume = 0.8f,
+        };
+        _zipTension = new SoundCue(audio.Effects, content.Load<SoundEffect>("Audio/Sfx/WebTension1"))
+        {
+            Volume = 0.7f,
+            MaxInstances = 1,
+        };
         // the "no!" falling away: drops in pitch, dulls and echoes out (the original is spiderman-screaming-no.mp3)
         _deathScream = new SoundCue(audio.Effects, content.Load<SoundEffect>("Audio/Sfx/ScreamFall"))
         {
@@ -555,6 +571,13 @@ public sealed class GameAudio
             case NearMiss:
                 _closeCall.Play();
                 break;
+            case CutsceneBeatReached beat:
+                PlayCutsceneBeat(beat);
+                break;
+            case BeamFired:
+                _gunshot.Play(volume: 1f, pitch: -0.45f);
+                _pumpkinBlast.Play(volume: 0.35f, pitch: 0.4f);
+                break;
             case RunEnded:
                 _deathHit.Play();
                 if (_random.NextDouble() < ScreamChance)
@@ -592,6 +615,34 @@ public sealed class GameAudio
             return;
         _lastSpiderSense = now;
         _spiderSense.Play();
+    }
+
+    /// <summary>The sounds of a stage-change cutscene (see <see cref="Cutscene.BeatsOf"/>)</summary>
+    private void PlayCutsceneBeat(CutsceneBeatReached beat)
+    {
+        switch (beat.Beat)
+        {
+            case CutsceneBeat.Webs:
+                _webShoot.Play();
+                _webShoot.Play(pitch: 0.12f);       // two webs
+                break;
+            case CutsceneBeat.Tension:
+                _zipTension.Play(pitch: 0.1f);
+                break;
+            case CutsceneBeat.Launch:
+                _zipWhoosh.Play();
+                break;
+            case CutsceneBeat.Impact:
+                _punchHeavy.Play();
+                _pumpkinBlast.Play(volume: 0.7f, pitch: -0.2f);
+                break;
+            case CutsceneBeat.PortalOpen:
+                _gunshot.Play(volume: 0.7f, pitch: -0.7f);
+                break;
+            case CutsceneBeat.Land:
+                _jump.Play(pitch: -0.2f);
+                break;
+        }
     }
 
     /// <summary>

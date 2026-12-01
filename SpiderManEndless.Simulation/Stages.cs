@@ -28,7 +28,7 @@ public sealed record StageProfile
 {
     public StageId Id { get; init; }
 
-    /// <summary>The name on the title card</summary>
+    /// <summary>The stage's name</summary>
     public string Name { get; init; } = "";
 
     // ---- ground ----
@@ -78,6 +78,9 @@ public sealed record StageProfile
     /// </summary>
     public bool OscorpGuards { get; init; }
 
+    /// <summary>True if it has lightning beams instead of pumpkin bombs (the Grid)</summary>
+    public bool Beams { get; init; }
+
     /// <summary>True if falling pylons and pumpkin bombs can show up from the very start of the stage</summary>
     public bool EverythingFromStart { get; init; }
 
@@ -103,33 +106,89 @@ public sealed record StageProfile
 /// <param name="StartMeters">Where it started (the boundary he crossed into it)</param>
 public readonly record struct StageVisit(StageId Stage, int Number, double StartMeters);
 
+/// <summary>How the scene changes from one stage to the next (see <see cref="Cutscene"/>)</summary>
+public enum TransitionKind
+{
+    /// <summary>Web zip: two webs, pull back like a slingshot, and fling himself up out of the top of the screen</summary>
+    ZipUp,
+    /// <summary>Web zip down, out of the bottom of the screen (down into the subway)</summary>
+    ZipDown,
+    /// <summary>Web zip far off into the distance, ahead</summary>
+    ZipAcross,
+    /// <summary>Web zip far off into the distance, crashing in through a building's window (into Oscorp)</summary>
+    ZipIntoBuilding,
+    /// <summary>A portal opens on the roof ahead; he leaps through, and comes flying out of one on the other side</summary>
+    Portal,
+    /// <summary>He smashes through a wall (out of Oscorp)</summary>
+    BreakWall,
+    /// <summary>He keeps running while the tiles and the backdrop change around him (the subway sinking under the bay)</summary>
+    TileBlend,
+}
+
 /// <summary>
-/// Decides which stage the run is in and when it changes, and the difficulty within a stage.
+/// Decides which stage the run is in, when it changes, which stage comes next, and the difficulty.
 /// </summary>
 /// <remarks>
 /// <para>
-/// A run starts in New York. Every <see cref="StageLengthMeters"/> the stage changes to another
-/// one, picked from a shuffled deck of all the others so you see them all before any repeats (and
-/// never the same one twice in a row). The order comes from its own seeded random numbers, so a
-/// seed always plays the same stages and adding stages didn't change what city a seed makes.
+/// A run starts in New York. Each stage lasts a random distance (<see cref="MinStageMeters"/> to
+/// <see cref="MaxStageMeters"/>), then the run moves on to one of the stages it connects to (see
+/// <see cref="ExitsFrom"/>): you can't get from the city straight to the bottom of the bay, you go
+/// down through the subway. The picks come from the director's own seeded random numbers, so a
+/// seed always plays the same stages.
 /// </para>
 /// <para>
-/// Each change has a calm stretch around it so it plays like a short cutscene that he's still in
-/// control of: nothing new spawns for <see cref="CalmBeforeMeters"/> before the boundary (whatever's
-/// already out finishes up), the ground stays flat and gapless, the view fades the backdrop and the
-/// tiles across, shows the title card, and spawning starts again <see cref="CalmAfterMeters"/> into
-/// the new stage, with the difficulty back near the bottom.
+/// Each change is a short cutscene (see <see cref="Cutscene"/>): the HUD goes, he takes himself
+/// there (a web zip, a portal, smashing through a wall), and the new stage starts. There's a calm
+/// stretch around it: nothing new spawns for <see cref="CalmBeforeMeters"/> before the boundary,
+/// the ground stays flat and gapless, and spawning starts again <see cref="CalmAfterMeters"/> into
+/// the new stage.
 /// </para>
 /// <para>
 /// Later, a boss will hold the next change off until it's beaten. That's what
-/// <see cref="NextBoundaryMeters"/> is for: it's normally the start of the stage plus
-/// <see cref="StageLengthMeters"/>, but it can be moved (see <see cref="SkipToNextStage"/>).
+/// <see cref="NextBoundaryMeters"/> is for: it can be moved (see <see cref="SkipToNextStage"/>).
 /// </para>
 /// </remarks>
 public sealed class StageDirector
 {
-    /// <summary>How far each stage lasts before the next one</summary>
-    public const double StageLengthMeters = 1000;
+    /// <summary>The shortest a stage lasts</summary>
+    public const double MinStageMeters = 850;
+
+    /// <summary>The longest a stage lasts</summary>
+    public const double MaxStageMeters = 1500;
+
+    /// <summary>
+    /// Which stages each stage leads to. New York is the hub; the subway leads on down under the
+    /// bay; the Grid can portal out to VenomWorld or 2099
+    /// </summary>
+    public static readonly IReadOnlyDictionary<StageId, StageId[]> Exits = new Dictionary<StageId, StageId[]>
+    {
+        [StageId.NewYork] = new[] { StageId.Subway, StageId.Grid, StageId.Oscorp, StageId.VenomWorld, StageId.Future },
+        [StageId.VenomWorld] = new[] { StageId.NewYork },
+        [StageId.Subway] = new[] { StageId.NewYork, StageId.Underwater },
+        [StageId.Oscorp] = new[] { StageId.NewYork },
+        [StageId.Grid] = new[] { StageId.NewYork, StageId.VenomWorld, StageId.Future },
+        [StageId.Underwater] = new[] { StageId.NewYork },
+        [StageId.Future] = new[] { StageId.NewYork },
+    };
+
+    /// <summary>The stages a stage leads to</summary>
+    public static IReadOnlyList<StageId> ExitsFrom(StageId stage) => Exits[stage];
+
+    /// <summary>How he gets from one stage to another</summary>
+    public static TransitionKind TransitionBetween(StageId from, StageId to) => (from, to) switch
+    {
+        (StageId.NewYork, StageId.Subway) => TransitionKind.ZipDown,
+        (StageId.NewYork, StageId.Grid) => TransitionKind.ZipAcross,
+        (StageId.NewYork, StageId.Oscorp) => TransitionKind.ZipIntoBuilding,
+        (StageId.Subway, StageId.NewYork) => TransitionKind.ZipUp,
+        (StageId.Underwater, StageId.NewYork) => TransitionKind.ZipUp,
+        (StageId.Subway, StageId.Underwater) => TransitionKind.TileBlend,
+        (StageId.Grid, StageId.NewYork) => TransitionKind.ZipAcross,
+        (StageId.Oscorp, _) => TransitionKind.BreakWall,
+        // everything else (New York to VenomWorld or 2099 and back, the Grid out to them, and the
+        // debug keys jumping anywhere) goes through a portal
+        _ => TransitionKind.Portal,
+    };
 
     /// <summary>Nothing new spawns this far before a stage change, so it all clears out</summary>
     public const double CalmBeforeMeters = 70;
@@ -137,7 +196,7 @@ public sealed class StageDirector
     /// <summary>The backdrop and tiles fade to the new stage over this distance after the boundary</summary>
     public const double FadeMeters = 45;
 
-    /// <summary>Spawning starts again this far into a new stage (after the fade and the title card)</summary>
+    /// <summary>Spawning starts again this far into a new stage (after the cutscene)</summary>
     public const double CalmAfterMeters = 130;
 
     /// <summary>
@@ -205,6 +264,7 @@ public sealed class StageDirector
             MinWidthTiles = 6, MaxWidthTiles = 10,
             AirUnitScale = 1.3f,
             RoofMarginScale = 0.35f,
+            Beams = true,
         },
 
         // lots of floor, fewer soldiers, a few more obstacles
@@ -233,15 +293,20 @@ public sealed class StageDirector
 
     private readonly DeterministicRandom _random;
     private readonly List<StageVisit> _visits = new();
-    private readonly List<StageId> _deck = new();
 
     public StageDirector(DeterministicRandom random, StageId first = StageId.NewYork)
     {
         _random = random ?? throw new ArgumentNullException(nameof(random));
         _visits.Add(new StageVisit(first, 0, 0));
-        NextBoundaryMeters = StageLengthMeters;
+        NextBoundaryMeters = NextLength();
         NextStage = DrawNext(first);
     }
+
+    /// <summary>A random length for a stage</summary>
+    private double NextLength() => Math.Round(_random.NextFloat((float)MinStageMeters, (float)MaxStageMeters));
+
+    /// <summary>How the next change will play out</summary>
+    public TransitionKind NextTransition => TransitionBetween(Current.Stage, NextStage);
 
     /// <summary>Every stage this run has been to, in order (the last one is the one he's in)</summary>
     public IReadOnlyList<StageVisit> Visits => _visits;
@@ -312,7 +377,7 @@ public sealed class StageDirector
             var from = Current.Stage;
             var visit = new StageVisit(NextStage, Current.Number + 1, NextBoundaryMeters);
             _visits.Add(visit);
-            NextBoundaryMeters = visit.StartMeters + StageLengthMeters;
+            NextBoundaryMeters = visit.StartMeters + NextLength();
             NextStage = DrawNext(visit.Stage);
             events.Raise(new StageChanged(tick, from, visit.Stage, visit.Number, visit.StartMeters));
         }
@@ -330,50 +395,44 @@ public sealed class StageDirector
     }
 
     /// <summary>
-    /// Like <see cref="SkipToNextStage"/>, but to a chosen stage (the debug keys). The stage it
-    /// would have gone to goes back in the deck for later
+    /// Like <see cref="SkipToNextStage"/>, but to a chosen stage (the debug keys), even one this
+    /// stage doesn't lead to (that goes through a portal)
     /// </summary>
     internal void SkipToStage(StageId stage, double meters)
     {
-        if (NextStage != stage)
-        {
-            _deck.Insert(0, NextStage);
-            _deck.Remove(stage);
+        if (stage != Current.Stage)
             NextStage = stage;
-        }
         SkipToNextStage(meters);
     }
 
     /// <summary>
-    /// Deals the next stage from the deck: every stage but New York once (shuffled), then New York
-    /// joins the deck too. Never the stage he's in
+    /// Picks the next stage from the ones this stage leads to: not straight back to where he just
+    /// came from if there's anywhere else to go, and more likely somewhere he hasn't been lately
     /// </summary>
     private StageId DrawNext(StageId current)
     {
-        // the only card left is the stage he's in: shuffle a fresh deck in behind it
-        if (_deck.Count == 0 || (_deck.Count == 1 && _deck[0] == current))
-            AddShuffledDeck();
+        var options = new List<StageId>(ExitsFrom(current));
+        if (options.Count > 1 && _visits.Count > 1)
+            options.Remove(_visits[^2].Stage);
 
-        int pick = _deck.FindIndex(stage => stage != current);
-        var next = _deck[pick];
-        _deck.RemoveAt(pick);
-        return next;
-    }
-
-    private void AddShuffledDeck()
-    {
-        var cards = new List<StageId>();
-        foreach (StageId stage in Enum.GetValues(typeof(StageId)))
+        // a stage seen in the last few visits is less likely to come up again
+        var weights = new float[options.Count];
+        float total = 0;
+        for (int i = 0; i < options.Count; i++)
         {
-            // New York sits out the first deck (that's where the run started)
-            if (stage != StageId.NewYork || _visits.Count > 1)
-                cards.Add(stage);
+            bool recent = false;
+            for (int v = Math.Max(0, _visits.Count - 4); v < _visits.Count; v++)
+                recent |= _visits[v].Stage == options[i];
+            weights[i] = recent ? 1f : 3f;
+            total += weights[i];
         }
-        for (int i = cards.Count - 1; i > 0; i--)
+        float roll = _random.NextFloat() * total;
+        for (int i = 0; i < options.Count; i++)
         {
-            int j = _random.NextInt(i + 1);
-            (cards[i], cards[j]) = (cards[j], cards[i]);
+            roll -= weights[i];
+            if (roll < 0)
+                return options[i];
         }
-        _deck.AddRange(cards);
+        return options[^1];
     }
 }

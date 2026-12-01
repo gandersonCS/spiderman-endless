@@ -69,6 +69,8 @@ public enum RunEndReason
     HitTrain,
     /// <summary>Ran into an Oscorp guard's punch</summary>
     Punched,
+    /// <summary>Caught in a lightning beam (the Grid)</summary>
+    Zapped,
 }
 
 /// <summary>
@@ -176,6 +178,18 @@ public sealed record PumpkinLaunched(long Tick, double X, float Y) : GameEvent(T
 /// <param name="Number">How many stages into the run this is (1 = the first change)</param>
 /// <param name="StartMeters">Where the new stage starts</param>
 public sealed record StageChanged(long Tick, StageId From, StageId To, int Number, double StartMeters) : GameEvent(Tick);
+
+/// <summary>A stage-change cutscene started (see <see cref="Cutscene"/>)</summary>
+public sealed record CutsceneStarted(long Tick, StageId From, StageId To, TransitionKind Kind) : GameEvent(Tick);
+
+/// <summary>A moment in a cutscene that makes a sound</summary>
+public sealed record CutsceneBeatReached(long Tick, TransitionKind Kind, CutsceneBeat Beat) : GameEvent(Tick);
+
+/// <summary>A cutscene ended: the player has control again</summary>
+public sealed record CutsceneEnded(long Tick) : GameEvent(Tick);
+
+/// <summary>A Grid lightning beam fired across the screen</summary>
+public sealed record BeamFired(long Tick, float Y) : GameEvent(Tick);
 
 /// <summary>A train showed up down the track (for the horn)</summary>
 public sealed record TrainIncoming(long Tick, double X) : GameEvent(Tick);

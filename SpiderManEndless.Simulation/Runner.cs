@@ -659,6 +659,39 @@ public sealed class Runner
         _jumpHeld = false;
     }
 
+    /// <summary>
+    /// For a cutscene: puts him running on the roof under him (letting go of the web if he's
+    /// swinging) and throws away any press he'd made, so he doesn't jump or swing the moment the
+    /// player gets control back
+    /// </summary>
+    internal void TakeOver(RooftopTrack track)
+    {
+        if (State == RunnerState.Dead)
+            return;
+        if (State == RunnerState.Swinging)
+            ReleaseWeb(track);
+        State = RunnerState.Running;
+        Anchor = null;
+        track.ScrollDrivenByRunner = false;
+        FeetY = track.GroundYAt(track.RunnerTrackX);
+        VelocityY = 0;
+        AirSeconds = 0;
+        LockControls();
+    }
+
+    /// <summary>Throws away any pending press, and won't swing until jump is let go and pressed again</summary>
+    internal void LockControls()
+    {
+        _jumpBuffer = 0;
+        _coyoteSeconds = 0;
+        _canCoyote = false;
+        _jumpHeld = false;
+        _webLocked = true;
+        Attack = AttackKind.None;
+        AttackSeconds = 0;
+        _attackBuffer = 0;
+    }
+
     /// <summary>How big a bounce off a shield is, as a fraction of a jump</summary>
     public const float BounceFraction = 0.7f;
 
@@ -685,7 +718,7 @@ public sealed class Runner
         if (reason == RunEndReason.HitWall)
             VelocityY = -250f;       // little bounce off the wall
         else if (reason is RunEndReason.Shot or RunEndReason.Blasted or RunEndReason.Tackled or RunEndReason.HitPylon
-                 or RunEndReason.Punched)
+                 or RunEndReason.Punched or RunEndReason.Zapped)
             VelocityY = -380f;       // knocked up into the air before he falls
         else if (reason == RunEndReason.Crushed)
             VelocityY = 0f;

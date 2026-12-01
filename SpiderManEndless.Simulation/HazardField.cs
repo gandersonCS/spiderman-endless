@@ -369,6 +369,7 @@ public sealed class HazardField
     private readonly List<Bullet> _bullets = new();
     private readonly List<Pylon> _pylons = new();
     private readonly List<PumpkinBomb> _pumpkins = new();
+    private readonly List<Beam> _beams = new();
     private readonly List<Train> _trains = new();
     private int _nextId;
     private float _spawnIn = EasySpawnSeconds;
@@ -387,6 +388,9 @@ public sealed class HazardField
     public IReadOnlyList<Bullet> Bullets => _bullets;
     public IReadOnlyList<Pylon> Pylons => _pylons;
     public IReadOnlyList<PumpkinBomb> Pumpkins => _pumpkins;
+
+    /// <summary>The Grid's lightning beams (warning, or firing)</summary>
+    public IReadOnlyList<Beam> Beams => _beams;
     public IReadOnlyList<Train> Trains => _trains;
 
     /// <summary>
@@ -594,6 +598,7 @@ public sealed class HazardField
         UpdateBullets(track, runner, essence, events, tick, dt, scrollDelta);
         UpdatePylons(track, runner, essence, events, tick, dt);
         UpdatePumpkins(track, runner, essence, events, tick, dt, scrollDelta);
+        UpdateBeams(track, runner, essence, events, tick, dt);
         UpdateTrains(track, runner, essence, events, tick, dt);
 
         if (runner.State == RunnerState.Dead)
@@ -625,6 +630,7 @@ public sealed class HazardField
         _enemies.RemoveAll(e => e.X < clearTo);
         _pylons.RemoveAll(p => p.X < clearTo);
         _pumpkins.Clear();
+        _beams.Clear();
         _bullets.Clear();
         _trains.Clear();
         _spawnIn = 2f;
@@ -639,6 +645,29 @@ public sealed class HazardField
         _swingFlight = false;
         UpdatePlatforms(track);
     }
+
+    /// <summary>
+    /// A cutscene is starting: everything still out there goes away (nothing can hit him while he
+    /// can't steer). The combo stays, and its timer doesn't run while the cutscene plays
+    /// </summary>
+    internal void ClearForCutscene()
+    {
+        _enemies.Clear();
+        _pylons.Clear();
+        _pumpkins.Clear();
+        _bullets.Clear();
+        _trains.Clear();
+        _beams.Clear();
+        _hasLastScroll = false;
+        SpiderSenseActive = false;
+        SpiderSenseSeconds = 0;
+    }
+
+    /// <summary>
+    /// Skipped a tick (a cutscene, or the pause before a continued run gets going): forget where
+    /// the scroll was, so nothing jumps by the distance it moved meanwhile
+    /// </summary>
+    internal void HoldStill() => _hasLastScroll = false;
 
     // for tests: put something exactly where a test wants it
     internal void Add(Enemy enemy) => _enemies.Add(enemy);
@@ -775,7 +804,9 @@ public sealed class HazardField
             SpawnKind.Flyer => TrySpawnFlyer(track, d),
             SpawnKind.GroundPylon => !TrainComing(track) && TrySpawnGroundPylon(track),
             SpawnKind.FallingPylon => !TrainComing(track) && TrySpawnFallingPylon(track, runner, d, events, tick),
-            SpawnKind.PumpkinBomb => TrySpawnPumpkin(track, runner, d, events, tick),
+            SpawnKind.PumpkinBomb => profile.Beams
+                ? TrySpawnBeam(track, runner, d, events, tick)
+                : TrySpawnPumpkin(track, runner, d, events, tick),
             SpawnKind.Train => TrySpawnTrain(track, runner, d, events, tick),
             _ => false,
         };
@@ -1008,6 +1039,69 @@ public sealed class HazardField
         var bomb = PumpkinBomb.Hovering(x, y, speed, warn);
         _pumpkins.Add(bomb);
         return true;
+    }
+
+    // ---- lightning beams (the Grid) ----
+
+    /// <summary>How long a beam's line shows before it fires, early on and at the hardest</summary>
+    public const float EasyBeamWarnSeconds = 1.15f;
+    public const float HardBeamWarnSeconds = 0.85f;
+
+    /// <summary>Beams keep at least this far from the top and bottom of the screen</summary>
+    public const float BeamMargin = 70f;
+
+    /// <summary>
+    /// A lightning beam across the screen at his chest height. Unlike a pumpkin bomb this one can
+    /// come while he's swinging (that's most of the Grid): its line shows for over three quarters
+    /// of a second first, plenty of time to let go, swing higher, or drop below it
+    /// </summary>
+    internal bool TrySpawnBeam(RooftopTrack track, Runner runner, float d, EventQueue<GameEvent> events, long tick)
+    {
+        if (CountThreats() >= MaxThreats || runner.State == RunnerState.Dead)
+            return false;
+        float y = Math.Clamp(runner.FeetY - RunnerHeight / 2, BeamMargin, World.Height - BeamMargin);
+        _beams.Add(new Beam(y, Lerp(EasyBeamWarnSeconds, HardBeamWarnSeconds, d)));
+        events.Raise(new SpiderSenseTriggered(tick, ThreatKind.Beam));
+        return true;
+    }
+
+    internal void Add(Beam beam) => _beams.Add(beam);
+
+    private void UpdateBeams(RooftopTrack track, Runner runner, EssenceField essence, EventQueue<GameEvent> events,
+        long tick, float dt)
+    {
+        bool alive = runner.State != RunnerState.Dead;
+        for (int i = 0; i < _beams.Count; i++)
+        {
+            var beam = _beams[i];
+            bool wasFiring = beam.IsFiring;
+            beam.Age += dt;
+            if (beam.IsFiring && !wasFiring)
+                events.Raise(new BeamFired(tick, beam.Y));
+
+            if (beam.IsOver)
+            {
+                _beams.RemoveAt(i--);
+                if (alive)
+                    CloseCall(beam.Closest, track.RunnerTrackX + 60, beam.Y, track, runner, essence, events, tick);
+                continue;
+            }
+            if (!beam.IsFiring || !alive)
+                continue;
+
+            // the bolt reaches across from the right edge of the screen
+            double reachX = track.ScrollX + World.Width * (1 - beam.Reach);
+            var lethal = LethalBox(track, runner);
+            float gap = MathF.Max(lethal.Top - (beam.Y + Beam.HalfHeight), (beam.Y - Beam.HalfHeight) - lethal.Bottom);
+            bool reached = lethal.Right >= reachX;
+            if (reached)
+                beam.Closest = MathF.Min(beam.Closest, MathF.Max(0, gap));
+            if (reached && gap < 0 && !IsInvulnerable)
+            {
+                Kill(track, runner, RunEndReason.Zapped, track.RunnerTrackX, beam.Y);
+                alive = false;
+            }
+        }
     }
 
     /// <summary>True if a bomb's flight line passes near his chest</summary>
@@ -1887,7 +1981,7 @@ public sealed class HazardField
             if (pylon.IsFalling)
                 count++;
         }
-        count += _pumpkins.Count;
+        count += _pumpkins.Count + _beams.Count;
         foreach (var train in _trains)
         {
             if (!train.Passed)
@@ -1959,6 +2053,13 @@ public sealed class HazardField
         {
             if (pylon.IsFalling)
                 Consider(pylon.X, pylon.Y - Pylon.Height / 2, pylon.FallProgress);
+        }
+        foreach (var beam in _beams)
+        {
+            // its line, ahead of him: more urgent the closer it is to firing, if he's on it
+            float off = MathF.Abs(beam.Y - (runner.FeetY - RunnerHeight / 2));
+            if (!beam.IsFiring && off < RunnerHeight)
+                Consider(headX + 140, beam.Y, 0.5f + 0.5f * Math.Clamp(beam.Age / beam.WarnSeconds, 0f, 1f));
         }
         foreach (var train in _trains)
         {

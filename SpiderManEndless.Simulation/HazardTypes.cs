@@ -61,6 +61,8 @@ public enum ThreatKind
     PumpkinBomb,
     /// <summary>A subway train coming down the track at him (jump onto it or swing over)</summary>
     Train,
+    /// <summary>A lightning beam's line showing across the screen, about to fire (the Grid)</summary>
+    Beam,
     /// <summary>An Oscorp guard winding up a punch on the roof ahead (jump over or kick him from the air)</summary>
     Puncher,
 }
@@ -465,5 +467,50 @@ public sealed class Train
 
     internal bool Sensed { get; set; }
     internal bool Passed { get; set; }
+    internal float Closest { get; set; } = float.MaxValue;
+}
+
+/// <summary>
+/// A lightning beam (the Grid's version of the pumpkin bomb). Its line across the screen is shown
+/// first, at his chest height when it appears (with the spider sense going off), for
+/// <see cref="WarnSeconds"/>; then a bolt of lightning shoots across the whole screen along it from
+/// the right, crackles for <see cref="FireSeconds"/>, and is gone. Being on the line while it's
+/// there ends the run. It moves with the screen, not the city.
+/// </summary>
+public sealed class Beam
+{
+    /// <summary>Half the height of the deadly band</summary>
+    public const float HalfHeight = 9f;
+
+    /// <summary>How long the bolt takes to shoot across the screen from the right</summary>
+    public const float ExtendSeconds = 0.12f;
+
+    /// <summary>How long it crackles across the whole screen</summary>
+    public const float FireSeconds = 0.5f;
+
+    internal Beam(float y, float warnSeconds)
+    {
+        Y = y;
+        WarnSeconds = warnSeconds;
+    }
+
+    /// <summary>Height of its line</summary>
+    public float Y { get; }
+
+    /// <summary>How long its line shows before it fires</summary>
+    public float WarnSeconds { get; }
+
+    public float Age { get; internal set; }
+
+    /// <summary>True once it's fired</summary>
+    public bool IsFiring => Age >= WarnSeconds;
+
+    /// <summary>True when it's done (gone)</summary>
+    public bool IsOver => Age >= WarnSeconds + FireSeconds;
+
+    /// <summary>How far across the screen (from the right) the bolt has reached, 0 to 1</summary>
+    public float Reach => Math.Clamp((Age - WarnSeconds) / ExtendSeconds, 0f, 1f);
+
+    /// <summary>Closest it got to him while firing (for a close call)</summary>
     internal float Closest { get; set; } = float.MaxValue;
 }

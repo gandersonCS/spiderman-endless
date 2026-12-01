@@ -68,6 +68,21 @@ public sealed class World
     /// <summary>Which stage the run is in, and when it changes</summary>
     public StageDirector Stages { get; private set; }
 
+    /// <summary>The stage-change cutscene playing right now, or null</summary>
+    public Cutscene Cutscene { get; private set; }
+
+    /// <summary>
+    /// After a continue he stands still and looks around for this long before the city starts
+    /// moving again, so the player can get their bearings
+    /// </summary>
+    public const float ReadyAfterContinueSeconds = 1.6f;
+
+    /// <summary>Seconds left of that pause, or 0 when he's running</summary>
+    public float ReadySeconds { get; private set; }
+
+    /// <summary>True while the player is steering (not in a cutscene, or the pause after a continue)</summary>
+    public bool PlayerInControl => Cutscene == null && ReadySeconds <= 0;
+
     /// <summary>Most continues a single run can use</summary>
     public const int MaxContinues = 4;
 
@@ -134,6 +149,11 @@ public sealed class World
         Runner.Revive(Track);
         Essence.Resume();
         Hazards.Resume(Track);
+        Cutscene = null;
+
+        // stand still and look around for a moment before it all gets moving
+        ReadySeconds = ReadyAfterContinueSeconds;
+        Track.IsScrolling = false;
         events.Raise(new RunContinued(tick, ContinuesUsed, cost, Track.DistanceMeters));
         return true;
     }
@@ -151,10 +171,70 @@ public sealed class World
         Track = new RooftopTrack(Random, Stages);
         Runner = new Runner(Track);
         ContinuesUsed = 0;
+        Cutscene = null;
+        ReadySeconds = 0;
         ulong essenceSeed = ((ulong)Random.NextUInt() << 32) | Random.NextUInt();
         Essence = new EssenceField(new DeterministicRandom(essenceSeed ^ EssenceSeedMix));
         ulong hazardSeed = ((ulong)Random.NextUInt() << 32) | Random.NextUInt();
         Hazards = new HazardField(new DeterministicRandom(hazardSeed ^ HazardSeedMix)) { Stages = Stages };
+    }
+
+    /// <summary>
+    /// Counts down the pause after a continue; when it's over the city starts moving. Returns true
+    /// while it's still on
+    /// </summary>
+    internal bool UpdateReady(float dt)
+    {
+        if (ReadySeconds <= 0)
+            return false;
+        ReadySeconds -= dt;
+        if (ReadySeconds > 0)
+            return true;
+        ReadySeconds = 0;
+        Track.IsScrolling = true;
+        Runner.LockControls();
+        return false;
+    }
+
+    /// <summary>
+    /// Starts the cutscene into the next stage when he's close enough to the boundary that it
+    /// comes right at the cutscene's change of scenery
+    /// </summary>
+    internal void StartCutsceneIfDue(EventQueue<GameEvent> events, long tick)
+    {
+        if (Cutscene != null || Runner.State == RunnerState.Dead)
+            return;
+        var kind = Stages.NextTransition;
+        var (_, switchAt) = Cutscene.TimingOf(kind);
+        double lead = Track.CruiseSpeed * switchAt / RooftopTrack.UnitsPerMeter;
+        if (Track.DistanceMeters < Stages.NextBoundaryMeters - lead)
+            return;
+
+        Cutscene = new Cutscene(Stages.Current.Stage, Stages.NextStage, kind);
+        Track.SetCruising();
+        Runner.TakeOver(Track);
+        Hazards.ClearForCutscene();
+        events.Raise(new CutsceneStarted(tick, Cutscene.From, Cutscene.To, kind));
+    }
+
+    /// <summary>Moves the cutscene along (its sounds, and handing control back at the end)</summary>
+    internal void UpdateCutscene(float dt, EventQueue<GameEvent> events, long tick)
+    {
+        if (Cutscene == null)
+            return;
+        float before = Cutscene.Seconds;
+        Cutscene.Seconds += dt;
+        foreach (var (at, beat) in Cutscene.Beats)
+        {
+            if (before < at && Cutscene.Seconds >= at)
+                events.Raise(new CutsceneBeatReached(tick, Cutscene.Kind, beat));
+        }
+        if (Cutscene.Seconds >= Cutscene.Duration)
+        {
+            Cutscene = null;
+            Runner.LockControls();
+            events.Raise(new CutsceneEnded(tick));
+        }
     }
 
     internal PlayerAvatar AddPlayer(PlayerId player)

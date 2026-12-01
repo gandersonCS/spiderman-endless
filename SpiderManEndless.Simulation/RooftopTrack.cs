@@ -219,6 +219,9 @@ public sealed class RooftopTrack
     /// </summary>
     public bool ScrollDrivenByRunner { get; internal set; }
 
+    /// <summary>Drops straight to cruising speed (a cutscene keeps a steady pace)</summary>
+    internal void SetCruising() => Speed = CruiseSpeed;
+
     /// <summary>
     /// Lets the runner set the scroll position and speed directly. Used while swinging since the
     /// swing decides the speed.

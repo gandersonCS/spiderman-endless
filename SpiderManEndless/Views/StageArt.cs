@@ -265,12 +265,20 @@ public sealed class StageArt
     public Texture2D TrainSilhouette { get; init; }
 
 
+    /// <summary>The portal the stage-change cutscenes use (16 frames of 150x150, 8 across)</summary>
+    public static Texture2D Portal { get; private set; }
+
+    /// <summary>The Grid's lightning beam bolts (see WorldView.Beams.cs)</summary>
+    public static Texture2D Beam { get; private set; }
+
     /// <summary>Loads the art for every stage</summary>
     public static Dictionary<StageId, StageArt> LoadAll(ContentManager content, Texture2D cityTileset,
         CityBackdrop cityBackdrop, HazardSprites hazards)
     {
         const string dir = "Textures/Stages/";
         Texture2D Load(string name) => content.Load<Texture2D>(dir + name);
+        Portal = Load("portal");
+        Beam = Load("grid_beam");
         var cityPylon = new PylonArt(hazards.Pylon, HazardSprites.PylonFrameSize, HazardSprites.PylonFrameSize,
             HazardSprites.PylonScale);
         PylonArt Pylon32(string name) => new(Load(name), 32, 32, 2f);

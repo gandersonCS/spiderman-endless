@@ -252,8 +252,9 @@ public partial class WorldView : WorldLayer
         var runner = _session.World.Runner;
         var hazards = _session.World.Hazards;
 
+        var cutscene = _session.World.Cutscene;
+
         DrawStageBackdrop(track, left, right);
-        DrawTitleCard(camera, track);                                   // in the middle distance, behind the roofs
         DrawNewsBoards(camera, track, runner, left, right, bottom);     // behind the roofs
         DrawStageBuildings(track, left, right, bottom);
         DrawDropShadows(hazards, track);
@@ -262,13 +263,30 @@ public partial class WorldView : WorldLayer
         DrawEssence(camera, track, left, right);
         DrawHazardGlows(camera, hazards, track, left, right);
         UpdateSpeedFeel(track, runner);
-        DrawAfterimages(track, runner);
-        DrawSpiderMan(track, runner);
-        RecordAfterimage();
+        float top = camera.Position.Y - halfHeight;
+        if (cutscene != null)
+        {
+            // a stage change plays like the intro: scripted, no HUD
+            DrawCutscene(track, runner, cutscene);
+            DrawEffects(camera, track);
+            DrawSpeedLines(track, runner, left, right, top, bottom);
+            DrawCutsceneCover(cutscene, left, right, top, bottom);
+            return;
+        }
+
+        if (_session.World.ReadySeconds > 0)
+            DrawLookingAround(runner, _session.World.ReadySeconds);
+        else
+        {
+            DrawAfterimages(track, runner);
+            DrawSpiderMan(track, runner);
+            RecordAfterimage();
+        }
         DrawInvulnerableGlow(camera, hazards, runner);
+        DrawBeams(hazards, left, right);
         DrawBullets(camera, hazards, track);
         DrawEffects(camera, track);
-        DrawSpeedLines(track, runner, left, right, camera.Position.Y - halfHeight, bottom);
+        DrawSpeedLines(track, runner, left, right, top, bottom);
         DrawSpiderSense(hazards, runner);
         DrawWhatGotHim(camera, hazards, track, runner);
         DrawOffscreenMarker(hazards, runner);
@@ -494,7 +512,6 @@ public partial class WorldView : WorldLayer
         var countPosition = new Vector2(EssenceIconCenter.X + EssenceIconRadius + 10, EssenceIconCenter.Y);
         DrawOutlined(essence.ToString(), countPosition, new Vector2(0, _font.LineSpacing / 2f), Color.White, 0.65f);
         DrawEssenceIcon(camera, EssenceIconCenter, EssenceIconRadius);
-        DrawStageLabel(track);
         DrawCombo(_session.World.Hazards);
         DrawPopups(track);
         DrawAdaptCallout();

@@ -103,8 +103,8 @@ public sealed class InGameState : AppState, ILoadable
         var services = Game.Services;
 
         // Gameplay content is loaded with its own ContentManager, so it can all be
-        // unloaded when the game ends (a SharpContentManager, so fonts get their sharp copies)
-        _content = new CIS580.UI.SharpContentManager(services, "Content");
+        // unloaded when the game ends
+        _content = new ContentManager(services, "Content");
         _gameFont = _content.Load<SpriteFont>("Fonts/gamefont");
         _tileset = _content.Load<Texture2D>("Textures/tileset_city_free");
         _backdrop = new CityBackdrop(_content);
@@ -147,7 +147,7 @@ public sealed class InGameState : AppState, ILoadable
             buttonsActive: () => IsTop && _continuePrompt == null,
             hazardSprites: _hazardSprites, attackOverlay: _attackOverlay, stageArt: _stageArt));
         _hud = Show(new HudLayer(_players,
-            showPause: () => Session.World.Runner.State != RunnerState.Dead,
+            showPause: () => Session.World.Runner.State != RunnerState.Dead && Session.World.Cutscene == null,
             buttonsActive: () => IsTop));
         GameEventRaised += _worldView.OnGameEvent;
         GameEventRaised += _hud.OnGameEvent;

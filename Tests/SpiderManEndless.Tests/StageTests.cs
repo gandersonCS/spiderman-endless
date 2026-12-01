@@ -8,9 +8,6 @@ namespace SpiderManEndless.Tests;
 
 public class StageTests
 {
-    private static readonly StageId[] AllButNewYork =
-        Enum.GetValues<StageId>().Where(s => s != StageId.NewYork).ToArray();
-
     /// <summary>Crosses every boundary up to this far, collecting the stages in order</summary>
     private static List<StageId> StagesUpTo(StageDirector stages, double meters)
     {
@@ -20,37 +17,63 @@ public class StageTests
         return stages.Visits.Select(v => v.Stage).ToList();
     }
 
-    private const double L = StageDirector.StageLengthMeters;
+    /// <summary>Where the first stage of a seed's run ends</summary>
+    private static double FirstBoundary(ulong seed) => new StageDirector(new DeterministicRandom(seed)).NextBoundaryMeters;
 
     [Fact]
-    public void ARun_StartsInNewYork_AndChangesEveryStageLength()
+    public void ARun_StartsInNewYork_AndEachStageLastsARandomDistance()
     {
-        var stages = new StageDirector(new DeterministicRandom(1));
-        Assert.Equal(StageId.NewYork, stages.VisitAt(0).Stage);
-        Assert.Equal(StageId.NewYork, stages.VisitAt(L - 1).Stage);
-        Assert.NotEqual(StageId.NewYork, stages.VisitAt(StageDirector.StageLengthMeters).Stage);
-
-        var visited = StagesUpTo(stages, 3.5 * L);
-        Assert.Equal(4, visited.Count);
-        Assert.Equal(new[] { 0.0, L, 2 * L, 3 * L }, stages.Visits.Select(v => v.StartMeters));
+        var lengths = new HashSet<double>();
+        for (ulong seed = 1; seed <= 20; seed++)
+        {
+            var stages = new StageDirector(new DeterministicRandom(seed));
+            Assert.Equal(StageId.NewYork, stages.VisitAt(0).Stage);
+            StagesUpTo(stages, 12_000);
+            var visits = stages.Visits;
+            Assert.True(visits.Count >= 8);
+            for (int i = 1; i < visits.Count; i++)
+            {
+                double length = visits[i].StartMeters - visits[i - 1].StartMeters;
+                Assert.InRange(length, StageDirector.MinStageMeters, StageDirector.MaxStageMeters + 5);
+                lengths.Add(Math.Round(length / 50));
+            }
+        }
+        Assert.True(lengths.Count > 6, "stage lengths should vary");
     }
 
     [Fact]
-    public void EveryOtherStage_ShowsUpOnce_BeforeAnyRepeats_AndNeverTwiceInARow()
+    public void Stages_OnlyLeadWhereTheyConnect_AndNeverStraightBack()
     {
+        var seen = new HashSet<StageId>();
         for (ulong seed = 1; seed <= 30; seed++)
         {
-            var visited = StagesUpTo(new StageDirector(new DeterministicRandom(seed)), 140_000);
-
-            // the six after New York are all different
-            Assert.Equal(AllButNewYork.OrderBy(s => s), visited.Skip(1).Take(6).OrderBy(s => s));
-
+            var visited = StagesUpTo(new StageDirector(new DeterministicRandom(seed)), 40_000);
             for (int i = 1; i < visited.Count; i++)
-                Assert.True(visited[i] != visited[i - 1], $"seed {seed}: {visited[i]} twice in a row");
-
-            // New York comes back around eventually
-            Assert.Contains(StageId.NewYork, visited.Skip(1));
+            {
+                Assert.Contains(visited[i], StageDirector.ExitsFrom(visited[i - 1]));
+                seen.Add(visited[i]);
+                // the only way out of most stages is back to New York, but from there it doesn't go
+                // straight back where it came from
+                if (i >= 2 && StageDirector.ExitsFrom(visited[i - 1]).Count > 1)
+                    Assert.NotEqual(visited[i - 2], visited[i]);
+            }
         }
+        // every stage turns up, and you never go from the city straight under the bay
+        Assert.Equal(Enum.GetValues<StageId>().Length, seen.Count);
+        Assert.False(StageDirector.ExitsFrom(StageId.NewYork).Contains(StageId.Underwater));
+    }
+
+    [Fact]
+    public void EachChange_HasItsOwnKindOfTransition()
+    {
+        Assert.Equal(TransitionKind.ZipDown, StageDirector.TransitionBetween(StageId.NewYork, StageId.Subway));
+        Assert.Equal(TransitionKind.ZipAcross, StageDirector.TransitionBetween(StageId.NewYork, StageId.Grid));
+        Assert.Equal(TransitionKind.ZipIntoBuilding, StageDirector.TransitionBetween(StageId.NewYork, StageId.Oscorp));
+        Assert.Equal(TransitionKind.Portal, StageDirector.TransitionBetween(StageId.NewYork, StageId.VenomWorld));
+        Assert.Equal(TransitionKind.Portal, StageDirector.TransitionBetween(StageId.Grid, StageId.Future));
+        Assert.Equal(TransitionKind.ZipUp, StageDirector.TransitionBetween(StageId.Underwater, StageId.NewYork));
+        Assert.Equal(TransitionKind.TileBlend, StageDirector.TransitionBetween(StageId.Subway, StageId.Underwater));
+        Assert.Equal(TransitionKind.BreakWall, StageDirector.TransitionBetween(StageId.Oscorp, StageId.NewYork));
     }
 
     [Fact]
@@ -65,6 +88,7 @@ public class StageTests
     public void TheDifficulty_EasesOffAtAStageChange_ThenCarriesOnClimbing()
     {
         var stages = new StageDirector(new DeterministicRandom(3));
+        double L = stages.NextBoundaryMeters;
         StagesUpTo(stages, 4 * L);
         var second = stages.VisitAt(L + 1).Stage;
         float bonus = StageDirector.Profiles[second].DifficultyBonus;
@@ -76,13 +100,14 @@ public class StageTests
         // ...then it's back on the run's slow climb (it doesn't start over)
         double later = L + StageDirector.CalmAfterMeters + StageDirector.BreatherMeters + 50;
         Assert.Equal(Math.Min(1f, HazardField.DifficultyAt(later) + bonus), stages.DifficultyAt(later), 3);
-        Assert.True(stages.DifficultyAt(3.5 * L) >= stages.DifficultyAt(1.5 * L) - 0.13f);
+        Assert.True(stages.DifficultyAt(3.2 * L) >= stages.DifficultyAt(1.5 * L) - 0.13f);
     }
 
     [Fact]
     public void TheCalmStretch_CoversTheStageChange()
     {
         var stages = new StageDirector(new DeterministicRandom(3));
+        double L = stages.NextBoundaryMeters;
         Assert.False(stages.IsCalm(L / 2));
         Assert.False(stages.IsCalm(L - StageDirector.CalmBeforeMeters - 1));
         Assert.True(stages.IsCalm(L - StageDirector.CalmBeforeMeters + 1));
@@ -110,7 +135,8 @@ public class StageTests
         Assert.Equal(StageId.NewYork, changed.From);
         Assert.Equal(1, changed.Number);
         Assert.Equal(changed.To, stages.Current.Stage);
-        Assert.Equal(stages.Current.StartMeters + StageDirector.StageLengthMeters, stages.NextBoundaryMeters);
+        Assert.InRange(stages.NextBoundaryMeters - stages.Current.StartMeters, StageDirector.MinStageMeters,
+            StageDirector.MaxStageMeters + 1);
     }
 
     /// <summary>Scrolls a track and records every building it makes</summary>
@@ -133,7 +159,7 @@ public class StageTests
         {
             var stages = new StageDirector(new DeterministicRandom(seed));
             var track = new RooftopTrack(new DeterministicRandom(seed), stages);
-            var buildings = BuildTrack(track, L + 250);
+            var buildings = BuildTrack(track, stages.NextBoundaryMeters + 250);
 
             for (int i = 1; i < buildings.Count; i++)
             {
@@ -214,7 +240,7 @@ public class StageTests
     }
 
     [Fact]
-    public void TheDebugKeys_GoToTheChosenStage_WithTheNormalTransition()
+    public void TheDebugKeys_GoToTheChosenStage()
     {
         var stages = new StageDirector(new DeterministicRandom(5));
         var events = new EventQueue<GameEvent>();
@@ -224,7 +250,7 @@ public class StageTests
         stages.Update(200 + StageDirector.CalmBeforeMeters, events, 1);
         Assert.Equal(StageId.Grid, stages.Current.Stage);
 
-        // and the stage after it is still a different one
-        Assert.NotEqual(StageId.Grid, stages.NextStage);
+        // and the stage after it is one the Grid leads to
+        Assert.Contains(stages.NextStage, StageDirector.ExitsFrom(StageId.Grid));
     }
 }

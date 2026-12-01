@@ -145,7 +145,10 @@ public class RunnerTests
         Assert.True(died);
         Assert.Equal(1, session.World.ContinuesUsed);
         Assert.Equal(RunnerState.Running, session.World.Runner.State);
-        Assert.True(session.World.Track.IsScrolling);
+        // he stands and looks around for a moment before the city moves again
+        Assert.False(session.World.Track.IsScrolling);
+        Assert.True(session.World.ReadySeconds > 0);
+        Assert.False(session.World.PlayerInControl);
         Assert.Equal(distanceAtDeath, session.World.Track.DistanceMeters, 6);     // same score
         Assert.Equal(essenceAtDeath, session.World.Essence.CollectedThisRun);     // same essence
         Assert.NotNull(session.World.Track.RoofAt(session.World.Track.RunnerTrackX));   // standing on a roof
@@ -153,6 +156,13 @@ public class RunnerTests
         Assert.NotNull(session.World.Track.RoofAt(session.World.Track.RunnerTrackX
             + (RooftopTrack.ResumeRunwayTiles - 1) * RooftopTrack.TileSize));
         Assert.Contains(session.Events.Pending, e => e is RunContinued);
+
+        // ...then off he goes
+        for (int i = 0; i < 60 * World.ReadyAfterContinueSeconds + 2; i++)
+            runner.Step();
+        Assert.True(session.World.Track.IsScrolling);
+        Assert.True(session.World.PlayerInControl);
+        Assert.True(session.World.Track.DistanceMeters > distanceAtDeath);
     }
 
     [Fact]

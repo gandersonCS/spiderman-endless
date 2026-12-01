@@ -46,6 +46,11 @@ public partial class WorldView
 
         float speed = runner.State == RunnerState.Dead || !track.IsScrolling ? 0 : track.Speed;
         float target = Math.Clamp((speed - SpeedLinesStart) / (SpeedLinesFull - SpeedLinesStart), 0f, 1f);
+        // a web zip's launch: full speed lines while he's flung
+        if (_session.World.Cutscene is { } cutscene && cutscene.Kind is not (TransitionKind.Portal
+                or TransitionKind.BreakWall or TransitionKind.TileBlend)
+            && cutscene.Seconds > PullEnd && cutscene.Seconds < cutscene.SwitchSeconds + 0.4f)
+            target = 1;
         target = target * target * (3 - 2 * target);
         // come in quickly, fade out a little slower
         float rate = target > _speedLines ? 6f : 2.5f;

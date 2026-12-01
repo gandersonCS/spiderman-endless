@@ -959,6 +959,30 @@ def train():
     print("  train parts were", engine.size, passenger.size, cargo.size)
 
 
+def transitions():
+    """
+    The stage-change cutscenes' art and the Grid's lightning:
+      portal.png    - the free "Portal" pack (Originals/Portal, by Kroote: free for personal or
+                      commercial use), its 16 300x300 frames halved to 150x150, 8 across, 2 down
+      grid_beam.png - Lightning_Cyan.png's two bolts growing over 6 frames (100x175 cells), turned
+                      a quarter so they shoot right to left: 175x100 cells, 6 across, 2 down
+    """
+    frames = sorted(glob.glob(os.path.join(HERE, "Portal", "MegaPortal*.png")))
+    sheet = Image.new("RGBA", (150 * 8, 150 * 2))
+    for i, f in enumerate(frames):
+        frame = load(f).resize((150, 150), Image.NEAREST)
+        sheet.alpha_composite(frame, (i % 8 * 150, i // 8 * 150))
+    save(sheet, "portal.png")
+
+    bolts = load(os.path.join(HERE, "Lightning_Cyan.png"))
+    sheet = Image.new("RGBA", (175 * 6, 100 * 2))
+    for row in range(2):
+        for col in range(6):
+            cell = bolts.crop((col * 100, row * 175, col * 100 + 100, row * 175 + 175))
+            sheet.alpha_composite(cell.rotate(-90, expand=True), (col * 175, row * 100))
+    save(sheet, "grid_beam.png")
+
+
 if __name__ == "__main__":
     tiles_future()
     tiles_underwater()
@@ -979,3 +1003,4 @@ if __name__ == "__main__":
     venom_slime()
     guards()
     train()
+    transitions()

@@ -53,7 +53,7 @@ public sealed class GameSession : ISimulation
 
     /// <summary>
     /// For testing stages (the debug keys): on the next tick, start the change to this stage
-    /// right away, with the usual calm stretch, fade and title card
+    /// right away, with the usual calm stretch and cutscene
     /// </summary>
     public void RequestStage(StageId stage)
     {
@@ -94,13 +94,21 @@ public sealed class GameSession : ISimulation
             attackPressed |= input.WasPressed(GameAction.Attack);
         }
 
+        // the moment after a continue: he stands and looks around, nothing moves
+        if (World.UpdateReady(dt))
+        {
+            World.Hazards.HoldStill();
+            TickCount = context.Tick + 1;
+            return;
+        }
+
         World.Track.Advance(dt);
 
         // a debug skip (asked for between ticks) starts the change to the next stage now
         if (_skipStageRequested)
         {
             _skipStageRequested = false;
-            if (World.Runner.State != RunnerState.Dead)
+            if (World.Runner.State != RunnerState.Dead && World.Cutscene == null)
             {
                 if (_skipTo is StageId stage)
                     World.Stages.SkipToStage(stage, World.Track.DistanceMeters);
@@ -109,14 +117,20 @@ public sealed class GameSession : ISimulation
             }
             _skipTo = null;
         }
+        World.StartCutsceneIfDue(Events, context.Tick);
         World.Stages.Update(World.Track.DistanceMeters, Events, context.Tick);
 
-        var runnerInput = new RunnerInput(jumpPressed, jumpDown, attackPressed);
+        // a cutscene plays itself: the controls do nothing until it's over
+        bool cutscene = World.Cutscene != null;
+        var runnerInput = cutscene ? default : new RunnerInput(jumpPressed, jumpDown, attackPressed);
         bool wantsContinue = World.Runner.Update(runnerInput, World.Track, dt, Events, context.Tick);
 
         // soldiers, bullets, pylons and bombs: after the runner moves (so attacks and hits use
         // where he actually is), before the essence (so a soldier beaten this tick starts paying out)
-        World.Hazards.Update(World.Track, World.Runner, World.Essence, Events, context.Tick, dt);
+        if (cutscene)
+            World.Hazards.HoldStill();
+        else
+            World.Hazards.Update(World.Track, World.Runner, World.Essence, Events, context.Tick, dt);
 
         // do this after the runner moves so he picks up what he actually went through
         World.Essence.Update(World.Track, World.Runner, Events, context.Tick, dt);
@@ -125,6 +139,8 @@ public sealed class GameSession : ISimulation
         // left - the game only lets the press through if the player can afford it)
         if (wantsContinue)
             World.Continue(Events, context.Tick);
+
+        World.UpdateCutscene(dt, Events, context.Tick);
 
         TickCount = context.Tick + 1;
     }
