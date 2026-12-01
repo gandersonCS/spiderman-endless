@@ -459,10 +459,8 @@ public sealed class IntroLayer : Layer
 
         var center = CreditCenter + layerOffset + new Vector2(0, 4 * MathF.Sin(_time * 2.2f));
         SpriteBatch.Begin(samplerState: SamplerState.LinearClamp);
-        DrawFitted(_bigButtonFont, "A GAME BY", center + new Vector2(0, -44), 220, 22,
-            Color.White * alpha, CreditOutline * alpha, 3);
-        DrawFitted(_bigButtonFont, "GHERAN", center + new Vector2(0, 12), 420, 62,
-            CreditOrange * alpha, CreditOutline * alpha, 5);
+        DrawFitted(_bigButtonFont, "Gheran Presents", center + new Vector2(0, -44), 220, 22,
+            CreditOrange * alpha, CreditOutline * alpha, 3);
         SpriteBatch.End();
     }
 
@@ -538,7 +536,7 @@ public sealed class IntroLayer : Layer
         // in the bold comic font (the Spider-Man font's lowercase is too thin to hold an outline),
         // with a heavy solid black outline and a drop shadow so it really pops off the white board
         DrawFitted(_bigButtonFont, "IN...", new Vector2(centerX, face.Y + face.Height * 0.8f),
-            face.Width * 0.3f, face.Height * 0.26f, BoardRed, Color.Black, 3.5f, shadow: 3);
+            face.Width * 0.3f, face.Height * 0.26f, Color.White, Color.Black, 3.5f, shadow: 3);
     }
 
     /// <summary>
