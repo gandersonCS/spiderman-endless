@@ -56,11 +56,33 @@ public sealed class HazardField
     public const double GraceMeters = 300;
 
     /// <summary>
-    /// Meters after the grace distance it takes to reach full difficulty. The climb is eased in
-    /// (see <see cref="DifficultyAt"/>): slow for a long while, steeper later, so the first
-    /// minutes are about learning and flow, and the challenge builds as you get good
+    /// How hard it gets over a whole run (meters, difficulty 0 to 1). It climbs slowly and keeps
+    /// climbing, like Jetpack Joyride or Subway Surfers: the first few thousand meters stay
+    /// friendly so getting better at the game means longer runs, and it only gets truly hard
+    /// deep into a run. It's the same all the way through, whatever stage you're on (a new stage
+    /// just eases off for a moment, see <see cref="StageDirector.DifficultyAt"/>)
     /// </summary>
-    public const double RampMeters = 1500;
+    /// <remarks>
+    /// Before, each stage climbed from easy to nearly the hardest within about 1500 m, so every
+    /// stage got brutal fast and a good player couldn't last much longer than a new one
+    /// </remarks>
+    public static readonly (double Meters, float Difficulty)[] DifficultyCurve =
+    {
+        (0, 0f), (GraceMeters, 0f), (1000, 0.2f), (2000, 0.32f), (3000, 0.42f), (5000, 0.55f),
+        (7000, 0.65f), (10000, 0.78f), (15000, 0.9f), (20000, 1f),
+    };
+
+    /// <summary>Meters after the grace distance it takes to reach full difficulty</summary>
+    public const double RampMeters = 20000 - GraceMeters;
+
+    /// <summary>
+    /// The difficulty only goes up at milestones this far apart, and holds steady in between (so
+    /// it steps up rather than creeping up all the time)
+    /// </summary>
+    public const double DifficultyStepMeters = 250;
+
+    /// <summary>A distance rounded down to the last difficulty milestone</summary>
+    public static double LastMilestone(double meters) => Math.Floor(meters / DifficultyStepMeters) * DifficultyStepMeters;
 
     // seconds between spawns at cruising speed, at the easiest and hardest. Going faster than
     // cruising speed (swinging) makes spawns come faster too, so they keep up with him
@@ -229,7 +251,7 @@ public sealed class HazardField
 
     /// <summary>...then launches straight along that line this fast (on screen), easiest and hardest</summary>
     public const float EasyPumpkinSpeed = 650f;
-    public const float HardPumpkinSpeed = 950f;
+    public const float HardPumpkinSpeed = 850f;
 
     /// <summary>The spider sense only goes off for a bomb whose line is within this of his chest</summary>
     public const float PumpkinLaneWarnDistance = 70f;
@@ -264,8 +286,14 @@ public sealed class HazardField
     /// <summary>Things on roofs are at least this far apart, so there's room to land between them</summary>
     public const float MinGroundSpacing = 300f;
 
+    /// <summary>
+    /// Coming down onto a shielded soldier with his feet no more than this far below the top of
+    /// the shield bounces him off it (see <see cref="Runner.BounceOff"/>)
+    /// </summary>
+    public const float ShieldBounceReach = 22f;
+
     /// <summary>Most spider-sense threats at once: 1 early on, 2 mid-run, 3 when it's hardest</summary>
-    public static int MaxThreatsAt(float difficulty) => difficulty < 0.4f ? 1 : difficulty < 0.85f ? 2 : 3;
+    public static int MaxThreatsAt(float difficulty) => difficulty < 0.45f ? 1 : difficulty < 0.8f ? 2 : 3;
 
     // ---- rewards ----
 
@@ -507,11 +535,17 @@ public sealed class HazardField
     /// <summary>Works out the difficulty for a distance</summary>
     public static float DifficultyAt(double meters)
     {
-        // eased in (squared): a quarter of the way through the ramp it's only 1/16 as hard as it
-        // gets, halfway it's a quarter. Like most endless runners, it stays friendly long enough
-        // to learn, then keeps climbing
-        double t = Math.Clamp((meters - GraceMeters) / RampMeters, 0, 1);
-        return (float)(t * t);
+        // straight lines between the points of the curve
+        for (int i = 1; i < DifficultyCurve.Length; i++)
+        {
+            var (to, hard) = DifficultyCurve[i];
+            if (meters < to)
+            {
+                var (from, easy) = DifficultyCurve[i - 1];
+                return easy + (hard - easy) * (float)((meters - from) / (to - from));
+            }
+        }
+        return 1f;
     }
 
     private static float Lerp(float easy, float hard, float t) => easy + (hard - easy) * t;
@@ -530,7 +564,9 @@ public sealed class HazardField
         _hasLastScroll = true;
 
         double meters = track.DistanceMeters;
-        _difficulty = Stages?.DifficultyAt(meters) ?? DifficultyAt(meters);
+        // stepped at the milestones
+        double milestone = LastMilestone(meters);
+        _difficulty = Stages?.DifficultyAt(milestone) ?? DifficultyAt(milestone);
         Profile = Stages?.ProfileAt(meters) ?? Profile;
         bool alive = runner.State != RunnerState.Dead;
 
@@ -952,6 +988,12 @@ public sealed class HazardField
         if (CountThreats() >= MaxThreats)
             return false;
 
+        // only lined up on him while he's running along a roof, where a jump always clears it.
+        // Lined up on him in the air (mid-swing, or flying high), its line was wherever his swing
+        // happened to be and he couldn't steer out of it
+        if (runner.State != RunnerState.Running)
+            return false;
+
         // the line is wherever his chest is right now
         float y = Math.Max(runner.FeetY - RunnerHeight / 2, PumpkinTopMargin);
 
@@ -1150,6 +1192,15 @@ public sealed class HazardField
 
                 var lethal = LethalBox(track, runner);
                 var shield = enemy.ShieldedBody;
+                // coming down on top of him (landing, or a swing dipping low): bounce off his shield
+                // instead of dying. Only running (or flying) into the front of it ends the run
+                if (lethal.Overlaps(shield) && runner.State != RunnerState.Running && runner.VelocityY >= 0
+                    && runner.FeetY <= shield.Top + ShieldBounceReach)
+                {
+                    runner.BounceOff(track);
+                    continue;
+                }
+
                 if (!IsInvulnerable && lethal.Overlaps(shield))
                 {
                     Kill(track, runner, RunEndReason.Tackled, enemy.X, enemy.Y - Enemy.BodyHeight / 2);
@@ -1173,9 +1224,11 @@ public sealed class HazardField
                 continue;
             }
 
-            // a guard's fist, once it's out, beats running into him (an attack still beats it)
+            // a guard's fist, once it's out, beats running into him along the roof (an attack still
+            // beats it, and so does coming at him through the air: that's a kick)
             bool attacked = runner.IsAttacking && AttackBox(track, runner).Overlaps(enemy.Body);
-            if (enemy.IsFistOut && !attacked && !IsInvulnerable && LethalBox(track, runner).Overlaps(enemy.Fist))
+            if (enemy.IsFistOut && !attacked && !IsInvulnerable && runner.State == RunnerState.Running
+                && LethalBox(track, runner).Overlaps(enemy.Fist))
             {
                 var fist = enemy.Fist;
                 Kill(track, runner, RunEndReason.Punched, fist.Left, (fist.Top + fist.Bottom) / 2);

@@ -113,21 +113,39 @@ public sealed class RooftopTrack
     private const int SafeInsetTiles = 3;
     public const int ResumeRunwayTiles = 8;
 
-    // cruising speed (units/sec) and how quickly it ramps up over a run
-    public const float BaseSpeed = 360f;
-    public const float MaxSpeed = 820f;
-    public const float Acceleration = 4f;
+    // ---- speed ----
 
-    // a swing can leave the city going faster than cruising speed. it slows back down gradually
-    // so momentum carries over. if it's slower it speeds back up at SpeedRecovery
-    public const float SpeedDecaySeconds = 1.6f;
+    /// <summary>Cruising speed (units/sec) at the start of a run</summary>
+    public const float BaseSpeed = 395f;
+
+    /// <summary>The fastest the city ever cruises, only reached deep into a run</summary>
+    public const float MaxSpeed = 640f;
+
+    /// <summary>
+    /// The cruising speed steps up at these distances and holds steady in between, so you get
+    /// time to settle in at each speed. It climbs gently through the stages, and only gets
+    /// really fast past 7000 m (the late game). Before, it climbed every second you survived,
+    /// to more than twice the starting speed by 2000 m, and the art turned into a blur
+    /// </summary>
+    public static readonly (double Meters, float Speed)[] SpeedMilestones =
+    {
+        (0, BaseSpeed), (1000, 415), (2000, 435), (3000, 455), (4000, 475),
+        (5000, 495), (6000, 515), (7000, 560), (8000, 600), (9000, MaxSpeed),
+    };
+
+    /// <summary>How many meters a step up in speed takes to ease in</summary>
+    public const double SpeedChangeMeters = 150;
+
+    // a swing can leave the city going faster than cruising speed. it slows back down to it
+    // quickly (a burst of momentum, not a new normal). if it's slower it speeds back up at
+    // SpeedRecovery
+    public const float SpeedDecaySeconds = 0.9f;
     public const float SpeedRecovery = 500f;
 
     private readonly DeterministicRandom _random;
     private readonly List<Building> _buildings = new();
     private readonly List<Platform> _platforms = new();
     private int _nextColumn;
-    private double _elapsed;
     private double _distanceOffset;     // keeps the score the same when a continue moves the runner ahead
 
     public RooftopTrack(DeterministicRandom random, StageDirector stages = null)
@@ -155,9 +173,26 @@ public sealed class RooftopTrack
     public double RunnerTrackX => ScrollX + RunnerX;
 
     /// <summary>
-    /// Normal speed of the city, slowly goes up the longer you survive
+    /// Normal speed of the city: steps up at distance milestones (see <see cref="SpeedMilestones"/>)
     /// </summary>
-    public float CruiseSpeed => MathF.Min(MaxSpeed, BaseSpeed + Acceleration * (float)_elapsed);
+    public float CruiseSpeed => CruiseSpeedAt(DistanceMeters);
+
+    /// <summary>The cruising speed at a distance</summary>
+    public static float CruiseSpeedAt(double meters)
+    {
+        float speed = SpeedMilestones[0].Speed;
+        for (int i = 1; i < SpeedMilestones.Length; i++)
+        {
+            var (at, next) = SpeedMilestones[i];
+            if (meters <= at)
+                break;
+            // ease from the last step to this one over SpeedChangeMeters
+            double t = Math.Min(1, (meters - at) / SpeedChangeMeters);
+            t = t * t * (3 - 2 * t);
+            speed += (next - speed) * (float)t;
+        }
+        return MathF.Min(MaxSpeed, speed);
+    }
 
     /// <summary>
     /// Current scroll speed in units/sec. Normally the cruising speed, but during (and right after)
@@ -234,8 +269,6 @@ public sealed class RooftopTrack
     {
         if (IsScrolling)
         {
-            _elapsed += deltaSeconds;
-
             // go back to cruising speed - slowly if we're going fast (keeps momentum), faster if we're slow
             float cruise = CruiseSpeed;
             if (Speed < cruise)

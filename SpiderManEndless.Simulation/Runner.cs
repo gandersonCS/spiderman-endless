@@ -110,7 +110,17 @@ public sealed class Runner
     /// things came across the screen too fast to react to. Raise it for more speed, lower it for
     /// more control
     /// </summary>
-    public const float MaxSwingSpeedRatio = 1.7f;
+    public const float MaxSwingSpeedRatio = 1.2f;
+
+    /// <summary>
+    /// The bottom of a swing, where he's moving fastest, can't go faster than this many times the
+    /// cruising speed: each swing's pull is turned down to fit (see <see cref="AttachWeb"/>), so a
+    /// swing is a quick burst of speed and never a blur
+    /// </summary>
+    public const float MaxSwingPeakRatio = 1.4f;
+
+    /// <summary>The gentlest a swing's pull gets when it's turned down (it still swings)</summary>
+    public const float MinSwingGravity = 350f;
 
     /// <summary>
     /// A swing's lowest point stays at least this far above the roofs it passes over, so a swing
@@ -389,10 +399,10 @@ public sealed class Runner
         float h = dt / steps;
         for (int i = 0; i < steps; i++)
         {
-            float alpha = -(SwingGravity / RopeLength) * MathF.Sin(_theta);
+            float alpha = -(_swingGravity / RopeLength) * MathF.Sin(_theta);
             if (_omega > 0)
                 alpha += SwingDrive / RopeLength;
-            _omega += alpha * h;
+            _omega = MathF.Min(_omega + alpha * h, _maxOmega);     // never past the peak speed
             _theta += _omega * h;
         }
 
@@ -489,6 +499,16 @@ public sealed class Runner
         tangentSpeed = MathF.Min(tangentSpeed, speedCap / cos);
         _omega = tangentSpeed / RopeLength;
 
+        // a pendulum speeds up as it drops to the bottom: v^2 = v0^2 + 2 g dip. Turn the pull down
+        // so the bottom stays under the peak speed (it slows back the same on the way up, so he
+        // still comes out of the swing at the speed he went in)
+        float peak = track.CruiseSpeed * MaxSwingPeakRatio;
+        tangentSpeed = MathF.Min(tangentSpeed, peak);
+        _omega = tangentSpeed / RopeLength;
+        _maxOmega = peak / RopeLength;
+        float drop = MathF.Max(1f, RopeLength - above);
+        _swingGravity = Math.Clamp((peak * peak - tangentSpeed * tangentSpeed) / (2 * drop), MinSwingGravity, SwingGravity);
+
         State = RunnerState.Swinging;
         SwingSeconds = 0;
         track.ScrollDrivenByRunner = true;
@@ -496,6 +516,9 @@ public sealed class Runner
         _jumpHeld = false;
         _events.Raise(new WebAttached(_tick));
     }
+
+    private float _swingGravity = SwingGravity;
+    private float _maxOmega = float.MaxValue;
 
     /// <summary>Longest a web can hang above his hands (when it's hung high to clear the roofs)</summary>
     private const float MaxWebAbove = 1400f;
@@ -620,6 +643,24 @@ public sealed class Runner
             Land(track, top);
         }
     }
+
+    /// <summary>
+    /// Bounces him up off something he came down on (a shielded soldier's shield): lets go of the
+    /// web if he's swinging, and pops up like a small jump
+    /// </summary>
+    internal void BounceOff(RooftopTrack track)
+    {
+        if (State == RunnerState.Dead)
+            return;
+        if (State == RunnerState.Swinging)
+            ReleaseWeb(track);
+        State = RunnerState.Airborne;
+        VelocityY = -JumpSpeed * BounceFraction;
+        _jumpHeld = false;
+    }
+
+    /// <summary>How big a bounce off a shield is, as a fraction of a jump</summary>
+    public const float BounceFraction = 0.7f;
 
     /// <summary>
     /// Ends the run because something got him (a bullet, a pylon, a pumpkin bomb, a soldier).

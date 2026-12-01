@@ -111,7 +111,21 @@ public class RooftopTrackTests
         var late = Run(seed: 1, ticks: 60 * 600);
 
         Assert.True(late.Speed > early.Speed);
-        Assert.Equal(RooftopTrack.MaxSpeed, late.Speed);
+        Assert.True(late.Speed <= RooftopTrack.MaxSpeed);
+        Assert.Equal(RooftopTrack.MaxSpeed, RooftopTrack.CruiseSpeedAt(20000));
+    }
+
+    [Fact]
+    public void Speed_OnlyStepsUpAtMilestones()
+    {
+        // steady between milestones
+        Assert.Equal(RooftopTrack.CruiseSpeedAt(1200), RooftopTrack.CruiseSpeedAt(1900));
+        Assert.Equal(RooftopTrack.BaseSpeed, RooftopTrack.CruiseSpeedAt(999));
+        // and up after one
+        Assert.True(RooftopTrack.CruiseSpeedAt(2200) > RooftopTrack.CruiseSpeedAt(1900));
+        // not much faster through the stages; the big speed is the late game's
+        Assert.True(RooftopTrack.CruiseSpeedAt(6900) < RooftopTrack.BaseSpeed * 1.4f);
+        Assert.True(RooftopTrack.CruiseSpeedAt(9500) > RooftopTrack.CruiseSpeedAt(6900));
     }
 
     [Fact]

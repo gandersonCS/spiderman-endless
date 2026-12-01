@@ -85,6 +85,23 @@ public class GuardTests
     }
 
     [Fact]
+    public void ComingAtAPunchingGuardThroughTheAir_IsAKick()
+    {
+        // jump just as he winds up: his fist only lands on someone running along the roof
+        bool jump = false;
+        var (session, runner) = Start(_ => jump ? new ActionSet().With(GameAction.Jump) : default);
+        var guard = GuardAhead(session, 320);
+        for (int i = 0; i < 150 && session.World.Runner.State != RunnerState.Dead && !guard.IsKnocked; i++)
+        {
+            runner.Step();
+            // jump late, once his fist is nearly out, so he comes down into him
+            if (guard.IsPunching && guard.PunchSeconds >= guard.PunchWindup * 0.6f)
+                jump = true;
+        }
+        Assert.NotEqual(RunnerState.Dead, session.World.Runner.State);
+    }
+
+    [Fact]
     public void AFlyerTippedDown_ShootsFromLowerDown()
     {
         var flyer = new Enemy(1, EnemyKind.Flyer, true, 500, 200, 0);

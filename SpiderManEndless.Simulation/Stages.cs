@@ -129,7 +129,7 @@ public readonly record struct StageVisit(StageId Stage, int Number, double Start
 public sealed class StageDirector
 {
     /// <summary>How far each stage lasts before the next one</summary>
-    public const double StageLengthMeters = 2000;
+    public const double StageLengthMeters = 1000;
 
     /// <summary>Nothing new spawns this far before a stage change, so it all clears out</summary>
     public const double CalmBeforeMeters = 70;
@@ -141,16 +141,13 @@ public sealed class StageDirector
     public const double CalmAfterMeters = 130;
 
     /// <summary>
-    /// After the first stage, the difficulty climbs from its floor to the top over this distance
-    /// (eased in, like the first stage)
+    /// A new stage eases off the difficulty by this much as it starts (a moment to take in the
+    /// new place)...
     /// </summary>
-    public const double StageRampMeters = 1500;
+    public const float StageBreather = 0.1f;
 
-    /// <summary>Each stage cleared raises the difficulty a new stage starts at by this much...</summary>
-    public const float FloorPerStage = 0.04f;
-
-    /// <summary>...up to this</summary>
-    public const float MaxFloor = 0.2f;
+    /// <summary>...back to normal this far in (after the calm stretch)</summary>
+    public const double BreatherMeters = 300;
 
     /// <summary>The stage gameplay rules, by <see cref="StageId"/></summary>
     public static readonly IReadOnlyDictionary<StageId, StageProfile> Profiles = new Dictionary<StageId, StageProfile>
@@ -204,8 +201,8 @@ public sealed class StageDirector
         {
             Id = StageId.Grid, Name = "THE GRID",
             NoGapChance = 0.05f, HardNoGapChance = 0.02f,
-            SmallGapChance = 0.25f, HardSmallGapChance = 0.15f,
-            MinWidthTiles = 5, MaxWidthTiles = 9,
+            SmallGapChance = 0.35f, HardSmallGapChance = 0.25f,
+            MinWidthTiles = 6, MaxWidthTiles = 10,
             AirUnitScale = 1.3f,
             RoofMarginScale = 0.35f,
         },
@@ -287,20 +284,21 @@ public sealed class StageDirector
     }
 
     /// <summary>
-    /// The difficulty (0 to 1) at a distance. The first stage climbs like it always has
-    /// (<see cref="HazardField.DifficultyAt"/>); every stage after starts back near the bottom
-    /// and climbs again over <see cref="StageRampMeters"/>
+    /// The difficulty (0 to 1) at a distance: the run's slow climb (<see cref="HazardField.DifficultyAt"/>),
+    /// plus a little for the harder stages (<see cref="StageProfile.DifficultyBonus"/>), eased off
+    /// for a moment at the start of each new stage (<see cref="StageBreather"/>)
     /// </summary>
     public float DifficultyAt(double meters)
     {
         var visit = VisitAt(meters);
         var profile = Profiles[visit.Stage];
-        if (visit.Number == 0)
-            return Math.Min(1f, HazardField.DifficultyAt(meters) + profile.DifficultyBonus);
-
-        float floor = Math.Min(MaxFloor, FloorPerStage * visit.Number) + profile.DifficultyBonus;
-        double t = Math.Clamp((meters - visit.StartMeters - CalmAfterMeters) / StageRampMeters, 0, 1);
-        return Math.Min(1f, floor + (1 - floor) * (float)(t * t));
+        float difficulty = HazardField.DifficultyAt(meters) + profile.DifficultyBonus;
+        if (visit.Number > 0)
+        {
+            double t = Math.Clamp((meters - visit.StartMeters - CalmAfterMeters) / BreatherMeters, 0, 1);
+            difficulty -= StageBreather * (1 - (float)t);
+        }
+        return Math.Clamp(difficulty, 0f, 1f);
     }
 
     /// <summary>

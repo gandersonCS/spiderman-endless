@@ -62,18 +62,21 @@ public class StageTests
     }
 
     [Fact]
-    public void TheDifficulty_ResetsAtEachStageChange()
+    public void TheDifficulty_EasesOffAtAStageChange_ThenCarriesOnClimbing()
     {
         var stages = new StageDirector(new DeterministicRandom(3));
-        StagesUpTo(stages, L);
+        StagesUpTo(stages, 4 * L);
+        var second = stages.VisitAt(L + 1).Stage;
+        float bonus = StageDirector.Profiles[second].DifficultyBonus;
 
-        float endOfFirst = stages.DifficultyAt(L - 1);
-        float startOfSecond = stages.DifficultyAt(L + StageDirector.CalmAfterMeters);
-        Assert.True(startOfSecond < endOfFirst / 2, $"{startOfSecond} vs {endOfFirst}");
-        Assert.True(startOfSecond <= StageDirector.FloorPerStage + 0.13f);
+        // a breather as the second stage starts...
+        float start = stages.DifficultyAt(L + StageDirector.CalmAfterMeters);
+        Assert.True(start < HazardField.DifficultyAt(L + StageDirector.CalmAfterMeters) + bonus - 0.05f);
 
-        // and it climbs again through the stage
-        Assert.True(stages.DifficultyAt(1.9 * L) > startOfSecond + 0.3f);
+        // ...then it's back on the run's slow climb (it doesn't start over)
+        double later = L + StageDirector.CalmAfterMeters + StageDirector.BreatherMeters + 50;
+        Assert.Equal(Math.Min(1f, HazardField.DifficultyAt(later) + bonus), stages.DifficultyAt(later), 3);
+        Assert.True(stages.DifficultyAt(3.5 * L) >= stages.DifficultyAt(1.5 * L) - 0.13f);
     }
 
     [Fact]

@@ -342,10 +342,8 @@ public sealed class GameAudio
     // jump is seamless. If one sounds off, nudge the number but keep the loop a whole number of bars
     private static readonly LoopInfo[] RunTracks =
     {
-        // 180 BPM, 4.4s intro, 312 beats loop
-        new("Action A", LoopStart: 4.38325),
-        // 154 BPM, 2.2s quiet intro, 256 beats (64 bars) loop
-        new("Action B", LoopStart: 2.21609),
+        new("Action A", LoopStart: 4.385, LoopEnd: 100.385),     // the original loop: back to 4.385 s at 100.385 s
+        new("Action B", LoopStart: 2.340),     // the original loop: back to 2.34 s at the end
         // 1s riser, rest of the song loops
         new("Tutorial", LoopStart: 1.0096),
     };
@@ -359,7 +357,7 @@ public sealed class GameAudio
     private static readonly Dictionary<StageId, LoopInfo> StageTracks = new()
     {
         [StageId.VenomWorld] = new("VenomWorld", LoopStart: 4.0),
-        [StageId.Subway] = new("Subway", LoopStart: 3.43531),
+        [StageId.Subway] = new("Subway", LoopStart: 2.0),
         [StageId.Oscorp] = new("Mothership In", LoopStart: 8.0),
         [StageId.Grid] = new("Tech Lab", LoopStart: 2.29778),
         [StageId.Underwater] = new("Underwater", LoopStart: 1.5),

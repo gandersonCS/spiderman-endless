@@ -261,10 +261,14 @@ public partial class WorldView : WorldLayer
         DrawHazards(camera, hazards, track, left, right);
         DrawEssence(camera, track, left, right);
         DrawHazardGlows(camera, hazards, track, left, right);
+        UpdateSpeedFeel(track, runner);
+        DrawAfterimages(track, runner);
         DrawSpiderMan(track, runner);
+        RecordAfterimage();
         DrawInvulnerableGlow(camera, hazards, runner);
         DrawBullets(camera, hazards, track);
         DrawEffects(camera, track);
+        DrawSpeedLines(track, runner, left, right, camera.Position.Y - halfHeight, bottom);
         DrawSpiderSense(hazards, runner);
         DrawWhatGotHim(camera, hazards, track, runner);
         DrawOffscreenMarker(hazards, runner);

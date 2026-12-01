@@ -429,7 +429,7 @@ public class HazardFieldTests
         var (session, runner) = Start(tick => tick >= 3 ? Holding(GameAction.Jump) : default);
         Steps(runner, 3);
         var world = session.World;
-        double x = world.Track.RunnerTrackX + 230;
+        double x = world.Track.RunnerTrackX + 230 * RooftopTrack.BaseSpeed / 360f;     // where a jump comes down (further at higher speed)
         float roof = world.Track.RoofAt(x).Value;
         var pylon = new Pylon(x, roof, roof, fallSeconds: 0);
         world.Hazards.Add(pylon);
@@ -671,9 +671,52 @@ public class HazardFieldTests
             fastest = MathF.Max(fastest, session.World.Track.Speed);
         }
 
-        // the bottom of a swing can go a bit over the cap, but not run away
-        Assert.True(fastest < session.World.Track.CruiseSpeed * Runner.MaxSwingSpeedRatio * 1.5f,
+        // the bottom of a swing is the fastest he goes, and that's capped
+        Assert.True(fastest < session.World.Track.CruiseSpeed * Runner.MaxSwingPeakRatio * 1.1f,
             $"fastest {fastest}");
+    }
+
+    [Fact]
+    public void AfterASwing_TheCitySettlesBackToCruisingSpeed()
+    {
+        // a swing gives a burst of speed...
+        var (session, runner) = Start(tick => tick % 40 < 36 ? Holding(GameAction.Jump) : default);
+        float boosted = 0;
+        for (int i = 0; i < 80; i++)
+        {
+            runner.Step();
+            boosted = MathF.Max(boosted, session.World.Track.Speed);
+        }
+        Assert.True(boosted > session.World.Track.CruiseSpeed * 1.1f, $"no boost: {boosted}");
+
+        // ...that's gone a couple of seconds after he lets go
+        var track = new RooftopTrack(new DeterministicRandom(4));
+        track.DriveScroll(0, track.CruiseSpeed * Runner.MaxSwingPeakRatio);
+        for (int i = 0; i < 60 * 3; i++)
+            track.Advance(1 / 60f);
+        Assert.True(track.Speed < track.CruiseSpeed * 1.05f, $"still {track.Speed} vs {track.CruiseSpeed}");
+    }
+
+    [Fact]
+    public void Difficulty_StepsUpAtMilestones_AndClimbsSlowly()
+    {
+        Assert.Equal(HazardField.LastMilestone(1000), HazardField.LastMilestone(1249));
+        // keeps climbing the whole run, but well short of the hardest a few thousand meters in
+        Assert.True(HazardField.DifficultyAt(3000) < 0.5f);
+        Assert.True(HazardField.DifficultyAt(7000) < 0.7f);
+        Assert.True(HazardField.DifficultyAt(12000) > HazardField.DifficultyAt(7000));
+    }
+
+    [Fact]
+    public void PumpkinBombs_OnlyLineUpOnYouWhileYoureOnARoof()
+    {
+        // in the air (here, just after jumping) no bomb gets lined up on him
+        var (session, runner) = Start(tick => tick >= 3 && tick < 20 ? Holding(GameAction.Jump) : default);
+        Steps(runner, 8);
+        var world = session.World;
+        world.Hazards.StartMeters = double.MaxValue;
+        Assert.NotEqual(RunnerState.Running, world.Runner.State);
+        Assert.False(world.Hazards.TrySpawnPumpkin(world.Track, world.Runner, 0.5f, session.Events, 8));
     }
 
     [Fact]
