@@ -634,6 +634,7 @@ public sealed class HazardField
         UpdateBullets(track, runner, essence, events, tick, dt, scrollDelta);
         UpdatePylons(track, runner, essence, events, tick, dt);
         UpdatePumpkins(track, runner, essence, events, tick, dt, scrollDelta);
+        _essence = essence;
         UpdateBeams(track, runner, essence, events, tick, dt);
         UpdateTrains(track, runner, essence, events, tick, dt);
 
@@ -1088,18 +1089,80 @@ public sealed class HazardField
     public const float BeamMargin = 70f;
 
     /// <summary>
-    /// A lightning beam across the screen at his chest height. Unlike a pumpkin bomb this one can
-    /// come while he's swinging (that's most of the Grid): its line shows for over three quarters
-    /// of a second first, plenty of time to let go, swing higher, or drop below it
+    /// A beam never comes closer than this (from its band's edge) to where he is when its line
+    /// appears, to the roofs ahead where he'd run, or to the Spider-Essence trail ahead
+    /// </summary>
+    public const float BeamClearance = 34f;
+
+    /// <summary>How high a full jump takes him above the roof (what a jump between roofs passes through)</summary>
+    private const float JumpRise = Runner.JumpSpeed * Runner.JumpSpeed / (2 * Runner.Gravity);
+
+    private EssenceField _essence;
+
+    /// <summary>
+    /// A lightning beam across the screen. It's a lane to keep out of, never aimed at him: it goes
+    /// at the height that's furthest from where he is, from the roofs ahead (running on them and
+    /// jumping between them), and from the Spider-Essence trail. So doing nothing different, or
+    /// following the essence, is always safe; and the essence trail bends around it. If there's
+    /// no such lane, no beam
     /// </summary>
     internal bool TrySpawnBeam(RooftopTrack track, Runner runner, float d, EventQueue<GameEvent> events, long tick)
     {
         if (CountThreats() >= MaxThreats || runner.State == RunnerState.Dead)
             return false;
-        float y = Math.Clamp(runner.FeetY - RunnerHeight / 2, BeamMargin, World.Height - BeamMargin);
-        _beams.Add(new Beam(y, Lerp(EasyBeamWarnSeconds, HardBeamWarnSeconds, d)));
+        float warn = Lerp(EasyBeamWarnSeconds, HardBeamWarnSeconds, d);
+        float? y = PickBeamLane(track, runner, warn);
+        if (y == null)
+            return false;
+        _beams.Add(new Beam(y.Value, warn));
+        _essence?.BendAround(y.Value, Beam.HalfHeight + BeamClearance * 0.6f, track.ScrollX);
         events.Raise(new SpiderSenseTriggered(tick, ThreatKind.Beam));
         return true;
+    }
+
+    /// <summary>The beam height furthest from everywhere he's likely to be, or null if none is clear enough</summary>
+    internal float? PickBeamLane(RooftopTrack track, Runner runner, float warn)
+    {
+        // what to keep clear of: spans of height (top, bottom)
+        var avoid = new List<(float Top, float Bottom)>
+        {
+            (runner.FeetY - RunnerHeight, runner.FeetY),     // where he is now
+        };
+        double from = track.RunnerTrackX - 40;
+        double to = track.RunnerTrackX + track.Speed * (warn + Beam.FireSeconds) + 220;
+        var buildings = track.Buildings;
+        for (int i = 0; i < buildings.Count; i++)
+        {
+            var b = buildings[i];
+            double start = b.StartColumn * (double)RooftopTrack.TileSize, end = b.EndColumn * (double)RooftopTrack.TileSize;
+            if (end < from || start > to)
+                continue;
+            float roof = b.TopRow * RooftopTrack.TileSize;
+            avoid.Add((roof - RunnerHeight, roof));                          // running on it
+            // a jump onto it (or off it) arcs up through the space above it
+            avoid.Add((roof - RunnerHeight - JumpRise * 0.85f, roof - RunnerHeight));
+        }
+        if (_essence != null)
+        {
+            foreach (var orb in _essence.Orbs)
+                if (orb.X >= from && orb.X <= to)
+                    avoid.Add((orb.Y - 10, orb.Y + 10));
+        }
+
+        float best = -1, bestY = 0;
+        for (float y = BeamMargin; y <= World.Height - BeamMargin; y += 4)
+        {
+            float top = y - Beam.HalfHeight, bottom = y + Beam.HalfHeight;
+            float clear = float.MaxValue;
+            foreach (var (t, b) in avoid)
+                clear = MathF.Min(clear, MathF.Max(t - bottom, top - b));   // negative if they overlap
+            if (clear > best)
+            {
+                best = clear;
+                bestY = y;
+            }
+        }
+        return best >= BeamClearance ? bestY : null;
     }
 
     internal void Add(Beam beam) => _beams.Add(beam);
@@ -1113,6 +1176,8 @@ public sealed class HazardField
             var beam = _beams[i];
             bool wasFiring = beam.IsFiring;
             beam.Age += dt;
+            // essence that's come along since keeps out of its way too
+            essence.BendAround(beam.Y, Beam.HalfHeight + BeamClearance * 0.6f, track.ScrollX);
             if (beam.IsFiring && !wasFiring)
                 events.Raise(new BeamFired(tick, beam.Y));
 

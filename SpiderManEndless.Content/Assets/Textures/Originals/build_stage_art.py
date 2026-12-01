@@ -460,69 +460,112 @@ def backdrops_subway():
 
 def backdrops_oscorp():
     """
-    The lab: a back wall built from the cyberpunk interior's wall and consoles, then a row of the
-    chemical lab's big tanks in front of it
+    Oscorp's chemical lab (like Spider-Man Unlimited's): a dim steel back wall with big pipes
+    running along it and down into a glowing green chemical channel, then the chemical rigs and
+    factory machines with their liquids all turned chemical green, then a few low vats close by.
+    Kept dark and low-contrast so the hazards in front stand out. (The green gas rising out of
+    the vats is drawn by the game, in front of the middle layer)
     """
-    cy = load(pack("pixel_cyberpunk_interior_free_1.0.1", "pixel_cyberpunk_interior_free_1.0.1",
-                   "pixel-cyberpunk-interior.png"))
     lab = glob.glob(pack("factory asset v.2 - chemical lab", "*.png"))
     by_name = {os.path.basename(f): load(f) for f in lab}
-
-    # 1: the back wall (the gray wall piece with the orange stripe, repeated, with monitors on it)
-    wall_piece = cy.crop((64, 0, 160, 50))      # wall above the floor strip
-    wall = Image.new("RGBA", (W, H), (70, 78, 96, 255))
-    piece = wall_piece.resize((wall_piece.width * 3, wall_piece.height * 3), Image.NEAREST)
-    for x in range(0, W, piece.width):
-        for y in range(0, H, piece.height):
-            wall.alpha_composite(piece, (x, y))
-    monitors = [cy.crop((200, 0, 250, 30)), cy.crop((230, 0, 250, 30)), cy.crop((260, 0, 318, 30))]
-    for i, x in enumerate(range(30, W, 140)):
-        m = monitors[i % len(monitors)]
-        m = m.resize((m.width * 2, m.height * 2), Image.NEAREST)
-        wall.alpha_composite(m, (x, 70 + (i % 2) * 40))
-    # pipes running along the wall, and a hazard-striped band along the bottom
     ps = pack("Power-Station-Free-Tileset-Pixel-Art", "3 Objects")
-    tubes = [load(f) for f in sorted(glob.glob(os.path.join(ps, "1 Tube", "*.png")))]
-    pipe_row = 30
-    for i, x in enumerate(range(0, W, 96)):
-        tube = tubes[i % len(tubes)]
-        tube = tube.resize((tube.width * 2, tube.height * 2), Image.NEAREST)
-        wall.alpha_composite(tube, (x, pipe_row + (i % 3) * 14))
-    band = Image.new("RGBA", (W, 14))
-    ba = np.array(band)
-    for x in range(W):
-        for y in range(14):
-            ba[y, x] = (210, 170, 30, 255) if ((x + y) // 7) % 2 == 0 else (30, 30, 32, 255)
-    wall.alpha_composite(Image.fromarray(ba, "RGBA"), (0, H - 80))
-    wall = darken(tint(wall, (40, 110, 60), 0.12), 0.65)
-    a = arr(wall)
-    a[..., 3] = 255
-    save(img(a), "oscorp1.png")
 
-    # 2: the big chemical rig, twice across
+    def greenify(image):
+        # any coloured liquid or light (orange, cyan, pink, red...) becomes chemical green;
+        # the grey steel stays grey
+        a = arr(image)
+        rgb = a[..., :3] / 255
+        mx, mn = rgb.max(axis=2), rgb.min(axis=2)
+        sat = np.where(mx > 0, (mx - mn) / np.maximum(mx, 1e-6), 0)
+        coloured = (sat > 0.25) & (a[..., 3] > 0)
+        light = (mx + mn) / 2
+        green = np.stack([0.35 * light, 0.55 + 0.45 * light, 0.3 * light], axis=2) * np.minimum(1, mx[..., None] * 1.1)
+        rgb = np.where(coloured[..., None], green, rgb)
+        a[..., :3] = rgb * 255
+        return img(a)
+
+    # 1: the back wall
+    wall = np.zeros((H, W, 4), np.float32)
+    wall[..., 3] = 255
+    wall[..., :3] = (34, 38, 44)
+    # big wall panels with seams, and a lighter band of panels up top
+    for x in range(0, W, 72):
+        wall[:, x:x + 2, :3] = (24, 27, 32)
+        wall[:, x + 2, :3] = (46, 51, 58)
+    for y in (88, 176):
+        wall[y:y + 2, :, :3] = (24, 27, 32)
+        wall[y + 2, :, :3] = (46, 51, 58)
+    # a green glow coming up from the chemical channel along the floor
+    for y in range(H):
+        glow = max(0.0, (y - 150) / (H - 150)) ** 2
+        wall[y, :, :3] = wall[y, :, :3] * (1 - 0.6 * glow) + np.array((60, 140, 60)) * 0.6 * glow
+
+    def pipe(a, x0, y0, x1, y1, r, color):
+        # a straight pipe (horizontal or vertical) with a highlight and shadow down its length
+        color = np.array(color, np.float32)
+        if y0 == y1:
+            for k in range(-r, r + 1):
+                shade = 1.25 if k == -r + 1 else 0.6 if k >= r - 1 else 1.0
+                a[y0 + k, x0:x1, :3] = color * shade
+            # flanges every so often
+            for x in range(x0 + 20, x1, 64):
+                a[y0 - r - 2:y0 + r + 3, x:x + 4, :3] = color * 0.75
+        else:
+            for k in range(-r, r + 1):
+                shade = 1.25 if k == -r + 1 else 0.6 if k >= r - 1 else 1.0
+                a[y0:y1, x0 + k, :3] = color * shade
+            for y in range(y0 + 24, y1, 56):
+                a[y:y + 4, x0 - r - 2:x0 + r + 3, :3] = color * 0.75
+
+    steel = (70, 82, 84)
+    pipe(wall, 0, 42, W, 42, 10, steel)               # two big pipes along the top...
+    pipe(wall, 0, 66, W, 66, 4, (60, 74, 70))
+    for x in (52, 196, 340, 484):                     # ...dropping down into the channel
+        pipe(wall, x, 42, x, H - 34, 7, steel)
+        wall[30:55, x - 10:x + 11, :3] = np.array(steel) * 0.8      # the joint where they meet
+    # the channel of green chemicals along the floor, with a hazard band above it
+    for y in range(H - 34, H):
+        wall[y, :, :3] = (36, 112, 50) if y > H - 30 else (20, 54, 28)
+    stripe = H - 44
+    for x in range(W):
+        for y in range(stripe, stripe + 8):
+            wall[y, x, :3] = (120, 105, 40) if ((x + y) // 6) % 2 == 0 else (26, 26, 28)
+    save(img(wall), "oscorp1.png")
+
+    # 2: the big chemical rigs and the factory machines between them, liquids gone green, pushed
+    # back into the haze
     rig = by_name.get("Sprite-0011.png")
     layer2 = Image.new("RGBA", (W, H))
-    if rig:
-        rig = rig.resize((int(rig.width * 0.62), int(rig.height * 0.62)), Image.NEAREST)
-        layer2.alpha_composite(darken(rig, 0.6), (10, H - rig.height - 20))
-        layer2.alpha_composite(darken(rig, 0.6), (W // 2 + 30, H - rig.height - 20))
-    # the big storage tanks and machines from the Power Station pack between the rigs
     deco = {os.path.basename(f): load(f) for f in glob.glob(os.path.join(ps, "2 Decoration", "*.png"))}
     big = sorted(deco.values(), key=lambda d: -d.width * d.height)[:3]
     for i, (thing, x) in enumerate(zip(big, (W // 2 - 70, W - 60, 230))):
         thing = thing.resize((thing.width * 2, thing.height * 2), Image.NEAREST)
-        layer2.alpha_composite(darken(thing, 0.6), (x - thing.width // 2, H - thing.height - 20))
-    layer2 = tint(layer2, (120, 140, 135), 0.45)     # lab haze, pushes it back behind the action
+        # the machines keep their shapes but lose their colours (steel grey)
+        ta = arr(thing)
+        grey = ta[..., :3].mean(axis=2, keepdims=True)
+        ta[..., :3] = grey * np.array((0.9, 1.0, 0.95))
+        layer2.alpha_composite(img(ta), (x - thing.width // 2, H - thing.height - 30))
+    layer2 = greenify(layer2)
+    if rig:
+        rig = rig.resize((int(rig.width * 0.55), int(rig.height * 0.55)), Image.NEAREST)
+        rig = greenify(rig)
+        layer2.alpha_composite(rig, (10, H - rig.height - 30))
+        layer2.alpha_composite(rig, (W // 2 + 40, H - rig.height - 30))
+    layer2 = tint(darken(layer2, 0.6), (34, 52, 44), 0.5)
     save(layer2, "oscorp2.png")
 
-    # 3: single tanks close by
+    # 3: a few low vats close by, only along the bottom, joined by a pipe
     layer3 = Image.new("RGBA", (W, H))
-    tanks = [by_name[n] for n in ("part-0003.png", "part-0010.png", "part-0006.png", "part-0012.png") if n in by_name]
-    for i, x in enumerate(range(20, W, 150)):
-        tank = tanks[i % len(tanks)]
-        tank = tank.resize((tank.width * 2, tank.height * 2), Image.NEAREST)
-        layer3.alpha_composite(darken(tank, 0.55), (x, H - tank.height + 30))
-    layer3 = tint(layer3, (110, 128, 124), 0.3)
+    l3 = np.zeros((H, W, 4), np.float32)
+    pipe_y = H - 22
+    l3[pipe_y - 5:pipe_y + 6, :, 3] = 255
+    pipe(l3, 0, pipe_y, W, pipe_y, 5, (52, 62, 62))
+    layer3.alpha_composite(img(l3))
+    vats = [by_name[n] for n in ("part-0003.png", "part-0001.png", "part-0007.png") if n in by_name]
+    for i, x in enumerate((60, 330)):
+        vat = greenify(vats[i % len(vats)])
+        layer3.alpha_composite(vat, (x, H - vat.height + 6))
+    layer3 = tint(darken(layer3, 0.55), (30, 50, 40), 0.35)
     save(layer3, "oscorp3.png")
 
 

@@ -69,25 +69,42 @@ public partial class WorldView
 
         var (from, to, fade, _) = StageBlend(track.DistanceMeters);
         if (fade < 1)
-            from.Backdrop.Draw(SpriteBatch, track.ScrollX, track.DistanceMeters, left, right);
+            from.Backdrop.Draw(SpriteBatch, track.ScrollX, track.DistanceMeters, left, right, 1, BetweenLayers(from.Stage, track));
         if (fade > 0)
-            to.Backdrop.Draw(SpriteBatch, track.ScrollX, track.DistanceMeters, left, right, fade);
-
-        // the missile standing in the bay, in the middle distance
-        float missile = (from.Stage == StageId.Underwater ? 1 - fade : 0) + (to.Stage == StageId.Underwater ? fade : 0);
-        if (missile > 0)
-            DrawBayMissile(track, missile);
+            to.Backdrop.Draw(SpriteBatch, track.ScrollX, track.DistanceMeters, left, right, fade, BetweenLayers(to.Stage, track));
     }
+
+    /// <summary>What a stage draws in between its backdrop layers, if anything</summary>
+    private Action<int, float> BetweenLayers(StageId stage, RooftopTrack track) => stage switch
+    {
+        // the missile: in front of the little mines far back, behind the big ones
+        StageId.Underwater => (layer, alpha) =>
+        {
+            if (layer == MissileBehindLayer - 1)
+                DrawBayMissile(track, alpha);
+        },
+        StageId.Oscorp => (layer, alpha) =>
+        {
+            if (layer == GasBehindLayer - 1)
+                DrawLabGas(alpha);
+        },
+        _ => null,
+    };
 
     // ---- the missile under the bay ----
 
     private const int MissileFrameWidth = 19, MissileFrameHeight = 72;
-    private const float MissileScale = 3f;
+
+    /// <summary>A nuke: taller than the screen's top half, standing over the whole bay</summary>
+    private const float MissileScale = 5.5f;
+
+    /// <summary>The underwater backdrop layer the missile goes behind (the big mines)</summary>
+    private const int MissileBehindLayer = 3;
 
     /// <summary>How far the missile drifts left per meter run (so a whole stage moves it about 300 pixels)</summary>
     private const float MissileDriftPerMeter = 0.2f;
 
-    private static readonly Color MissileHaze = new(150, 185, 195);
+    private static readonly Color MissileTint = new(170, 200, 205);
 
     /// <summary>
     /// The missile on its launch gantry in the middle of the bay. It's dormant for now (it's what a
@@ -101,31 +118,70 @@ public partial class WorldView
             return;
         var visit = _session.World.Stages.Current;
         double into = visit.Stage == StageId.Underwater ? track.DistanceMeters - visit.StartMeters : 0;
-        float x = MathF.Round(560 - (float)Math.Clamp(into, 0, 1600) * MissileDriftPerMeter);
-        const float baseY = 322;
-        float height = MissileFrameHeight * MissileScale;
-        var haze = MissileHaze * alpha;
-        var steel = new Color(36, 52, 60) * alpha;
+        float x = MathF.Round(500 - (float)Math.Clamp(into, 0, 1600) * MissileDriftPerMeter);
+        const float baseY = World.Height - 20;
+        float width = MissileFrameWidth * MissileScale, height = MissileFrameHeight * MissileScale;
+        float top = baseY - height;
+        var steel = new Color(30, 46, 52) * alpha;
+        var lit = new Color(58, 80, 86) * alpha;
 
-        // the gantry: two towers either side with cross braces, and the pad
-        Fill(new RectangleF(x - 52, baseY - height - 20, 8, height + 20), steel);
-        Fill(new RectangleF(x + 44, baseY - height - 20, 8, height + 20), steel);
-        for (float y = baseY - height; y < baseY; y += 34)
+        // the gantry: two lattice towers either side, a bit taller than it, with arms reaching in
+        float half = width / 2 + 34;
+        foreach (float side in new[] { -1f, 1f })
         {
-            DrawLine(new Vector2(x - 48, y), new Vector2(x + 48, y + 30), steel, 3);
-            DrawLine(new Vector2(x + 48, y), new Vector2(x - 48, y + 30), steel, 3);
+            float tx = x + side * half;
+            Fill(new RectangleF(tx - 9, top - 40, 6, height + 40), steel);
+            Fill(new RectangleF(tx + 3, top - 40, 6, height + 40), steel);
+            for (float y = top - 30; y < baseY; y += 28)
+            {
+                DrawLine(new Vector2(tx - 6, y), new Vector2(tx + 6, y + 28), steel, 2);
+                DrawLine(new Vector2(tx + 6, y), new Vector2(tx - 6, y + 28), steel, 2);
+            }
+            // service arms out to the missile
+            for (float y = top + 60; y < baseY - 40; y += 110)
+                Fill(new RectangleF(side < 0 ? tx : x + width / 2 - 4, y, half - width / 2 + 4, 6), lit);
         }
-        Fill(new RectangleF(x - 70, baseY - 6, 140, 10), steel);
+        Fill(new RectangleF(x - half - 40, baseY - 10, half * 2 + 80, 30), steel);
 
-        // the missile itself (its engine cold), tinted into the murky water
-        SpriteBatch.Draw(sheet, new Vector2(x, baseY - 4), new Rectangle(0, 0, MissileFrameWidth, MissileFrameHeight), haze,
+        // the missile itself (its engine cold)
+        SpriteBatch.Draw(sheet, new Vector2(x, baseY - 6), new Rectangle(0, 0, MissileFrameWidth, MissileFrameHeight), MissileTint * alpha,
             0, new Vector2(MissileFrameWidth / 2f, MissileFrameHeight - 6), MissileScale, SpriteEffects.None, 0);
 
-        // a red warning light blinking on each tower
+        // a red warning light blinking on top of each tower
         if ((int)(_clock * 1.5f) % 2 == 0)
         {
-            Fill(new RectangleF(x - 51, baseY - height - 26, 6, 6), new Color(255, 60, 50) * alpha);
-            Fill(new RectangleF(x + 45, baseY - height - 26, 6, 6), new Color(255, 60, 50) * alpha);
+            Fill(new RectangleF(x - half - 5, top - 50, 10, 10), new Color(255, 60, 50) * alpha);
+            Fill(new RectangleF(x + half - 5, top - 50, 10, 10), new Color(255, 60, 50) * alpha);
+        }
+    }
+
+    // ---- Oscorp's lab: green gas rising ----
+
+    /// <summary>The Oscorp backdrop layer the gas goes behind (the near tanks)</summary>
+    private const int GasBehindLayer = 2;
+
+    private static readonly Color GasColor = new(120, 220, 110);
+
+    /// <summary>Puffs of green gas drifting up out of the vats, slowly, fading as they rise</summary>
+    private void DrawLabGas(float alpha)
+    {
+        var puff = _essenceArt?.Glow;
+        if (puff == null)
+            return;
+        for (int i = 0; i < 14; i++)
+        {
+            uint hash = (uint)((i + 3) * 2654435761u);
+            float life = 5 + (hash >> 6) % 400 / 100f;               // 5-9 s to rise
+            float age = (_clock + (hash >> 14) % 1000 / 100f) % life / life;
+            float x = (hash % 1000) / 1000f * (World.Width + 200) - 100 + 30 * MathF.Sin(_clock * 0.6f + i);
+            float y = World.Height - 60 - age * 380;
+            float size = 26 + age * 70;
+            float a = MathF.Sin(MathF.PI * age) * 0.35f * alpha;
+            var origin = new Vector2(puff.Width / 2f, puff.Height / 2f);
+            SpriteBatch.Draw(puff, new Vector2(x, y), null, GasColor * a, 0, origin,
+                new Vector2(size * 1.4f, size) / puff.Width * 2, SpriteEffects.None, 0);
+            SpriteBatch.Draw(puff, new Vector2(x + size * 0.35f, y - size * 0.3f), null, GasColor * (a * 0.8f), 0, origin,
+                new Vector2(size, size * 0.8f) / puff.Width * 2, SpriteEffects.None, 0);
         }
     }
 

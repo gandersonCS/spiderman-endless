@@ -229,6 +229,22 @@ public sealed class EssenceField
     /// </summary>
     internal void Resume() => _hasLast = false;
 
+    /// <summary>
+    /// Moves any orbs ahead of <paramref name="fromX"/> that are within <paramref name="halfHeight"/>
+    /// of a beam's line out to just above or below it, so the trail goes around it
+    /// </summary>
+    internal void BendAround(float y, float halfHeight, double fromX)
+    {
+        for (int i = 0; i < _orbs.Count; i++)
+        {
+            var orb = _orbs[i];
+            if (orb.X < fromX || MathF.Abs(orb.Y - y) >= halfHeight)
+                continue;
+            float moved = orb.Y < y ? y - halfHeight : y + halfHeight;
+            _orbs[i] = orb with { Y = moved };
+        }
+    }
+
     private void Generate(RooftopTrack track)
     {
         // wait until the buildings under the whole pack have been generated

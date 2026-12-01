@@ -188,9 +188,9 @@ license wasn't on its page, its use follows the license file that came with it.
 - **Power Station Free Tileset Pixel Art** by CraftPix (`grid_day*`, `grid_night*`, with the sky
   swapped for `techy-bg.png`): <https://craftpix.net/freebies/power-station-free-tileset-pixel-art/>
 - `techy-tiles-alpha.png` and `techy-bg.png` (the Grid's tiles and sky). Source: TODO.
-- **Pixel Cyberpunk Interior** (free, v1.0.1) (`oscorp1`, `oscorp_tiles`: the lab wall, floor and
-  consoles). Source: TODO.
-- **Factory Asset v.2 - Chemical Lab** (`oscorp2`, `oscorp3`, `oscorp_tank`: the tanks).
+- `oscorp1` (the lab's back wall, pipes and chemical channel) is drawn by `build_stage_art.py`.
+- **Factory Asset v.2 - Chemical Lab** (`oscorp2`, `oscorp3`, `oscorp_tank`: the tanks; their
+  liquids turned green in the backdrop).
   Source: TODO.
 - **Seoul Subway - Free Mini Pack** v1.0.0 (`subway_tiles`, `subway2`, `subway3`,
   `subway_turnstile`, and `Audio/Sfx/TrainArrive.wav`). Free for commercial use, no attribution
@@ -234,7 +234,8 @@ is "VenomWorld" from YouTube:
 |---|---|
 | `Audio/Loops/VenomWorld.wav` | VenomWorld |
 | `Audio/Loops/Subway.wav` | The Subway |
-| `Audio/Loops/Mothership In.wav` | Oscorp Labs |
+| `Audio/Loops/Chemical Lab.wav` | Oscorp Labs |
+| `Audio/Loops/Mothership In.wav` | (kept for the secret final stage) |
 | `Audio/Loops/Tech Lab.wav` | The Grid |
 | `Audio/Loops/Underwater.wav` | Under the Bay |
 | `Audio/Loops/Action A 2099.wav` | Nueva York 2099 |
@@ -245,7 +246,9 @@ beats long (found from each song's tempo), so the rhythm carries straight on, an
 of each file are blended into what leads up to the loop start. Subway is cut at 55.8 s and Tech
 Lab at 64.5 s, before their outros. VenomWorld (39.85 s back to 4.0 s) and Mothership In
 (52.65 s back to 8.0 s) are cut where the song starts its main part over, so they loop the way
-the songs do. The run music (Action A/B,
+the songs do. Chemical Lab loops from the end of its 2 s intro (1.97 s) to right where the song
+stops (93.47 s). The
+run music (Action A/B,
 Tutorial) works the same way. The loop starts are in `Audio/GameAudio.cs`.
 
 ### Stage changes and the Grid's lightning

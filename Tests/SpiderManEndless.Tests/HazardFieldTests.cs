@@ -1111,4 +1111,41 @@ public class HazardFieldTests
         var last = events.Pending.OfType<TaskForceAdapted>().Last();
         Assert.Equal((TaskForceFocus.Ground, 1), (last.Focus, last.Level));
     }
+    [Fact]
+    public void AGridBeam_IsALaneToKeepOutOf_NotAimedAtHim_AndClearOfTheRoofsAndJumpsAhead()
+    {
+        int tried = 0, placed = 0;
+        for (ulong seed = 1; seed <= 12; seed++)
+        {
+            var stages = new StageDirector(new DeterministicRandom(seed), first: StageId.Grid);
+            var track = new RooftopTrack(new DeterministicRandom(seed), stages);
+            var runner = new Runner(track);
+            var hazards = new HazardField(new DeterministicRandom(seed)) { Stages = stages };
+            for (int step = 0; step < 40; step++)
+            {
+                for (int i = 0; i < 20; i++)
+                    track.Advance(1f / 60f);
+                tried++;
+                float? lane = hazards.PickBeamLane(track, runner, HazardField.EasyBeamWarnSeconds);
+                if (lane == null)
+                    continue;
+                placed++;
+                float top = lane.Value - Beam.HalfHeight, bottom = lane.Value + Beam.HalfHeight;
+                // not where he is
+                Assert.True(top > runner.FeetY || bottom < runner.FeetY - HazardField.RunnerHeight - HazardField.BeamClearance + 1,
+                    $"seed {seed}: aimed at him");
+                // and not across any roof ahead where he'd be running
+                double to = track.RunnerTrackX + track.Speed * (HazardField.EasyBeamWarnSeconds + Beam.FireSeconds);
+                foreach (var b in track.Buildings)
+                {
+                    if (b.EndColumn * (double)RooftopTrack.TileSize < track.RunnerTrackX || b.StartColumn * (double)RooftopTrack.TileSize > to)
+                        continue;
+                    float roof = b.TopRow * RooftopTrack.TileSize;
+                    Assert.True(top > roof || bottom < roof - HazardField.RunnerHeight, $"seed {seed}: across a roof's running lane");
+                }
+            }
+        }
+        // ...and there's usually somewhere to put one
+        Assert.True(placed > tried / 2, $"only {placed} of {tried}");
+    }
 }

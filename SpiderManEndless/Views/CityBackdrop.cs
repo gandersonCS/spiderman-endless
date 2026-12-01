@@ -224,7 +224,12 @@ public sealed class CityBackdrop
     /// Draws the skyline see-through by <paramref name="opacity"/> (for fading from one stage's
     /// backdrop into the next)
     /// </summary>
-    public void Draw(SpriteBatch spriteBatch, double scrollX, double meters, float left, float right, float opacity)
+    /// <param name="afterLayer">
+    /// Optional: called after each layer is drawn (with the layer's index and the opacity), to
+    /// draw something in between the layers (like the missile in the bay)
+    /// </param>
+    public void Draw(SpriteBatch spriteBatch, double scrollX, double meters, float left, float right, float opacity,
+        Action<int, float> afterLayer = null)
     {
         float fade = PeriodAt(meters, Start, out var current, out var next);
         if (_pixel == null)
@@ -236,12 +241,13 @@ public sealed class CityBackdrop
         // draw the current set, then the next one on top of it, see-through by how far the fade is.
         // (textures are premultiplied, so Color.White * fade fades the whole layer)
         if (fade < 1)
-            DrawSet(spriteBatch, _sets[(int)current], scrollX, left, right, Color.White * opacity);
+            DrawSet(spriteBatch, _sets[(int)current], scrollX, left, right, Color.White * opacity, afterLayer);
         if (fade > 0)
-            DrawSet(spriteBatch, _sets[(int)next], scrollX, left, right, Color.White * (fade * opacity));
+            DrawSet(spriteBatch, _sets[(int)next], scrollX, left, right, Color.White * (fade * opacity), afterLayer);
     }
 
-    private void DrawSet(SpriteBatch spriteBatch, LayerSet set, double scrollX, float left, float right, Color tint)
+    private void DrawSet(SpriteBatch spriteBatch, LayerSet set, double scrollX, float left, float right, Color tint,
+        Action<int, float> afterLayer)
     {
         float alpha = tint.A / 255f;
         var screen = new Rectangle((int)MathF.Floor(left), 0, (int)MathF.Ceiling(right - left) + 1, (int)World.Height);
@@ -263,6 +269,7 @@ public sealed class CityBackdrop
             // haze over each building layer (not the sky), so the ones further back get more of it
             if (i > 0 && set.HazePerLayer > 0)
                 spriteBatch.Draw(_pixel, screen, set.Haze * (set.HazePerLayer * alpha));
+            afterLayer?.Invoke(i, alpha);
         }
 
         if (set.HazeFinal > 0)

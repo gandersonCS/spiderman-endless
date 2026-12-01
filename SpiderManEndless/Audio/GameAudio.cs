@@ -379,7 +379,9 @@ public sealed class GameAudio
     {
         [StageId.VenomWorld] = new("VenomWorld", LoopStart: 4.0),
         [StageId.Subway] = new("Subway", LoopStart: 2.0),
-        [StageId.Oscorp] = new("Mothership In", LoopStart: 8.0),
+        // Chemical Lab: a 2 s intro, then the song loops back to 1.97 s from 93.47 s, right where it stops.
+        // (Mothership In and the Mechtopus songs are kept for the secret final stage)
+        [StageId.Oscorp] = new("Chemical Lab", LoopStart: 1.97),
         [StageId.Grid] = new("Tech Lab", LoopStart: 2.29778),
         [StageId.Underwater] = new("Underwater", LoopStart: 1.5),
         [StageId.Future] = new("Action A 2099", LoopStart: 1.08109),
