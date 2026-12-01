@@ -708,8 +708,29 @@ def pylons():
             fa[y, left] = (150, 146, 172, 255)         # lit edge
     frame = outline(Image.fromarray(fa, "RGBA"), (18, 16, 24), 255)
     save(pylon_sheet([frame], (32, 64)), "subway_stalactite.png")
-    # once one lands it sticks up out of the track
-    save(pylon_sheet([frame.transpose(Image.FLIP_TOP_BOTTOM)], (32, 64)), "subway_stalagmite.png")
+    # once one lands it smashes into a heap of rubble on the track (something to jump)
+    from PIL import ImageDraw
+    rubble = Image.new("RGBA", (40, 32))
+    draw = ImageDraw.Draw(rubble)
+    rng = np.random.default_rng(11)
+    # (center x, center y, size) of each chunk: big ones at the bottom, smaller on top
+    chunks = [(8, 26, 8), (20, 25, 10), (32, 26, 8), (13, 17, 7), (26, 17, 8), (20, 9, 6), (5, 28, 4), (36, 28, 4)]
+    for cx, cy, size in chunks:
+        sides = rng.integers(5, 8)
+        angle0 = rng.uniform(0, 2 * np.pi)
+        points = []
+        for k in range(sides):
+            angle = angle0 + 2 * np.pi * k / sides
+            r = size * rng.uniform(0.7, 1.0)
+            points.append((cx + r * np.cos(angle), cy + r * 0.8 * np.sin(angle)))
+        shade = rng.uniform(0.6, 0.9)
+        draw.polygon(points, fill=(int(118 * shade), int(112 * shade), int(140 * shade), 255))
+        # light on the upper left of each chunk
+        draw.line(points[:2], fill=(150, 146, 172, 255))
+    ra = np.array(rubble)
+    ra[31, :, 3] = np.where(ra[30, :, 3] > 0, 255, 0)            # flat on the ground
+    rubble = outline(Image.fromarray(ra, "RGBA"), (18, 16, 24), 255)
+    save(pylon_sheet([rubble], (40, 32)), "subway_rubble.png")
 
 
 def backdrops_venom():

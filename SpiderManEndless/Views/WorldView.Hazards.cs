@@ -36,7 +36,7 @@ public partial class WorldView
     private Color _spideyTint = Color.White;
 
     // short-lived effects started by events. Times are on the view's clock (_clock)
-    private enum EffectKind { HitFlash, MuzzleFlash, EssencePop, PumpkinBlast, PylonDust }
+    private enum EffectKind { HitFlash, MuzzleFlash, EssencePop, PumpkinBlast, PylonDust, RockShatter }
     private readonly record struct HazardEffect(EffectKind Kind, double X, float Y, float Start, float Seconds);
     private readonly List<HazardEffect> _effects = new();
 
@@ -47,6 +47,9 @@ public partial class WorldView
     private const float PopupScale = 0.42f;
 
     private const float HomingRadius = 3.5f;
+
+    private static readonly Color RockLight = new(150, 140, 128);
+    private static readonly Color RockDark = new(92, 84, 78);
 
     // the "task force adapting" callout
     private string _adaptText;
@@ -82,6 +85,8 @@ public partial class WorldView
                 break;
             case PylonLanded landed:
                 _effects.Add(new HazardEffect(EffectKind.PylonDust, landed.X, landed.Y, _clock, 0.4f));
+                if (landed.Shattered)
+                    _effects.Add(new HazardEffect(EffectKind.RockShatter, landed.X, landed.Y, _clock, 0.8f));
                 break;
             case RunEnded:
                 PickDeathLine();
@@ -670,6 +675,29 @@ public partial class WorldView
         var disc = _essenceArt.Disc;
         var glowOrigin = new Vector2(glow.Width / 2f, glow.Height / 2f);
         var discOrigin = new Vector2(disc.Width / 2f, disc.Height / 2f);
+
+        // a stalactite breaking on the track: chunks of rock bursting out and falling
+        foreach (var effect in _effects)
+        {
+            if (effect.Kind != EffectKind.RockShatter)
+                continue;
+            float since = _clock - effect.Start;
+            float fade = 1 - MathHelper.Clamp((since - 0.5f) / 0.3f, 0, 1);
+            var at = new Vector2((float)(effect.X - track.ScrollX), effect.Y - 14);
+            for (int i = 0; i < 12; i++)
+            {
+                uint hash = (uint)((i + 5) * 2654435761u);
+                float angle = -MathF.PI * (0.1f + 0.8f * ((hash >> 3) % 100 / 100f));    // up and out
+                float speed = 140 + (hash >> 11) % 220;
+                var p = at + new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * speed * since + new Vector2(0, 900 * since * since);
+                if (p.Y > effect.Y + 4)
+                    continue;       // fallen back onto the track
+                float size = 4 + (hash >> 19) % 7;
+                var rock = (hash & 1) == 0 ? RockLight : RockDark;
+                SpriteBatch.Draw(Stack.BlankTexture, p, null, rock * fade, since * 10 * ((hash & 2) == 0 ? 1 : -1) + i,
+                    new Vector2(0.5f), new Vector2(size, size * 0.75f), SpriteEffects.None, 0);
+            }
+        }
 
         // dust first, with normal blending (it's darker than what's behind it)
         foreach (var effect in _effects)

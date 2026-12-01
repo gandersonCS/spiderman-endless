@@ -1148,4 +1148,183 @@ public class HazardFieldTests
         // ...and there's usually somewhere to put one
         Assert.True(placed > tried / 2, $"only {placed} of {tried}");
     }
+    [Fact]
+    public void AFloatingPylon_KillsHimIfHeJumpsUpIntoIt_InsteadOfPushingHimOver()
+    {
+        var (session, runner) = Start(tick => tick >= 3 && tick < 30 ? Holding(GameAction.Jump) : default);
+        Steps(runner, 3);
+        var world = session.World;
+        double x = world.Track.RunnerTrackX + 110;
+        float roof = world.Track.RoofAt(x).Value;
+        world.Hazards.Add(new Pylon(x, roof - HazardField.HoverClearanceMin, roof, fallSeconds: 0, hovering: true));
+
+        for (int i = 0; i < 60 && world.Runner.State != RunnerState.Dead; i++)
+            runner.Step();
+        Assert.Equal(RunnerState.Dead, world.Runner.State);
+    }
+
+    [Fact]
+    public void AFloatingPylon_CanBeRunUnder()
+    {
+        var (session, runner) = Start(_ => default);
+        Steps(runner, 3);
+        var world = session.World;
+        double x = world.Track.RunnerTrackX + 150;
+        float roof = world.Track.RoofAt(x).Value;
+        world.Hazards.Add(new Pylon(x, roof - HazardField.HoverClearanceMin, roof, fallSeconds: 0, hovering: true));
+        Steps(runner, 40);
+        Assert.NotEqual(RunnerState.Dead, world.Runner.State);
+        Assert.True(world.Track.RunnerTrackX > x + 40, "He should be past it");
+    }
+
+    /// <summary>A stalactite hanging from the tunnel roof this far ahead of him</summary>
+    private static Pylon HangingStalactite(GameSession session, float ahead)
+    {
+        var world = session.World;
+        double x = world.Track.RunnerTrackX + ahead;
+        var stalactite = new Pylon(x, HazardField.StalactiteHangY, world.Track.RoofAt(x).Value, fallSeconds: 0.5f)
+        {
+            Shatters = true,
+        };
+        stalactite.IsFalling = false;
+        stalactite.IsHanging = true;
+        world.Hazards.Add(stalactite);
+        return stalactite;
+    }
+
+    [Fact]
+    public void AStalactite_HangsUntilHesClose_ThenDropsAndSmashesIntoRubbleOnTheTrack()
+    {
+        var (session, runner) = Start(_ => default);
+        Steps(runner, 3);
+        var stalactite = HangingStalactite(session, 900);
+        Steps(runner, 5);
+        Assert.True(stalactite.IsHanging);
+        Assert.False(session.World.Hazards.SpiderSenseActive);
+
+        for (int i = 0; i < 120 && stalactite.IsHanging; i++)
+            runner.Step();
+        Assert.True(stalactite.IsFalling);
+        Assert.True(session.World.Hazards.SpiderSenseActive);
+
+        Steps(runner, 40);
+        Assert.False(stalactite.IsFalling);
+        Assert.Contains(session.Events.Pending, e => e is PylonLanded { Shattered: true });
+        // a heap of rubble, still there, ahead of him, too tall to just run over
+        Assert.Contains(stalactite, session.World.Hazards.Pylons);
+        Assert.True(stalactite.X > session.World.Track.RunnerTrackX);
+        Assert.Equal(Pylon.RubbleHeight, stalactite.BodyHeight);
+        Assert.True(Pylon.RubbleHeight > HazardField.VaultReach, "he'd just get popped up onto it");
+    }
+
+    [Fact]
+    public void RunningIntoTheRubble_EndsTheRun_ButJumpingItIsFine()
+    {
+        var (session, runner) = Start(_ => default);
+        Steps(runner, 3);
+        var world = session.World;
+        double x = world.Track.RunnerTrackX + 150;
+        float roof = world.Track.RoofAt(x).Value;
+        var rubble = new Pylon(x, roof, roof, fallSeconds: 0) { Shatters = true };
+        world.Hazards.Add(rubble);
+        for (int i = 0; i < 60 && world.Runner.State != RunnerState.Dead; i++)
+            runner.Step();
+        Assert.Equal(RunnerState.Dead, world.Runner.State);
+
+        var (jumping, jumper) = Start(tick => tick >= 3 ? Holding(GameAction.Jump) : default);
+        Steps(jumper, 3);
+        var w2 = jumping.World;
+        double x2 = w2.Track.RunnerTrackX + 150;
+        float roof2 = w2.Track.RoofAt(x2).Value;
+        w2.Hazards.Add(new Pylon(x2, roof2, roof2, fallSeconds: 0) { Shatters = true });
+        Steps(jumper, 50);
+        Assert.NotEqual(RunnerState.Dead, w2.Runner.State);
+    }
+
+    [Fact]
+    public void TouchingAStalactite_EndsTheRun()
+    {
+        // (standing in for him swinging up into one hanging from the tunnel roof)
+        var (session, runner) = Start(_ => default);
+        Steps(runner, 3);
+        var world = session.World;
+        double x = world.Track.RunnerTrackX + 10;
+        float roof = world.Track.RoofAt(x).Value;
+        var stalactite = new Pylon(x, roof - 4, roof, fallSeconds: 0.5f) { Shatters = true };
+        stalactite.IsFalling = false;
+        stalactite.IsHanging = true;
+        world.Hazards.Add(stalactite);
+        runner.Step();
+        Assert.Equal(RunnerState.Dead, world.Runner.State);
+    }
+
+    [Fact]
+    public void ATrainsNose_Slopes_LikeItLooks()
+    {
+        var train = new Train(1, 1000, 352, 1, 300);
+        Assert.Equal(352 - 20, train.TopAt(1000), 1);           // the bumper
+        Assert.True(train.TopAt(1040) > train.Top);              // partway up the slope
+        Assert.Equal(train.Top, train.TopAt(1000 + Train.NoseLength + 1), 1);
+    }
+    [Fact]
+    public void AChargedPit_GetsHimIfHeComesDownOverItWithoutAWeb()
+    {
+        // (a stretch of roof standing in for the pit: he jumps, and comes down over it)
+        var (session, runner) = Start(tick => tick >= 3 && tick < 8 ? Holding(GameAction.Jump) : default);
+        Steps(runner, 3);
+        var world = session.World;
+        world.Hazards.StartMeters = double.MaxValue;
+        double left = world.Track.RunnerTrackX + 40;
+        var pit = new PitBeam(left, left + 400);
+        world.Hazards.Add(pit);
+        for (int i = 0; i < 120 && world.Runner.State != RunnerState.Dead; i++)
+            runner.Step();
+        Assert.True(pit.IsArmed);
+        Assert.True(pit.HasFired);
+        Assert.Contains(session.Events.Pending, e => e is RunEnded { Reason: RunEndReason.Zapped });
+    }
+
+    [Fact]
+    public void AChargedPit_LeavesHimAloneOnAWeb()
+    {
+        // jump, then hold for a web as he starts to come down, and swing across
+        var (session, runner) = Start(tick => tick >= 3 && tick < 6 ? Holding(GameAction.Jump)
+            : tick >= 10 && tick < 60 ? Holding(GameAction.Jump) : default);
+        Steps(runner, 3);
+        var world = session.World;
+        world.Hazards.StartMeters = double.MaxValue;
+        double left = world.Track.RunnerTrackX + 120;
+        var pit = new PitBeam(left, left + 160);
+        world.Hazards.Add(pit);
+        bool swungOverIt = false;
+        for (int i = 0; i < 70 && world.Runner.State != RunnerState.Dead; i++)
+        {
+            runner.Step();
+            swungOverIt |= pit.IsHeldOff;
+        }
+        Assert.True(swungOverIt, "he never swung over it");
+        // and once he's past, it goes off behind him anyway
+        Assert.True(pit.HasFired && pit.Harmless, "it never went off behind him");
+        Assert.False(pit.HasFired && !pit.Harmless, "it got him");
+        Assert.DoesNotContain(session.Events.Pending, e => e is RunEnded { Reason: RunEndReason.Zapped });
+    }
+    [Fact]
+    public void AChargedPit_GivesHimAMomentToChainTheNextWeb_AfterASwingRunsOut()
+    {
+        // swing, let go over the pit, then press for the next web a moment later
+        var (session, runner) = Start(tick => tick >= 3 && tick < 6 ? Holding(GameAction.Jump)
+            : tick >= 10 && tick < 40 ? Holding(GameAction.Jump)
+            : tick >= 44 && tick < 90 ? Holding(GameAction.Jump) : default);
+        Steps(runner, 3);
+        var world = session.World;
+        world.Hazards.StartMeters = double.MaxValue;
+        double left = world.Track.RunnerTrackX + 120;
+        var pit = new PitBeam(left, left + 330);
+        world.Hazards.Add(pit);
+        for (int i = 0; i < 90 && world.Runner.State != RunnerState.Dead; i++)
+            runner.Step();
+        Assert.True(pit.IsHeldOff || world.Track.RunnerTrackX > left + 300, "he never got over it");
+        Assert.False(pit.HasFired && !pit.Harmless, "it got him");
+        Assert.DoesNotContain(session.Events.Pending, e => e is RunEnded { Reason: RunEndReason.Zapped });
+    }
 }

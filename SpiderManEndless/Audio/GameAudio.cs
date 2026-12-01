@@ -378,6 +378,8 @@ public sealed class GameAudio
     private static readonly Dictionary<StageId, LoopInfo> StageTracks = new()
     {
         [StageId.VenomWorld] = new("VenomWorld", LoopStart: 4.0),
+        // Subway: after its 2 s intro the whole song plays to the very end (its ending is written
+        // to lead back in), then back to 2.0 s
         [StageId.Subway] = new("Subway", LoopStart: 2.0),
         // Chemical Lab: a 2 s intro, then the song loops back to 1.97 s from 93.47 s, right where it stops.
         // (Mothership In and the Mechtopus songs are kept for the secret final stage)

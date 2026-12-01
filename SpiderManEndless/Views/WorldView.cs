@@ -284,6 +284,7 @@ public partial class WorldView : WorldLayer
         }
         DrawInvulnerableGlow(camera, hazards, runner);
         DrawBeams(hazards, left, right);
+        DrawPitBeams(hazards, track, runner, top, bottom);
         DrawBullets(camera, hazards, track);
         DrawEffects(camera, track);
         DrawSpeedLines(track, runner, left, right, top, bottom);

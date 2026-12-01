@@ -197,8 +197,8 @@ license wasn't on its page, its use follows the license file that came with it.
   required (LICENSE.txt in the pack), credited anyway. The tunnel's station wall (`subway2`,
   `subway3`) was laid out by the script from the pack's tiles and icons.
 - `png_bg.png` (the cave tunnel behind the subway, `subway1`) and `cave_texture_nucron.png` (the
-  gravel under the track). Source: TODO. The stalactites (`subway_stalactite`,
-  `subway_stalagmite`) are drawn by the script in the cave's colors.
+  gravel under the track). Source: TODO. The stalactites (`subway_stalactite`) and
+  the rubble they leave (`subway_rubble`) are drawn by the script in the cave's colors.
 - Subway train (`subway_train`): `train_engine`, `passenger_car` and `cargo_car` GIFs by
   fivebrosstopmosyt (first frame of each). Source: TODO.
 - `Water.png` (Water+ tileset). Source: TODO. Not used in the end, kept with the originals.
@@ -243,8 +243,8 @@ is "VenomWorld" from YouTube:
 These rips play through once instead of repeating. Each .wav (32 kHz, like the run music) plays
 to the end of the file, then jumps back to just after its intro. The loop is a whole number of
 beats long (found from each song's tempo), so the rhythm carries straight on, and the last 30 ms
-of each file are blended into what leads up to the loop start. Subway is cut at 55.8 s and Tech
-Lab at 64.5 s, before their outros. VenomWorld (39.85 s back to 4.0 s) and Mothership In
+of each file are blended into what leads up to the loop start. Subway plays all the way to the end of
+the file (its ending is written to lead back in) and goes back to 2.0 s, the end of its intro. Tech Lab is cut at 64.5 s, before its outro. VenomWorld (39.85 s back to 4.0 s) and Mothership In
 (52.65 s back to 8.0 s) are cut where the song starts its main part over, so they loop the way
 the songs do. Chemical Lab loops from the end of its 2 s intro (1.97 s) to right where the song
 stops (93.47 s). The

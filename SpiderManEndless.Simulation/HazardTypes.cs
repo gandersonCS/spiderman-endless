@@ -349,10 +349,34 @@ public sealed class Pylon
     internal float StartY { get; }
     internal float Closest { get; set; } = float.MaxValue;
 
-    public HitBox Box => HitBox.Standing(X, Y, HalfWidth, Height);
+    /// <summary>
+    /// True for the subway's stalactites: they hang from the tunnel roof until he gets close, drop,
+    /// and smash into a heap of rubble on the track
+    /// </summary>
+    public bool Shatters { get; init; }
+
+    /// <summary>True while a stalactite is still hanging from the tunnel roof (deadly to swing into)</summary>
+    public bool IsHanging { get; internal set; }
+
+    /// <summary>A stalactite's height (hanging or falling), and the rubble heap it leaves (jump it)</summary>
+    public const float StalactiteHeight = 96f;
+    public const float RubbleHeight = 46f;
+
+    /// <summary>How tall it is right now</summary>
+    public float BodyHeight => !Shatters ? Height : IsFalling || IsHanging ? StalactiteHeight : RubbleHeight;
+
+    /// <summary>Lets go of the tunnel roof</summary>
+    internal void Drop()
+    {
+        IsHanging = false;
+        IsFalling = true;
+        Age = 0;
+    }
+
+    public HitBox Box => HitBox.Standing(X, Y, HalfWidth, BodyHeight);
 
     /// <summary>Y of its top (what he stands on)</summary>
-    public float Top => Y - Height;
+    public float Top => Y - BodyHeight;
 }
 
 /// <summary>
@@ -469,8 +493,31 @@ public sealed class Train
     /// <summary>Seconds since it showed up</summary>
     public float Age { get; internal set; }
 
-    /// <summary>The whole train</summary>
+    /// <summary>The whole train (the box around it; the nose slopes, see <see cref="TopAt"/>)</summary>
     public HitBox Box => new(X, Top, X + Length, GroundY);
+
+    /// <summary>How long the engine's sloping nose is, from its front to where it's full height</summary>
+    public const float NoseLength = 75f;
+
+    // the nose's height every 5 units back from the front (its sprite, a pixel at a time, at 5x)
+    private static readonly float[] NoseHeights = { 20, 20, 20, 40, 55, 60, 60, 65, 70, 75, 80, 85, 90, 90, 95, 100 };
+
+    /// <summary>
+    /// Y of the train's top at a track x: the roof, except along the engine's nose, which slopes up
+    /// from the bumper like a staircase
+    /// </summary>
+    public float TopAt(double x)
+    {
+        double along = x - X;
+        if (along >= NoseLength)
+            return Top;
+        if (along <= 0)
+            return GroundY - NoseHeights[0];
+        float f = (float)(along / 5);
+        int i = Math.Min((int)f, NoseHeights.Length - 2);
+        float h = NoseHeights[i] + (NoseHeights[i + 1] - NoseHeights[i]) * (f - i);
+        return GroundY - h;
+    }
 
     internal bool Sensed { get; set; }
     internal bool Passed { get; set; }
@@ -484,6 +531,61 @@ public sealed class Train
 /// the right, crackles for <see cref="FireSeconds"/>, and is gone. Being on the line while it's
 /// there ends the run. It moves with the screen, not the city.
 /// </summary>
+/// <summary>
+/// A charged pit in the Grid. Something down in it crackles red, so you can see it's charged. The
+/// rule: cross it on a web. Over it on a web line he's safe (the lightning can't reach up a web);
+/// coming down over it without one (a plain jump, or letting go too soon) for more than a moment,
+/// it fires straight up and gets him. Going up (the start of a jump, flying off a swing) doesn't
+/// count, and nor does just coming off a web or just hitting something (see
+/// HazardField.WebCarrySeconds): that's the time to get the next web out
+/// </summary>
+public sealed class PitBeam
+{
+    /// <summary>How long the lightning shows when it fires</summary>
+    public const float FireSeconds = 0.7f;
+
+    /// <summary>The deadly column is this much narrower than the pit on each side</summary>
+    public const float EdgeMargin = 6f;
+
+    /// <summary>
+    /// How long he can be coming down over it without a web before it fires (time to press for
+    /// the next web)
+    /// </summary>
+    public const float GraceSeconds = 0.1f;
+
+    internal PitBeam(double left, double right)
+    {
+        Left = left;
+        Right = right;
+    }
+
+    /// <summary>Track x of the pit's left and right edges</summary>
+    public double Left { get; }
+    public double Right { get; }
+
+    public double Width => Right - Left;
+
+    /// <summary>True once he's close (it shows its warning, and the spider sense goes off)</summary>
+    public bool IsArmed { get; internal set; }
+
+    /// <summary>True while he's over it on a web (it crackles under him, harmlessly)</summary>
+    public bool IsHeldOff { get; internal set; }
+
+    /// <summary>How long he's been over it without a web</summary>
+    public float Exposed { get; internal set; }
+
+    /// <summary>True once it's fired (it got him)</summary>
+    public bool HasFired { get; internal set; }
+
+    /// <summary>Seconds since it fired</summary>
+    public float SinceFired { get; internal set; }
+
+    public bool IsFiring => HasFired && SinceFired < FireSeconds;
+
+    /// <summary>True if it went off after he'd made it past (behind him)</summary>
+    public bool Harmless { get; internal set; }
+}
+
 public sealed class Beam
 {
     /// <summary>Half the height of the deadly band</summary>

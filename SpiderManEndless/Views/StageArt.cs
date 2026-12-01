@@ -208,7 +208,7 @@ public sealed class StageArt
     /// <summary>What drops from above, if it isn't the same as <see cref="Pylon"/> (the subway's stalactites)</summary>
     public PylonArt DroppedPylon { get; init; }
 
-    /// <summary>What a dropped one looks like once it has landed, if that's different (stalactites stick up out of the track)</summary>
+    /// <summary>What a dropped one looks like once it has landed, if that's different (stalactites smash into rubble)</summary>
     public PylonArt LandedPylon { get; init; }
 
     /// <summary>The title card's color</summary>
@@ -249,7 +249,7 @@ public sealed class StageArt
     {
         if (!pylon.WasDropped)
             return Pylon;
-        if (!pylon.IsFalling && LandedPylon != null)
+        if (!pylon.IsFalling && !pylon.IsHanging && LandedPylon != null)
             return LandedPylon;
         return DroppedPylon ?? Pylon;
     }
@@ -348,8 +348,8 @@ public sealed class StageArt
                 },
                 Soldier = taskForce,
                 Pylon = Pylon32("subway_turnstile"),
-                DroppedPylon = new PylonArt(Load("subway_stalactite"), 32, 64, 1f),
-                LandedPylon = new PylonArt(Load("subway_stalagmite"), 32, 64, 1f),
+                DroppedPylon = new PylonArt(Load("subway_stalactite"), 32, 64, 1.5f),
+                LandedPylon = new PylonArt(Load("subway_rubble"), 40, 32, 1.5f),
                 Theme = new Color(255, 210, 40),
                 LiveRail = true,
                 Train = Load("subway_train"),

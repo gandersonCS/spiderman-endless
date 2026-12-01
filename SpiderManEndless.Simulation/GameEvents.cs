@@ -134,7 +134,8 @@ public sealed record AttackBlocked(long Tick, double X, float Y) : GameEvent(Tic
 public sealed record EnemyExploded(long Tick, double X, float Y, int Essence) : GameEvent(Tick);
 
 /// <summary>A falling pylon hit the roof at (X, Y) (its bottom center)</summary>
-public sealed record PylonLanded(long Tick, double X, float Y) : GameEvent(Tick);
+/// <param name="Shattered">True if it broke apart on landing (the subway's stalactites)</param>
+public sealed record PylonLanded(long Tick, double X, float Y, bool Shattered = false) : GameEvent(Tick);
 
 /// <summary>A pumpkin bomb went off at (X, Y)</summary>
 public sealed record PumpkinExploded(long Tick, double X, float Y) : GameEvent(Tick);

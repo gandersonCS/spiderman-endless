@@ -405,6 +405,8 @@ public sealed class HazardField
     private readonly List<Pylon> _pylons = new();
     private readonly List<PumpkinBomb> _pumpkins = new();
     private readonly List<Beam> _beams = new();
+    private readonly List<PitBeam> _pitBeams = new();
+    private double _lastPitConsidered = double.MinValue;
     private readonly List<Train> _trains = new();
     private int _nextId;
     private float _spawnIn = EasySpawnSeconds;
@@ -427,6 +429,9 @@ public sealed class HazardField
 
     /// <summary>The Grid's lightning beams (warning, or firing)</summary>
     public IReadOnlyList<Beam> Beams => _beams;
+
+    /// <summary>The Grid's charged pits ahead</summary>
+    public IReadOnlyList<PitBeam> PitBeams => _pitBeams;
     public IReadOnlyList<Train> Trains => _trains;
 
     /// <summary>
@@ -636,6 +641,7 @@ public sealed class HazardField
         UpdatePumpkins(track, runner, essence, events, tick, dt, scrollDelta);
         _essence = essence;
         UpdateBeams(track, runner, essence, events, tick, dt);
+        UpdatePitBeams(track, runner, events, tick, dt, alive && track.IsScrolling && meters >= StartMeters);
         UpdateTrains(track, runner, essence, events, tick, dt);
 
         if (runner.State == RunnerState.Dead)
@@ -696,6 +702,7 @@ public sealed class HazardField
         _bullets.Clear();
         _trains.Clear();
         _beams.Clear();
+        _pitBeams.Clear();
         _hasLastScroll = false;
         SpiderSenseActive = false;
         SpiderSenseSeconds = 0;
@@ -804,7 +811,7 @@ public sealed class HazardField
         track.ClearPlatforms();
         foreach (var pylon in _pylons)
         {
-            if (!pylon.IsFalling)
+            if (!pylon.IsFalling && !pylon.IsHanging)
                 track.AddPlatform(new Platform(pylon.X - Pylon.HalfWidth, pylon.X + Pylon.HalfWidth, pylon.Top));
         }
 
@@ -842,9 +849,8 @@ public sealed class HazardField
             SpawnKind.Flyer => TrySpawnFlyer(track, d),
             SpawnKind.GroundPylon => !TrainComing(track) && TrySpawnGroundPylon(track),
             SpawnKind.FallingPylon => !TrainComing(track) && TrySpawnFallingPylon(track, runner, d, events, tick),
-            SpawnKind.PumpkinBomb => profile.Beams
-                ? TrySpawnBeam(track, runner, d, events, tick)
-                : TrySpawnPumpkin(track, runner, d, events, tick),
+            // the Grid has its charged pits instead (the beams across the screen are kept for later)
+            SpawnKind.PumpkinBomb => !profile.Beams && TrySpawnPumpkin(track, runner, d, events, tick),
             SpawnKind.Train => TrySpawnTrain(track, runner, d, events, tick),
             _ => false,
         };
@@ -1010,8 +1016,31 @@ public sealed class HazardField
     /// Only while he's running on a roof (so the prediction is right and he can still jump or
     /// swing), and only where it lands on screen
     /// </summary>
+    /// <summary>Y of a hanging stalactite's tip (its root is up off the top of the screen)</summary>
+    public const float StalactiteHangY = Pylon.StalactiteHeight - 6;
+
     private bool TrySpawnFallingPylon(RooftopTrack track, Runner runner, float d, EventQueue<GameEvent> events, long tick)
     {
+        // the subway: a stalactite hanging from the tunnel roof ahead, there to see as it comes.
+        // It stops him swinging up high, and drops when he gets near, landing just in front of
+        // him as a heap of rubble to jump
+        if (Profile.ShatteringDrops)
+        {
+            if (CountThreats() >= MaxThreats)
+                return false;
+            double at = SpawnX(track);
+            if (DropSpot(track, at) is not float floor || GroundClutterNear(at, Pylon.HalfWidth * 6))
+                return false;
+            var stalactite = new Pylon(at, StalactiteHangY, floor, Lerp(EasyPylonFallSeconds, HardPylonFallSeconds, d))
+            {
+                Shatters = true,
+            };
+            stalactite.IsFalling = false;
+            stalactite.IsHanging = true;
+            _pylons.Add(stalactite);
+            return true;
+        }
+
         // not while he's already dealing with something else, or mid-swing (his speed changes
         // through a swing, so where he'll be can't be predicted)
         if (CountThreats() >= MaxThreats || runner.State == RunnerState.Swinging)
@@ -1030,7 +1059,7 @@ public sealed class HazardField
         if (DropSpot(track, target) is not float roof || GroundClutterNear(target, Pylon.HalfWidth * 6))
             return false;
 
-        _pylons.Add(new Pylon(target, DropStartY, roof, seconds));
+        _pylons.Add(new Pylon(target, DropStartY, roof, seconds) { Shatters = Profile.ShatteringDrops });
         events.Raise(new SpiderSenseTriggered(tick, ThreatKind.FallingPylon));
         return true;
     }
@@ -1166,6 +1195,123 @@ public sealed class HazardField
     }
 
     internal void Add(Beam beam) => _beams.Add(beam);
+    internal void Add(PitBeam pit) => _pitBeams.Add(pit);
+
+    // ---- charged pits (the Grid) ----
+
+    /// <summary>The chance a pit in the Grid is charged, early on and at the hardest</summary>
+    public const float EasyPitChargeChance = 0.3f;
+    public const float HardPitChargeChance = 0.6f;
+
+    /// <summary>Only pits at least this wide get charged (a jump clears anything narrower too fast)</summary>
+    public const int MinChargedPitTiles = 4;
+
+    /// <summary>
+    /// For this long after he was on a web (the swing ran out, or he let go to chain the next
+    /// one), or after he hit something or bounced off it in the air, coming down over a charged
+    /// pit doesn't count yet: time to get the next web out. A plain jump never gets this
+    /// </summary>
+    public const float WebCarrySeconds = 0.45f;
+
+    private float _sinceOnWeb = float.MaxValue;
+
+    /// <summary>How far ahead of a charged pit he is when its warning starts</summary>
+    public const float PitWarnDistance = 360f;
+
+    private void UpdatePitBeams(RooftopTrack track, Runner runner, EventQueue<GameEvent> events, long tick, float dt, bool active)
+    {
+        // charge some of the pits coming up (each one is decided once, as it comes into view)
+        double horizon = track.ScrollX + World.Width + 120;
+        var buildings = track.Buildings;
+        for (int i = 0; i + 1 < buildings.Count; i++)
+        {
+            double left = buildings[i].EndColumn * (double)RooftopTrack.TileSize;
+            double right = buildings[i + 1].StartColumn * (double)RooftopTrack.TileSize;
+            if (right - left < MinChargedPitTiles * RooftopTrack.TileSize || left <= _lastPitConsidered || left > horizon)
+                continue;
+            _lastPitConsidered = left;
+            if (!active || Stages == null)
+                continue;
+            double meters = track.MetersAt(left);
+            if (!Stages.ProfileAt(meters).Beams || Stages.IsCalm(meters) || Stages.IsCalm(track.MetersAt(right)))
+                continue;
+            float chance = Lerp(EasyPitChargeChance, HardPitChargeChance, DifficultyAt(meters));
+            if (_random.Chance(chance))
+                _pitBeams.Add(new PitBeam(left, right));
+        }
+
+        bool alive = runner.State != RunnerState.Dead;
+        double front = track.RunnerTrackX + RunnerHalfWidth;
+        if (runner.State == RunnerState.Swinging)
+            _sinceOnWeb = 0;
+        else if (runner.State == RunnerState.Running)
+            _sinceOnWeb = float.MaxValue;       // a fresh jump starts with nothing carried over
+        else
+            _sinceOnWeb += dt;
+        for (int i = 0; i < _pitBeams.Count; i++)
+        {
+            var pit = _pitBeams[i];
+            if (pit.Right < track.ScrollX - 100 && !pit.IsFiring)
+            {
+                _pitBeams.RemoveAt(i--);
+                continue;
+            }
+            if (pit.HasFired)
+            {
+                pit.SinceFired += dt;
+                continue;
+            }
+
+            // he's coming up on it: the warning (and the spider sense, once)
+            if (!pit.IsArmed && alive && pit.Left - front <= PitWarnDistance && pit.Right > track.RunnerTrackX)
+            {
+                pit.IsArmed = true;
+                events.Raise(new SpiderSenseTriggered(tick, ThreatKind.Beam));
+            }
+
+            pit.IsHeldOff = false;
+            if (!alive)
+                continue;
+            var lethal = LethalBox(track, runner);
+
+            // he's made it past: it goes off behind him anyway (so you see what you got away from)
+            if (pit.IsArmed && lethal.Left >= pit.Right - PitBeam.EdgeMargin)
+            {
+                pit.HasFired = true;
+                pit.Harmless = true;
+                events.Raise(new BeamFired(tick, World.Height));
+                continue;
+            }
+
+            bool over = lethal.Right > pit.Left + PitBeam.EdgeMargin && lethal.Left < pit.Right - PitBeam.EdgeMargin;
+            if (!over)
+                continue;
+
+            // on a web: safe
+            if (runner.State == RunnerState.Swinging)
+            {
+                pit.IsHeldOff = true;
+                pit.Exposed = 0;
+                continue;
+            }
+
+            // still going up (a jump, or flying off the end of a swing): that's the time he has
+            // to get a web out (a web can only go out once he's starting to come down). Just off
+            // a web, or just after hitting something: a moment more
+            if (runner.VelocityY < 0 || _sinceOnWeb < WebCarrySeconds)
+                continue;
+
+            // coming down over it without a web, for more than a moment: it fires
+            pit.Exposed += dt;
+            if (pit.Exposed >= PitBeam.GraceSeconds && !IsInvulnerable)
+            {
+                pit.HasFired = true;
+                events.Raise(new BeamFired(tick, World.Height));
+                Kill(track, runner, RunEndReason.Zapped, track.RunnerTrackX, runner.FeetY - RunnerHeight / 2);
+                alive = false;
+            }
+        }
+    }
 
     private void UpdateBeams(RooftopTrack track, Runner runner, EssenceField essence, EventQueue<GameEvent> events,
         long tick, float dt)
@@ -1394,6 +1540,7 @@ public sealed class HazardField
             if (attacked)
             {
                 runner.AttackLanded();
+                _sinceOnWeb = 0;
                 Defeat(enemy, events, tick);
                 continue;
             }
@@ -1408,6 +1555,7 @@ public sealed class HazardField
                 runner.AutoAttack(AttackKind.AirKick);
                 Defeat(enemy, events, tick);
                 runner.BounceOff(track);
+                _sinceOnWeb = 0;
                 continue;
             }
 
@@ -1463,6 +1611,7 @@ public sealed class HazardField
             if (overTheTop || runner.Attack == AttackKind.SwingKick)
             {
                 runner.AttackLanded();
+                _sinceOnWeb = 0;
                 Defeat(enemy, events, tick, shieldBroken: true);
                 return false;
             }
@@ -1482,6 +1631,7 @@ public sealed class HazardField
             && runner.FeetY <= shield.Top + ShieldBounceReach)
         {
             runner.BounceOff(track);
+            _sinceOnWeb = 0;
             return false;
         }
 
@@ -1839,6 +1989,15 @@ public sealed class HazardField
         foreach (var pylon in _pylons)
         {
             pylon.Age += dt;
+
+            // a hanging stalactite lets go when he's close enough that it lands just ahead of him
+            if (pylon.IsHanging && runner.State != RunnerState.Dead
+                && track.RunnerTrackX + MathF.Max(1f, track.Speed) * (pylon.FallSeconds + PylonLandsAheadSeconds) >= pylon.X)
+            {
+                pylon.Drop();
+                events.Raise(new SpiderSenseTriggered(tick, ThreatKind.FallingPylon));
+            }
+
             bool wasFalling = pylon.IsFalling;
 
             if (pylon.IsFalling)
@@ -1859,7 +2018,7 @@ public sealed class HazardField
 
             bool landed = wasFalling && !pylon.IsFalling;
             if (landed)
-                events.Raise(new PylonLanded(tick, pylon.X, pylon.Y));
+                events.Raise(new PylonLanded(tick, pylon.X, pylon.Y, pylon.Shatters));
 
             if (runner.State == RunnerState.Dead)
                 continue;
@@ -1869,11 +2028,12 @@ public sealed class HazardField
             bool touching = LethalBox(track, runner).Overlaps(pylon.Box);
 
             // the top is solid (he lands and runs on it, see RooftopTrack.Platforms)
-            bool onTop = !wasFalling && runner.FeetY <= pylon.Top + Runner.StepTolerance;
+            bool onTop = !wasFalling && !pylon.IsHanging && runner.FeetY <= pylon.Top + Runner.StepTolerance;
 
             // ran into the side of a landed pylon near its top, or just after landing in front of
-            // it with no time to jump: pop him up onto it instead
-            if (touching && !wasFalling && !onTop
+            // it with no time to jump: pop him up onto it instead. Not a floating one (Oscorp's):
+            // they're for going under or over, and touching one anywhere but its top is deadly
+            if (touching && !wasFalling && !onTop && !pylon.IsHovering && !pylon.IsHanging
                 && (runner.FeetY <= pylon.Top + VaultReach || _groundedSeconds < VaultAfterLandingSeconds))
             {
                 runner.VaultOnto(track, pylon.Top);
@@ -1892,6 +2052,7 @@ public sealed class HazardField
             if (landed)
                 CloseCall(pylon.Closest, pylon.X, pylon.Top, track, runner, essence, events, tick);
         }
+
     }
 
     // ================================================================================
@@ -2024,6 +2185,12 @@ public sealed class HazardField
         return true;
     }
 
+    /// <summary>
+    /// How far below the slope of a train's nose his feet can be (in the air) and still climb on
+    /// instead of being hit
+    /// </summary>
+    public const float NoseClimbReach = 40f;
+
     private void UpdateTrains(RooftopTrack track, Runner runner, EssenceField essence, EventQueue<GameEvent> events,
         long tick, float dt)
     {
@@ -2039,10 +2206,15 @@ public sealed class HazardField
             var lethal = LethalBox(track, runner);
             bool onTop = runner.FeetY <= train.Top + Runner.StepTolerance;
 
-            if (lethal.Overlaps(box) && !onTop)
+            // the engine's nose slopes up like a staircase: he only hits what's actually there
+            float shapeTop = train.TopAt(lethal.Right);
+            bool hit = lethal.Overlaps(box) && lethal.Bottom > shapeTop;
+            if (hit && !onTop)
             {
-                // caught the front just below the roof: pop him up onto it (like a pylon)
-                if (runner.FeetY <= train.Top + VaultReach)
+                // came down on the slope, or caught the front just below the roof: up onto it
+                // (like climbing it). Only running straight into it on the track is deadly
+                bool airborne = runner.State != RunnerState.Running;
+                if (runner.FeetY <= train.Top + VaultReach || (airborne && runner.FeetY <= shapeTop + NoseClimbReach))
                 {
                     runner.VaultOnto(track, train.Top);
                     continue;
@@ -2243,7 +2415,7 @@ public sealed class HazardField
         foreach (var pylon in _pylons)
         {
             if (pylon.IsFalling)
-                Consider(pylon.X, pylon.Y - Pylon.Height / 2, pylon.FallProgress);
+                Consider(pylon.X, pylon.Y - pylon.BodyHeight / 2, pylon.FallProgress);
         }
         foreach (var beam in _beams)
         {

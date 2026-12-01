@@ -81,6 +81,9 @@ public sealed record StageProfile
     /// <summary>True if it has lightning beams instead of pumpkin bombs (the Grid)</summary>
     public bool Beams { get; init; }
 
+    /// <summary>What drops from above breaks apart when it lands (the subway's stalactites)</summary>
+    public bool ShatteringDrops { get; init; }
+
     /// <summary>True if falling pylons and pumpkin bombs can show up from the very start of the stage</summary>
     public bool EverythingFromStart { get; init; }
 
@@ -237,6 +240,7 @@ public sealed class StageDirector
             RooftopSoldierWeight = 0, FlyerWeight = 0, PumpkinWeight = 0,
             GroundPylonWeight = 1.3f, FallingPylonWeight = 1.6f, TrainWeight = 1.4f,
             EverythingFromStart = true,
+            ShatteringDrops = true,
         },
 
         // one long lab floor, no gaps at all, packed with soldiers (lots of shields), pumpkin bombs

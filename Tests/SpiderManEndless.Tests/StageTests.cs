@@ -253,4 +253,30 @@ public class StageTests
         // and the stage after it is one the Grid leads to
         Assert.Contains(stages.NextStage, StageDirector.ExitsFrom(StageId.Grid));
     }
+    [Fact]
+    public void JumpingOntoATrainsSlopingNose_ClimbsOnInsteadOfHittingIt()
+    {
+        // a jump from anywhere that comes down on (or over) the engine's sloping nose, short of
+        // clearing its roof: he ends up on top, not dead. (Jumping so early that he lands on the
+        // track and runs into the front is still deadly)
+        int climbed = 0;
+        for (int start = 0; start < 40; start++)
+        {
+            var session = new GameSession(1);
+            var world = session.World;
+            world.Hazards.StartMeters = double.MaxValue;
+            float ground = world.Track.RoofAt(world.Track.RunnerTrackX).Value;
+            world.Hazards.Add(new Train(world.Hazards.NextId(), world.Track.RunnerTrackX + 150 + start * 10, ground, 1, 300));
+            var runner = new SessionRunner(session);
+            int jumpAt = 2;
+            runner.AddPlayer(new PlayerId(1), new DelegateCommandSource(tick =>
+                tick >= jumpAt && tick < jumpAt + 30 ? new PlayerCommand { Actions = default(ActionSet).With(GameAction.Jump) } : default));
+            for (int i = 0; i < 90 && world.Runner.State != RunnerState.Dead; i++)
+                runner.Step();
+            if (world.Runner.State != RunnerState.Dead)
+                climbed++;
+
+        }
+        Assert.True(climbed == 40, $"died on {40 - climbed} of 40 jumps that came down on the nose");
+    }
 }
