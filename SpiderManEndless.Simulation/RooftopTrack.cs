@@ -241,7 +241,7 @@ public sealed class RooftopTrack
     internal void Resume()
     {
         double here = RunnerTrackX;
-        double target = here;
+        double target = double.NaN;
         foreach (var building in _buildings)
         {
             double inset = building.StartColumn * (double)TileSize + SafeInsetTiles * TileSize;
@@ -252,6 +252,26 @@ public sealed class RooftopTrack
                 target = spawn;
                 break;
             }
+        }
+
+        // no roof that long (the Grid's buildings are narrow): the roomiest roof ahead instead, a
+        // tile in from its edge. Never left hanging over a gap
+        if (double.IsNaN(target))
+        {
+            double best = -1;
+            foreach (var building in _buildings)
+            {
+                double start = building.StartColumn * (double)TileSize + TileSize;
+                double end = building.EndColumn * (double)TileSize - TileSize;
+                double spawn = Math.Max(here, start);
+                if (end - spawn > best)
+                {
+                    best = end - spawn;
+                    target = spawn;
+                }
+            }
+            if (double.IsNaN(target))
+                target = here;
         }
 
         double newScroll = target - RunnerX;

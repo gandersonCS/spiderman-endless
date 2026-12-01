@@ -152,4 +152,24 @@ public class RooftopTrackTests
                 Assert.True(window.Row >= building.TopRow + 2);
             }
     }
+    [Fact]
+    public void AContinueInTheGrid_PutsHimOnARoof_EvenThoughTheRoofsAreShort()
+    {
+        // the Grid's buildings are narrower than the usual runway: he still comes back on a roof,
+        // never over a gap
+        for (ulong seed = 1; seed <= 20; seed++)
+        {
+            var stages = new StageDirector(new DeterministicRandom(seed), first: StageId.Grid);
+            var track = new RooftopTrack(new DeterministicRandom(seed), stages);
+            for (int i = 0; i < 60 * 25; i++)
+                track.Advance(Dt);
+            for (int k = 0; k < 5; k++)
+            {
+                track.Resume();
+                Assert.True(track.RoofAt(track.RunnerTrackX).HasValue, $"seed {seed}: over a gap after a continue");
+                for (int i = 0; i < 37; i++)
+                    track.Advance(Dt);
+            }
+        }
+    }
 }

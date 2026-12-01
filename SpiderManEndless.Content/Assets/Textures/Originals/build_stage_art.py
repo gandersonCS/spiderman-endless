@@ -982,6 +982,60 @@ def transitions():
             sheet.alpha_composite(cell.rotate(-90, expand=True), (col * 175, row * 100))
     save(sheet, "grid_beam.png")
 
+    # the portal to VenomWorld: the same machine, its light turned red
+    def redden(r, g, b):
+        h, l, sat = colorsys.rgb_to_hls(r, g, b)
+        if 0.45 < h < 0.75 and sat > 0.2:
+            return colorsys.hls_to_rgb(0.99, l, min(1, sat * 1.05))
+        return r, g, b
+    save(recolor(load(os.path.join(OUT, "portal.png")), redden), "portal_red.png")
+
+    # the tentacles that drag him through (tentacle4.png: 5 of them, 120x96 cells, base at the
+    # bottom): black symbiote ones for VenomWorld, and robotic blue spider legs for 2099
+    tentacles = arr(load(os.path.join(HERE, "tentacle4.png")))
+    lum = tentacles[..., :3].astype(np.float32).mean(axis=2) / 255
+    visible = tentacles[..., 3] > 0
+    lum = lum / max(1e-3, lum[visible].max())
+
+    black_t = tentacles.copy()
+    shade = (0.08 + 0.32 * lum ** 1.5)[..., None]
+    black_t[..., :3] = np.clip(np.array([150, 140, 190]) * shade, 0, 255)
+    save(outline(img(black_t), (90, 20, 30), 110, cell=(120, 96)), "tentacles_symbiote.png")
+
+    tech = tentacles.copy()
+    ramp = np.array([16, 26, 58]) + (np.array([96, 140, 205]) - np.array([16, 26, 58])) * lum[..., None] ** 1.4
+    tech[..., :3] = np.clip(ramp, 0, 255)
+    # segments: a dark joint every 10 pixels down its length, with a cyan light on it
+    rows = np.arange(tech.shape[0])[:, None]
+    joint = (rows % 10 < 2) & visible
+    tech[joint, :3] = (18, 28, 52)
+    light = (rows % 10 == 5) & visible & (lum > 0.45)
+    tech[light, :3] = (120, 255, 255)
+    save(outline(img(tech), (10, 20, 40), 200, cell=(120, 96)), "tentacles_tech.png")
+
+    # the missile in the bay (Originals/Missile, 8 frames of its engine lighting): stood on end,
+    # nose up, cropped to the same box, 8 across
+    frames = []
+    for i in range(8):
+        f = arr(load(os.path.join(HERE, "Missile", f"missile_{i}.png")))
+        if f.shape[2] == 3:
+            f = np.dstack([f, np.full(f.shape[:2], 255, np.uint8)])
+        white = np.all(f[..., :3] == 255, axis=2)
+        f[white] = 0
+        frames.append(f)
+    union = np.zeros(frames[0].shape[:2], bool)
+    for f in frames:
+        union |= f[..., 3] > 0
+    ys, xs = np.nonzero(union)
+    box = (xs.min(), ys.min(), xs.max() + 1, ys.max() + 1)
+    upright = [img(f).crop(box).rotate(90, expand=True) for f in frames]
+    w, h = upright[0].size
+    sheet = Image.new("RGBA", (w * 8, h))
+    for i, f in enumerate(upright):
+        sheet.alpha_composite(f, (i * w, 0))
+    save(sheet, "missile.png")
+    print("missile frame", w, h)
+
 
 if __name__ == "__main__":
     tiles_future()

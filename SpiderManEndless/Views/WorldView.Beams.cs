@@ -19,6 +19,7 @@ public partial class WorldView
     private const float BeamCellMiddle = 48;
 
     private static readonly Color BeamColor = new(120, 240, 255);
+    private static readonly Color WarnColor = new(255, 40, 40);
 
     private void DrawBeams(HazardField hazards, float left, float right)
     {
@@ -30,15 +31,19 @@ public partial class WorldView
             float y = MathF.Round(beam.Y);
             if (!beam.IsFiring)
             {
-                // the warning: a dashed line across the screen, flickering faster as it's about to go
+                // the warning: a red band right across the screen where the beam will be, with a
+                // bold dashed line down its middle, flashing faster as it's about to fire
                 float ready = Math.Clamp(beam.Age / beam.WarnSeconds, 0f, 1f);
-                float flicker = 0.55f + 0.45f * MathF.Sin(_clock * (14 + 30 * ready));
-                var color = BeamColor * ((0.25f + 0.5f * ready) * flicker);
-                for (float x = left; x < right; x += 22)
-                    Fill(new RectangleF(x, y - 1, 12, 2), color);
-                Fill(new RectangleF(left, y - Beam.HalfHeight, right - left, Beam.HalfHeight * 2), BeamColor * (0.06f + 0.1f * ready));
+                float flicker = 0.6f + 0.4f * MathF.Sin(_clock * (12 + 34 * ready));
+                Fill(new RectangleF(left, y - Beam.HalfHeight - 4, right - left, Beam.HalfHeight * 2 + 8),
+                    WarnColor * ((0.16f + 0.22f * ready) * flicker));
+                Fill(new RectangleF(left, y - Beam.HalfHeight - 5, right - left, 2), WarnColor * (0.7f * flicker));
+                Fill(new RectangleF(left, y + Beam.HalfHeight + 3, right - left, 2), WarnColor * (0.7f * flicker));
+                float scroll = _clock * 160 % 30;
+                for (float x = left - 30 + scroll; x < right; x += 30)
+                    Fill(new RectangleF(MathF.Round(x), y - 2, 16, 4), Color.Lerp(WarnColor, Color.White, ready * 0.5f) * flicker);
                 // the emitter at the right edge, charging
-                Fill(new RectangleF(right - 10, y - 8, 10, 16), Color.Lerp(BeamColor, Color.White, ready) * (0.6f + 0.4f * flicker));
+                Fill(new RectangleF(right - 14, y - 12, 14, 24), Color.Lerp(WarnColor, Color.White, ready) * (0.7f + 0.3f * flicker));
                 continue;
             }
 

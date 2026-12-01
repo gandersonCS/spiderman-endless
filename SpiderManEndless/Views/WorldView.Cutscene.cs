@@ -156,9 +156,10 @@ public partial class WorldView
         Vector2 anchorA, anchorB, pullTo;
         if (up)
         {
-            anchorA = new Vector2(ground.X - 60, -30);
-            anchorB = new Vector2(ground.X + 90, -30);
-            pullTo = ground + new Vector2(0, 8);
+            // up and ahead: he goes out diagonally
+            anchorA = new Vector2(ground.X + 170, -30);
+            anchorB = new Vector2(ground.X + 290, -20);
+            pullTo = ground + new Vector2(-40, 8);
         }
         else if (down)
         {
@@ -172,12 +173,19 @@ public partial class WorldView
             anchorB = new Vector2(World.Width + 40, ground.Y - 110);
             pullTo = ground + new Vector2(-80, 0);
         }
-        var vanish = kind == TransitionKind.ZipIntoBuilding ? new Vector2(610, 175) : new Vector2(660, 150);
+        var vanish = kind == TransitionKind.ZipIntoBuilding ? TowerWindow : new Vector2(660, 150);
+        if (kind == TransitionKind.ZipIntoBuilding)
+        {
+            // webs up at the tower's face beside the window he's going through
+            anchorA = TowerWindow + new Vector2(-24, -40);
+            anchorB = TowerWindow + new Vector2(24, -50);
+            pullTo = ground + new Vector2(-50, 4);
+        }
 
         if (t < S)
         {
             if (kind == TransitionKind.ZipIntoBuilding)
-                DrawDistantTower(vanish, Phase(t, 0.2f, 0.9f), t >= S - 0.12f);
+                DrawOscorpTower(Phase(t, 0, 0.6f), t >= TowerCrashAt ? t - TowerCrashAt : -1);
 
             if (t < PlantEnd)
             {
@@ -207,9 +215,22 @@ public partial class WorldView
             Vector2 at;
             float scale = 1;
             if (up)
-                at = Vector2.Lerp(pullTo, new Vector2(ground.X + 40, -140), fly * fly);
+                at = Vector2.Lerp(pullTo, new Vector2(ground.X + 460, -160), fly * fly);
             else if (down)
                 at = Vector2.Lerp(pullTo, new Vector2(ground.X + 260, World.Height + 160), fly * fly);
+            else if (kind == TransitionKind.ZipIntoBuilding)
+            {
+                // a swing up at the window, feet first: an arc, getting smaller as he gets there
+                float e = Smooth(Phase(t, PullEnd, TowerCrashAt));
+                at = Vector2.Lerp(pullTo, vanish, e) + new Vector2(-60 * MathF.Sin(MathF.PI * e), 40 * MathF.Sin(MathF.PI * e));
+                scale = MathHelper.Lerp(1f, 0.55f, e);
+                if (t >= TowerCrashAt)
+                {
+                    // through the glass and gone
+                    _cutsceneSpidey = vanish;
+                    return;
+                }
+            }
             else
             {
                 at = Vector2.Lerp(pullTo, vanish, Smooth(fly));
@@ -223,7 +244,7 @@ public partial class WorldView
                 DrawWeb(at + HandsBack * scale, Vector2.Lerp(at, anchorA, 0.5f), a);
                 DrawWeb(at + HandsBack * scale, Vector2.Lerp(at, anchorB, 0.5f), a);
             }
-            DrawZipTrail(at, up ? new Vector2(0, 1) : down ? new Vector2(-0.6f, -1) : new Vector2(-1, 0.2f), scale, fly);
+            DrawZipTrail(at, up ? new Vector2(-0.8f, 1) : down ? new Vector2(-0.6f, -1) : new Vector2(-1, 0.2f), scale, fly);
             DrawPose(FlipFrame(t), at, scale);
             _cutsceneSpidey = at;
             return;
@@ -245,13 +266,17 @@ public partial class WorldView
         SpiderFrames.Frame frame;
         if (up)
         {
-            // shoots up from below, tops out, drops onto the roof
+            // shoots up diagonally from below and behind, tops out, drops onto the roof
             float peak = 110;
             float rise = 0.55f;
             if (a2 < rise)
-                pos = new Vector2(ground.X - 30 + 30 * a2, MathHelper.Lerp(World.Height + 100, peak, Smooth(a2 / rise)));
+            {
+                float r = Smooth(a2 / rise);
+                pos = new Vector2(MathHelper.Lerp(ground.X - 260, ground.X - 20, r), MathHelper.Lerp(World.Height + 100, peak, r));
+            }
             else
-                pos = new Vector2(ground.X, MathHelper.Lerp(peak, ground.Y, Phase(a2, rise, 1) * Phase(a2, rise, 1)));
+                pos = new Vector2(MathHelper.Lerp(ground.X - 20, ground.X, Phase(a2, rise, 1)),
+                    MathHelper.Lerp(peak, ground.Y, Phase(a2, rise, 1) * Phase(a2, rise, 1)));
             frame = a2 < rise * 0.8f ? FlipFrame(t) : a2 < rise + 0.1f ? SpiderFrames.Apex : SpiderFrames.Falling;
         }
         else if (down)
@@ -263,13 +288,16 @@ public partial class WorldView
         else
         {
             // flies in out of the distance, growing, and comes down on the roof
-            var from = kind == TransitionKind.ZipIntoBuilding ? new Vector2(140, -60) : new Vector2(640, 140);
+            var from = kind == TransitionKind.ZipIntoBuilding ? new Vector2(-40, 120) : new Vector2(640, 140);
             float e = Smooth(a2);
             pos = Vector2.Lerp(from, ground, e) + new Vector2(0, -90 * MathF.Sin(MathF.PI * e) * (kind == TransitionKind.ZipIntoBuilding ? 0 : 1));
             s2 = kind == TransitionKind.ZipIntoBuilding ? 1 : MathHelper.Lerp(0.12f, 1f, e);
             frame = a2 < 0.75f ? FlipFrame(t) : SpiderFrames.Falling;
             if (kind == TransitionKind.ZipIntoBuilding)
-                DrawGlassShards(t - S);
+            {
+                // in through the lab's window on the left, glass bursting in with him
+                DrawGlassBurst(new Vector2(0, 150), new Vector2(1, 0.2f), t - S, 1);
+            }
         }
         DrawPose(frame, pos, s2);
         _cutsceneSpidey = pos;
@@ -288,45 +316,70 @@ public partial class WorldView
         }
     }
 
-    /// <summary>The Oscorp tower off in the distance he zips toward (it lights up as he arrives)</summary>
-    private void DrawDistantTower(Vector2 at, float appear, bool impact)
+    // ---- Oscorp tower (NY -> Oscorp, like Spider-Man Unlimited: swing up and crash in a window) ----
+
+    /// <summary>The window he goes through (screen), up on the tower's face</summary>
+    private static readonly Vector2 TowerWindow = new(560, 150);
+
+    /// <summary>When he hits the glass</summary>
+    private const float TowerCrashAt = 1.32f;
+
+    private static readonly Color TowerBody = new(30, 40, 54);
+    private static readonly Color TowerGlass = new(96, 150, 190);
+
+    /// <summary>
+    /// The Oscorp tower rising up in the middle distance on the right: glass floors and a green
+    /// sign, with the window he's aiming at. It shatters when he hits it (crash >= 0: seconds since)
+    /// </summary>
+    private void DrawOscorpTower(float appear, float crash)
     {
         float alpha = Smooth(appear);
         if (alpha <= 0)
             return;
-        var body = new Color(26, 34, 46) * alpha;
-        Fill(new RectangleF(at.X - 26, at.Y - 40, 52, 380), body);
-        Fill(new RectangleF(at.X - 18, at.Y - 62, 36, 24), body);
-        Fill(new RectangleF(at.X - 2, at.Y - 90, 4, 30), body);
-        // rows of lit windows, and the big green sign
-        for (int row = 0; row < 14; row++)
+        float rise = (1 - alpha) * 180;
+        float x = TowerWindow.X - 110, top = 20 + rise, width = 230;
+        Fill(new RectangleF(x, top, width, World.Height), TowerBody * alpha);
+        Fill(new RectangleF(x + 40, top - 40, width - 80, 44), TowerBody * alpha);
+        Fill(new RectangleF(x + width / 2 - 2, top - 90, 4, 52), TowerBody * alpha);
+        // floors of glass
+        for (float y = top + 30; y < World.Height; y += 46)
         {
-            for (int col = 0; col < 4; col++)
-            {
-                if ((row * 7 + col * 3) % 5 == 0)
-                    continue;
-                Fill(new RectangleF(at.X - 20 + col * 11, at.Y - 30 + row * 16, 6, 8), new Color(120, 210, 255) * (0.5f * alpha));
-            }
+            for (float wx = x + 10; wx < x + width - 10; wx += 36)
+                Fill(new RectangleF(wx, y, 30, 34), TowerGlass * (0.55f * alpha));
         }
-        Fill(new RectangleF(at.X - 22, at.Y - 34, 44, 6), new Color(110, 230, 80) * alpha);
-        if (impact)
-            Fill(new RectangleF(at.X - 30, at.Y - 50, 60, 60), Color.White * 0.9f);
+        // the green OSCORP sign
+        Fill(new RectangleF(x + 30, top + 4, width - 60, 16), new Color(110, 230, 80) * alpha);
+
+        // the target window: brighter, and then gone
+        var window = new RectangleF(TowerWindow.X - 30, TowerWindow.Y + rise - 34, 60, 70);
+        if (crash < 0)
+            Fill(window, new Color(170, 220, 250) * (0.85f * alpha));
+        else
+        {
+            Fill(window, new Color(10, 14, 20) * alpha);
+            Fill(window, Color.White * (1 - Phase(crash, 0, 0.18f)));
+            DrawGlassBurst(TowerWindow + new Vector2(0, rise), new Vector2(0.2f, 1), crash, 0.6f);
+        }
     }
 
-    /// <summary>Broken glass raining down after he crashes in through Oscorp's window</summary>
-    private void DrawGlassShards(float since)
+    /// <summary>A pane of glass bursting outward from where it broke, the pieces spinning and falling</summary>
+    private void DrawGlassBurst(Vector2 at, Vector2 direction, float since, float scale)
     {
-        for (int i = 0; i < 18; i++)
+        if (since < 0)
+            return;
+        float fade = 1 - Phase(since, 0.7f, 1.4f);
+        if (fade <= 0)
+            return;
+        for (int i = 0; i < 24; i++)
         {
-            uint hash = (uint)(i * 2654435761u);
-            float x = 90 + (hash % 160);
-            float vy = 260 + (hash >> 8) % 200;
-            float y = -20 + vy * since + 300 * since * since - (hash >> 16) % 60;
-            if (y > World.Height)
-                continue;
-            float size = 3 + (hash >> 20) % 5;
-            Fill(new RectangleF(x + since * ((hash >> 4) % 80 - 40), y, size, size * 0.6f),
-                new Color(190, 235, 255) * (0.85f * (1 - Phase(since, 0.6f, 1.2f))));
+            uint hash = (uint)((i + 7) * 2654435761u);
+            float speed = (180 + (hash >> 4) % 320) * scale;
+            float spread = ((hash >> 12) % 100 / 100f - 0.5f) * 1.6f;
+            var dir = Vector2.Normalize(direction + new Vector2(-direction.Y, direction.X) * spread);
+            var p = at + dir * speed * since + new Vector2(0, 420 * since * since * scale);
+            float size = (4 + (hash >> 20) % 8) * scale;
+            SpriteBatch.Draw(Stack.BlankTexture, p, null, new Color(200, 240, 255) * (0.9f * fade), since * 8 * ((hash & 1) == 0 ? 1 : -1) + i,
+                new Vector2(0.5f), new Vector2(size, size * 0.55f), SpriteEffects.None, 0);
         }
     }
 
@@ -350,45 +403,21 @@ public partial class WorldView
     private void DrawPortalScene(RooftopTrack track, Cutscene cutscene, Vector2 ground, float t)
     {
         float S = cutscene.SwitchSeconds, D = cutscene.Duration;
-        var sheet = StageArt.Portal;
+        bool venom = cutscene.To == StageId.VenomWorld;
+        var inSheet = venom ? StageArt.PortalRed ?? StageArt.Portal : StageArt.Portal;
         if (t < S)
         {
-            // the portal builds itself up on the roof ahead
-            float open = Smooth(Phase(t, 0, 0.5f));
-            DrawPortal(sheet, PortalInX, ground.Y, open, t);
-
-            Vector2 feet;
-            SpiderFrames.Frame frame;
-            float scale = 1, alpha = 1;
-            if (t < 0.5f)
-            {
-                feet = ground;
-                frame = RunFrame(track);
-            }
-            else if (t < 1.0f)
-            {
-                // runs up to it
-                feet = new Vector2(MathHelper.Lerp(ground.X, 430, Smooth(Phase(t, 0.5f, 1.0f))), ground.Y);
-                frame = RunFrame(track);
-            }
+            if (cutscene.HasTentacles)
+                DrawDraggedIn(track, cutscene, ground, t, inSheet);
             else
-            {
-                // and leaps in, shrinking into the light
-                float leap = Phase(t, 1.0f, 1.35f);
-                var mouth = PortalMouth(PortalInX, ground.Y) + new Vector2(0, 30);
-                feet = Vector2.Lerp(new Vector2(430, ground.Y), mouth, Smooth(leap)) + new Vector2(0, -40 * MathF.Sin(MathF.PI * leap));
-                frame = FlipFrame(t);
-                scale = MathHelper.Lerp(1, 0.25f, leap * leap);
-                alpha = 1 - Phase(leap, 0.75f, 1);
-            }
-            DrawPose(frame, feet, scale, 0, alpha);
-            _cutsceneSpidey = feet;
+                DrawJumpIn(track, ground, t, inSheet);
             return;
         }
 
         // the other side: a portal stands behind him and he comes flying out of it
+        var outSheet = venom ? StageArt.PortalRed ?? StageArt.Portal : StageArt.Portal;
         float close = Phase(t, D - 0.45f, D);
-        DrawPortal(sheet, PortalOutX, ground.Y, 1 - Smooth(close), t);
+        DrawPortal(outSheet, PortalOutX, ground.Y, 1 - Smooth(close), t);
         float land = D - 0.45f;
         if (t >= land)
         {
@@ -405,81 +434,238 @@ public partial class WorldView
         _cutsceneSpidey = pos;
     }
 
+    /// <summary>Anywhere ordinary: the portal opens ahead and he runs and dives in</summary>
+    private void DrawJumpIn(RooftopTrack track, Vector2 ground, float t, Texture2D sheet)
+    {
+        float open = Smooth(Phase(t, 0, 0.5f));
+        DrawPortal(sheet, PortalInX, ground.Y, open, t);
+
+        Vector2 feet;
+        SpiderFrames.Frame frame;
+        float scale = 1, alpha = 1;
+        if (t < 0.5f)
+        {
+            feet = ground;
+            frame = RunFrame(track);
+        }
+        else if (t < 1.0f)
+        {
+            feet = new Vector2(MathHelper.Lerp(ground.X, 430, Smooth(Phase(t, 0.5f, 1.0f))), ground.Y);
+            frame = RunFrame(track);
+        }
+        else
+        {
+            float leap = Phase(t, 1.0f, 1.35f);
+            var mouth = PortalMouth(PortalInX, ground.Y) + new Vector2(0, 30);
+            feet = Vector2.Lerp(new Vector2(430, ground.Y), mouth, Smooth(leap)) + new Vector2(0, -40 * MathF.Sin(MathF.PI * leap));
+            frame = FlipFrame(t);
+            scale = MathHelper.Lerp(1, 0.25f, leap * leap);
+            alpha = 1 - Phase(leap, 0.75f, 1);
+        }
+        DrawPose(frame, feet, scale, 0, alpha);
+        _cutsceneSpidey = feet;
+    }
+
+    // the dragged-in timeline
+    private const float SeePortalAt = 0.45f;   // he sees it and skids
+    private const float TurnAt = 0.62f;        // and turns to run
+    private const float ReachAt = 0.7f;        // the tentacles shoot out...
+    private const float GrabAt = 0.95f;        // ...and catch him
+    private const float YankAt = 1.15f;        // then haul him in
+    private const float GoneAt = 1.5f;
+
+    /// <summary>
+    /// Into VenomWorld (black symbiote tentacles, a red portal) or Nueva York (robotic blue spider
+    /// legs): the portal opens, he sees it and tries to run, and it grabs him and drags him in
+    /// </summary>
+    private void DrawDraggedIn(RooftopTrack track, Cutscene cutscene, Vector2 ground, float t, Texture2D portal)
+    {
+        var tentacles = cutscene.To == StageId.VenomWorld ? StageArt.SymbioteTentacles : StageArt.TechTentacles;
+        DrawPortal(portal, PortalInX, ground.Y, Smooth(Phase(t, 0, 0.4f)), t);
+        var mouth = PortalMouth(PortalInX, ground.Y);
+
+        // where he is: running, skidding, running away (back the way he came), then hauled off
+        Vector2 feet = ground;
+        SpiderFrames.Frame frame;
+        var facing = SpriteEffects.None;
+        float scale = 1, alpha = 1, rotation = 0;
+        float away = 0;
+        if (t < SeePortalAt)
+            frame = RunFrame(track);
+        else if (t < TurnAt)
+        {
+            frame = HaltPose;
+            feet += new Vector2((float)Math.Sin(t * 80) * 1.5f, 0);
+        }
+        else if (t < GrabAt)
+        {
+            // running for it, the other way
+            away = Smooth(Phase(t, TurnAt, GrabAt)) * 46;
+            feet = ground + new Vector2(-away, 0);
+            frame = RunFrame(track);
+            facing = SpriteEffects.FlipHorizontally;
+        }
+        else if (t < YankAt)
+        {
+            // caught: lifted off his feet, struggling
+            away = 46;
+            float lift = Smooth(Phase(t, GrabAt, YankAt));
+            feet = ground + new Vector2(-away + 10 * lift, -30 * lift + (float)Math.Sin(t * 60) * 2);
+            frame = SpiderFrames.Falling;
+            facing = SpriteEffects.FlipHorizontally;
+            rotation = -0.3f * lift;
+        }
+        else
+        {
+            // dragged backwards through the air and into the light
+            float yank = Phase(t, YankAt, GoneAt);
+            var from = ground + new Vector2(-36, -30);
+            feet = Vector2.Lerp(from, mouth + new Vector2(0, 30), yank * yank);
+            frame = SpiderFrames.Falling;
+            facing = SpriteEffects.FlipHorizontally;
+            rotation = -0.3f - 1.2f * yank;
+            scale = MathHelper.Lerp(1, 0.3f, yank * yank);
+            alpha = 1 - Phase(yank, 0.8f, 1);
+        }
+
+        // the tentacles: out of the portal toward him, then wrapped round him and pulling
+        if (t >= ReachAt && tentacles != null)
+        {
+            var body = feet + new Vector2(0, -26 * scale);
+            float reach = Smooth(Phase(t, ReachAt, GrabAt));
+            for (int i = 0; i < 3; i++)
+            {
+                var root = mouth + new Vector2(-18, -22 + i * 22);
+                // spread around his middle, a little apart
+                var target = body + new Vector2(-6 + 8 * i, -14 + 14 * i);
+                var tip = Vector2.Lerp(root, target, reach);
+                // a wriggle as they come, less once they've got him
+                tip += new Vector2(0, MathF.Sin(t * 22 + i * 2.1f) * (t < GrabAt ? 10 : 3));
+                DrawTentacle(tentacles, i == 1 ? 2 : i == 0 ? 1 : 3, root, tip, alpha);
+            }
+        }
+
+        DrawPose(frame, feet, scale, rotation, alpha, facing);
+        _cutsceneSpidey = feet;
+    }
+
+    private const int TentacleCell = 120, TentacleHeight = 96;
+
+    /// <summary>One tentacle from the sheet, stretched from its root to its tip (the cell's bottom is the root)</summary>
+    private void DrawTentacle(Texture2D sheet, int index, Vector2 root, Vector2 tip, float alpha)
+    {
+        var line = tip - root;
+        float length = line.Length();
+        if (length < 2)
+            return;
+        float rotation = MathF.Atan2(line.Y, line.X) + MathF.PI / 2;
+        var source = new Rectangle(index * TentacleCell, 0, TentacleCell, TentacleHeight);
+        SpriteBatch.Draw(sheet, root, source, Color.White * alpha, rotation, new Vector2(TentacleCell / 2f, TentacleHeight),
+            new Vector2(1.3f, length / (TentacleHeight - 4)), SpriteEffects.None, 0);
+    }
+
     // ================================================================================
     // smashing through the wall (out of Oscorp)
     // ================================================================================
 
-    private const float WallWidth = 74;
+    /// <summary>When his fist goes through the glass</summary>
     private const float WallHitAt = 0.8f;
 
-    /// <summary>Where the wall's left side is (screen x) as it comes up on him</summary>
-    private static float WallX(float t) => MathHelper.Lerp(World.Width + 20, RooftopTrack.RunnerX + 26, Smooth(Phase(t, 0, WallHitAt)));
+    /// <summary>Where the lab's big window is (screen x of its left edge) as he runs up to it</summary>
+    private static float WindowX(float t) => MathHelper.Lerp(World.Width + 20, RooftopTrack.RunnerX + 26, Smooth(Phase(t, 0, WallHitAt)));
 
+    private const float WindowWidth = 60;
+
+    /// <summary>
+    /// Out of Oscorp (like Spider-Man Unlimited): he punches out through the lab's window, falls
+    /// past the outside of the tower with the glass, and lands on a rooftop in the city
+    /// </summary>
     private void DrawWallScene(RooftopTrack track, Cutscene cutscene, Vector2 ground, float t)
     {
-        float S = cutscene.SwitchSeconds;
-        if (t < WallHitAt)
-            DrawLabWall(WallX(t), 1);
-
-        // runs at it, then a flying punch through
-        SpiderFrames.Frame frame;
-        if (t < 0.55f)
-            frame = RunFrame(track);
-        else if (t < 1.25f)
+        float S = cutscene.SwitchSeconds, D = cutscene.Duration;
+        if (t < S)
         {
-            float punch = Phase(t, 0.55f, 1.25f);
-            frame = SpiderFrames.JabPunch[Math.Min(SpiderFrames.JabPunch.Length - 1, (int)(punch * SpiderFrames.JabPunch.Length))];
+            if (t < WallHitAt)
+                DrawLabWindow(WindowX(t));
+            SpiderFrames.Frame frame;
+            if (t < 0.55f)
+                frame = RunFrame(track);
+            else
+            {
+                float punch = Phase(t, 0.55f, 1.05f);
+                frame = SpiderFrames.JabPunch[Math.Min(SpiderFrames.JabPunch.Length - 1, (int)(punch * SpiderFrames.JabPunch.Length))];
+            }
+            DrawPose(frame, ground);
+            _cutsceneSpidey = ground;
+            if (t >= WallHitAt)
+                DrawGlassBurst(new Vector2(WindowX(WallHitAt) + 10, ground.Y - 60), new Vector2(1, -0.2f), t - WallHitAt, 1.2f);
+            return;
         }
-        else
-            frame = RunFrame(track);
-        DrawPose(frame, ground);
-        _cutsceneSpidey = ground;
 
-        if (t >= WallHitAt)
-            DrawWallDebris(t - WallHitAt, WallX(WallHitAt), ground.Y, t < S);
+        // outside: the tower's side sliding up past him on the left as he falls, then the roof
+        float land = D - 0.35f;
+        float since = t - S;
+        float fall = Phase(t, S, land);
+        DrawTowerSide(since, 1 - Phase(t, land - 0.4f, land));
+        if (t >= land)
+        {
+            DrawPose(t < land + 0.16f ? CrouchPose : RunFrame(track), ground);
+            _cutsceneSpidey = ground;
+            return;
+        }
+        // drops in from the top of the screen, tumbling at first, and comes down on the roof
+        var pos = new Vector2(MathHelper.Lerp(ground.X + 70, ground.X, Smooth(fall)), MathHelper.Lerp(-60, ground.Y, fall * fall));
+        // the glass falls with him
+        DrawGlassBurst(new Vector2(ground.X + 40, -40), new Vector2(0.1f, 1), since * 0.6f, 0.8f);
+        DrawFallWind(pos, since);
+        DrawPose(fall < 0.55f ? FlipFrame(t) : SpiderFrames.Falling, pos);
+        _cutsceneSpidey = pos;
     }
 
-    private static readonly Color WallSteel = new(78, 88, 98);
-    private static readonly Color WallDark = new(40, 46, 54);
-    private static readonly Color WallStripe = new(240, 190, 40);
+    private static readonly Color WindowFrame = new(52, 60, 70);
 
-    /// <summary>A slab of Oscorp's steel wall, floor to ceiling, with a hazard stripe and rivets</summary>
-    private void DrawLabWall(float x, float alpha)
+    /// <summary>The lab's big floor-to-ceiling window coming up on him, the city lights beyond it</summary>
+    private void DrawLabWindow(float x)
     {
-        Fill(new RectangleF(x, 0, WallWidth, World.Height), WallSteel * alpha);
-        Fill(new RectangleF(x, 0, 4, World.Height), WallDark * alpha);
-        Fill(new RectangleF(x + WallWidth - 4, 0, 4, World.Height), WallDark * alpha);
-        for (float y = 20; y < World.Height; y += 60)
-        {
-            Fill(new RectangleF(x + 10, y, 6, 6), WallDark * alpha);
-            Fill(new RectangleF(x + WallWidth - 16, y, 6, 6), WallDark * alpha);
-        }
-        // the yellow and black stripe across the middle
-        for (int i = 0; i < 6; i++)
-        {
-            Fill(new RectangleF(x + 4 + i * 12, 300, 6, 18), WallStripe * alpha);
-            Fill(new RectangleF(x + 10 + i * 12, 300, 6, 18), WallDark * alpha);
-        }
+        Fill(new RectangleF(x, 0, WindowWidth, World.Height), new Color(60, 110, 150) * 0.75f);
+        for (float y = 30; y < World.Height; y += 50)
+            Fill(new RectangleF(x + 12 + (y * 7 % 30), y, 3, 3), new Color(255, 230, 150) * 0.8f);
+        Fill(new RectangleF(x + 6, 0, 4, World.Height), Color.White * 0.35f);
+        Fill(new RectangleF(x, 0, 5, World.Height), WindowFrame);
+        Fill(new RectangleF(x + WindowWidth - 5, 0, 5, World.Height), WindowFrame);
+        for (float y = 100; y < World.Height; y += 130)
+            Fill(new RectangleF(x, y, WindowWidth, 5), WindowFrame);
     }
 
-    /// <summary>The wall bursting: chunks of it flying off ahead of him (the old stage's, then they keep going)</summary>
-    private void DrawWallDebris(float since, float wallX, float groundY, bool before)
+    /// <summary>The outside of Oscorp tower he falls past (left of the screen), its floors rushing up</summary>
+    private void DrawTowerSide(float since, float alpha)
     {
-        for (int i = 0; i < 26; i++)
+        if (alpha <= 0)
+            return;
+        const float width = 120;
+        Fill(new RectangleF(0, 0, width, World.Height), TowerBody * alpha);
+        float scroll = since * 900 % 46;
+        for (float y = -46 + -scroll; y < World.Height; y += 46)
         {
-            uint hash = (uint)((i + 3) * 2654435761u);
-            float y0 = 40 + hash % 400;
-            float vx = 380 + (hash >> 6) % 520;
-            float vy = -260 + (float)((hash >> 12) % 360);
-            float x = wallX + (hash >> 3) % (int)WallWidth + vx * since;
-            float y = y0 + vy * since + 520 * since * since;
-            if (y > World.Height + 20 || x > World.Width + 40)
-                continue;
-            float size = 8 + (hash >> 18) % 16;
-            float spin = (hash & 1) == 0 ? 1 : -1;
-            var color = (hash >> 22) % 5 == 0 ? WallStripe : (hash >> 22) % 2 == 0 ? WallSteel : WallDark;
-            SpriteBatch.Draw(Stack.BlankTexture, new Vector2(x, y), null, color, spin * since * 9 + i,
-                new Vector2(0.5f), new Vector2(size, size * 0.7f), SpriteEffects.None, 0);
+            for (float wx = 8; wx < width - 10; wx += 36)
+                Fill(new RectangleF(wx, y, 30, 34), TowerGlass * (0.55f * alpha));
+        }
+        // the hole he came out of, rushing up and away
+        float holeY = 80 - since * 900;
+        if (holeY > -80)
+            Fill(new RectangleF(width - 44, holeY, 40, 70), new Color(10, 14, 20) * alpha);
+    }
+
+    /// <summary>Wind streaking up past him as he falls</summary>
+    private void DrawFallWind(Vector2 at, float since)
+    {
+        for (int i = 0; i < 7; i++)
+        {
+            uint hash = (uint)((i + 11) * 2654435761u);
+            float x = at.X - 40 + hash % 80;
+            float length = 30 + (hash >> 8) % 40;
+            float y = at.Y - 40 + ((hash >> 16) % 120 - since * 700) % 120;
+            DrawLine(new Vector2(x, y), new Vector2(x, y + length), Color.White * 0.55f, 2);
         }
     }
 
@@ -506,18 +692,28 @@ public partial class WorldView
                     return;
                 Fill(screen, new Color(235, 245, 255) * (0.85f * Smooth(a)));
                 int dir = cutscene.Kind == TransitionKind.ZipUp ? 1 : -1;
+                // the zip up goes off up and ahead, so its streaks lean
+                float lean = cutscene.Kind == TransitionKind.ZipUp ? 0.8f : 0;
                 for (int i = 0; i < 26; i++)
                 {
                     uint hash = (uint)(i * 2654435761u);
                     float x = left + (hash % 1000) / 1000f * (right - left);
                     float length = 120 + (hash >> 10) % 220;
                     float y = top + ((hash >> 20) % 480 + dir * (t - S) * 2400) % (bottom - top + length) - length;
-                    Fill(new RectangleF(x, y, 3, length), Color.White * Smooth(a));
+                    var from = new Vector2(x - lean * (y - top), y);
+                    DrawLine(from, from + new Vector2(-lean * length, length), Color.White * Smooth(a), 3);
                 }
                 break;
             }
-            case TransitionKind.ZipAcross:
             case TransitionKind.ZipIntoBuilding:
+            {
+                // the crash through the window: a flash, then he's inside
+                float a = t < TowerCrashAt ? 0 : t < S ? Phase(t, TowerCrashAt, S) : 1 - Phase(t, S, S + 0.25f);
+                if (a > 0)
+                    Fill(screen, Color.White * Smooth(a));
+                break;
+            }
+            case TransitionKind.ZipAcross:
             {
                 // he disappears into the distance in a white burst
                 float a = 1 - Math.Abs(t - S) / 0.2f;
@@ -531,15 +727,18 @@ public partial class WorldView
                 float a = 1 - Math.Abs(t - S) / 0.3f;
                 if (a > 0)
                 {
-                    Fill(screen, new Color(120, 190, 255) * (0.9f * Smooth(a)));
+                    var glow = cutscene.To == StageId.VenomWorld ? new Color(230, 40, 50) : new Color(120, 190, 255);
+                    Fill(screen, glow * (0.9f * Smooth(a)));
                     Fill(screen, Color.White * (0.8f * Smooth(a * 1.4f - 0.4f)));
                 }
                 break;
             }
             case TransitionKind.BreakWall:
             {
-                // the flash of the impact, held while the scenery changes
-                float a = t < WallHitAt ? 0 : t < S ? Phase(t, WallHitAt, WallHitAt + 0.06f) : 1 - Phase(t, S + 0.05f, S + 0.4f);
+                // a flash as the glass goes, then a white-out while it changes to the sky outside
+                float a = t < WallHitAt ? 0
+                    : t < WallHitAt + 0.12f ? 0.7f * (1 - Phase(t, WallHitAt, WallHitAt + 0.12f))
+                    : t < S ? Phase(t, S - 0.12f, S) : 1 - Phase(t, S + 0.05f, S + 0.35f);
                 if (a > 0)
                     Fill(screen, Color.White * (0.95f * a));
                 break;

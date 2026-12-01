@@ -72,6 +72,61 @@ public partial class WorldView
             from.Backdrop.Draw(SpriteBatch, track.ScrollX, track.DistanceMeters, left, right);
         if (fade > 0)
             to.Backdrop.Draw(SpriteBatch, track.ScrollX, track.DistanceMeters, left, right, fade);
+
+        // the missile standing in the bay, in the middle distance
+        float missile = (from.Stage == StageId.Underwater ? 1 - fade : 0) + (to.Stage == StageId.Underwater ? fade : 0);
+        if (missile > 0)
+            DrawBayMissile(track, missile);
+    }
+
+    // ---- the missile under the bay ----
+
+    private const int MissileFrameWidth = 19, MissileFrameHeight = 72;
+    private const float MissileScale = 3f;
+
+    /// <summary>How far the missile drifts left per meter run (so a whole stage moves it about 300 pixels)</summary>
+    private const float MissileDriftPerMeter = 0.2f;
+
+    private static readonly Color MissileHaze = new(150, 185, 195);
+
+    /// <summary>
+    /// The missile on its launch gantry in the middle of the bay. It's dormant for now (it's what a
+    /// boss will one day launch, with a timer on it). It drifts very slowly, like something far
+    /// off, but never so far it leaves the screen
+    /// </summary>
+    private void DrawBayMissile(RooftopTrack track, float alpha)
+    {
+        var sheet = StageArt.Missile;
+        if (sheet == null)
+            return;
+        var visit = _session.World.Stages.Current;
+        double into = visit.Stage == StageId.Underwater ? track.DistanceMeters - visit.StartMeters : 0;
+        float x = MathF.Round(560 - (float)Math.Clamp(into, 0, 1600) * MissileDriftPerMeter);
+        const float baseY = 322;
+        float height = MissileFrameHeight * MissileScale;
+        var haze = MissileHaze * alpha;
+        var steel = new Color(36, 52, 60) * alpha;
+
+        // the gantry: two towers either side with cross braces, and the pad
+        Fill(new RectangleF(x - 52, baseY - height - 20, 8, height + 20), steel);
+        Fill(new RectangleF(x + 44, baseY - height - 20, 8, height + 20), steel);
+        for (float y = baseY - height; y < baseY; y += 34)
+        {
+            DrawLine(new Vector2(x - 48, y), new Vector2(x + 48, y + 30), steel, 3);
+            DrawLine(new Vector2(x + 48, y), new Vector2(x - 48, y + 30), steel, 3);
+        }
+        Fill(new RectangleF(x - 70, baseY - 6, 140, 10), steel);
+
+        // the missile itself (its engine cold), tinted into the murky water
+        SpriteBatch.Draw(sheet, new Vector2(x, baseY - 4), new Rectangle(0, 0, MissileFrameWidth, MissileFrameHeight), haze,
+            0, new Vector2(MissileFrameWidth / 2f, MissileFrameHeight - 6), MissileScale, SpriteEffects.None, 0);
+
+        // a red warning light blinking on each tower
+        if ((int)(_clock * 1.5f) % 2 == 0)
+        {
+            Fill(new RectangleF(x - 51, baseY - height - 26, 6, 6), new Color(255, 60, 50) * alpha);
+            Fill(new RectangleF(x + 45, baseY - height - 26, 6, 6), new Color(255, 60, 50) * alpha);
+        }
     }
 
     /// <summary>The color around the world, following the stage and its time of day</summary>

@@ -49,6 +49,7 @@ public sealed class GameAudio
     private readonly SoundCue _trainArrive;
     private readonly SoundCue _zipWhoosh;
     private readonly SoundCue _zipTension;
+    private readonly SoundCue _gooSplat;
     private readonly ContentManager _content;
 
     // each stage's song, loaded the first time it's needed (they're big, so not all at once).
@@ -301,6 +302,10 @@ public sealed class GameAudio
         _zipWhoosh = new SoundCue(audio.Effects, content.Load<SoundEffect>("Audio/Sfx/AirDash"))
         {
             Volume = 0.8f,
+        };
+        _gooSplat = new SoundCue(audio.Effects, content.Load<SoundEffect>("Audio/Sfx/WetSplat"))
+        {
+            Volume = 0.9f,
         };
         _zipTension = new SoundCue(audio.Effects, content.Load<SoundEffect>("Audio/Sfx/WebTension1"))
         {
@@ -641,6 +646,9 @@ public sealed class GameAudio
                 break;
             case CutsceneBeat.Land:
                 _jump.Play(pitch: -0.2f);
+                break;
+            case CutsceneBeat.Grab:
+                _gooSplat.Play(pitch: -0.3f);
                 break;
         }
     }

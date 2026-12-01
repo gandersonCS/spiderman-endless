@@ -1,3 +1,4 @@
+using System;
 namespace SpiderManEndless.Simulation;
 
 /// <summary>
@@ -41,19 +42,34 @@ public sealed class Cutscene
     public bool Switched => Seconds >= SwitchSeconds;
 
     /// <summary>The moments in it that make a sound (in order), for the audio</summary>
-    public (float Seconds, CutsceneBeat Beat)[] Beats => BeatsOf(Kind, Duration, SwitchSeconds);
+    public (float Seconds, CutsceneBeat Beat)[] Beats => HasTentacles
+        ? BeatsOf(Kind, Duration, SwitchSeconds)
+        : Array.FindAll(BeatsOf(Kind, Duration, SwitchSeconds), b => b.Beat != CutsceneBeat.Grab);
+
+    /// <summary>
+    /// Whether something reaches out of the portal and drags him in (into VenomWorld, or Nueva
+    /// York) instead of him jumping in himself
+    /// </summary>
+    public bool HasTentacles => Kind == TransitionKind.Portal && To is StageId.VenomWorld or StageId.Future;
 
     public static (float Seconds, CutsceneBeat Beat)[] BeatsOf(TransitionKind kind, float duration, float switchAt)
         => kind switch
         {
             TransitionKind.Portal => new[]
             {
-                (0.05f, CutsceneBeat.PortalOpen), (1.0f, CutsceneBeat.Launch), (switchAt, CutsceneBeat.Switch),
-                (switchAt + 0.25f, CutsceneBeat.PortalOpen), (duration - 0.45f, CutsceneBeat.Land),
+                (0.05f, CutsceneBeat.PortalOpen), (0.95f, CutsceneBeat.Grab), (1.15f, CutsceneBeat.Launch),
+                (switchAt, CutsceneBeat.Switch), (switchAt + 0.25f, CutsceneBeat.PortalOpen),
+                (duration - 0.45f, CutsceneBeat.Land),
             },
             TransitionKind.BreakWall => new[]
             {
                 (0.55f, CutsceneBeat.Launch), (0.8f, CutsceneBeat.Impact), (switchAt, CutsceneBeat.Switch),
+                (duration - 0.35f, CutsceneBeat.Land),
+            },
+            TransitionKind.ZipIntoBuilding => new[]
+            {
+                (0.12f, CutsceneBeat.Webs), (0.85f, CutsceneBeat.Launch), (1.32f, CutsceneBeat.Impact),
+                (switchAt, CutsceneBeat.Switch), (duration - 0.35f, CutsceneBeat.Land),
             },
             TransitionKind.TileBlend => new[] { (switchAt, CutsceneBeat.Switch) },
             _ => new[]
@@ -66,8 +82,8 @@ public sealed class Cutscene
     /// <summary>How long each kind plays, and when its scenery changes</summary>
     public static (float Duration, float SwitchSeconds) TimingOf(TransitionKind kind) => kind switch
     {
-        TransitionKind.Portal => (3.0f, 1.45f),
-        TransitionKind.BreakWall => (2.4f, 1.05f),
+        TransitionKind.Portal => (3.2f, 1.6f),
+        TransitionKind.BreakWall => (3.0f, 1.05f),
         TransitionKind.TileBlend => (2.4f, 1.2f),
         TransitionKind.ZipAcross or TransitionKind.ZipIntoBuilding => (3.0f, 1.5f),
         _ => (2.7f, 1.35f),
@@ -89,6 +105,8 @@ public enum CutsceneBeat
     Land,
     /// <summary>A portal opens (or he comes out of one)</summary>
     PortalOpen,
-    /// <summary>Smashes through the wall</summary>
+    /// <summary>Smashes through the wall (or a window)</summary>
     Impact,
+    /// <summary>Tentacles out of the portal grab him</summary>
+    Grab,
 }

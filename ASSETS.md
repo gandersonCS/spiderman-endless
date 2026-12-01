@@ -254,6 +254,12 @@ Tutorial) works the same way. The loop starts are in `Audio/GameAudio.cs`.
   "free to use in personal or commercial projects"), its 16 frames halved and put on one sheet.
 - `Textures/Stages/grid_beam.png` - `Textures/Originals/Lightning_Cyan.png` (there's a yellow
   version too, `Lightning_Yellow.png`, for later), turned a quarter so the bolts shoot sideways.
+- `Textures/Stages/portal_red.png` - the same portal with its light turned red (the way into VenomWorld).
+- `Textures/Stages/tentacles_symbiote.png`, `tentacles_tech.png` - `Textures/Originals/tentacle4.png`
+  (supplied by the developer, source TODO), recolored black for the symbiote and banded steel-blue
+  for the robotic 2099 legs.
+- `Textures/Stages/missile.png` - the free missile pack in `Textures/Originals/Missile` (source TODO),
+  stood on end, nose up; 8 frames of its engine lighting.
   Source: TODO.
 - The web zip, the wall breaking and the rest of the cutscenes are drawn in code
   (`Views/WorldView.Cutscene.cs`) with Spider-Man's own frames.

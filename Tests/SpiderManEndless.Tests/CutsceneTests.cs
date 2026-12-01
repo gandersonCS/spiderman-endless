@@ -127,4 +127,14 @@ public class CutsceneTests
         Assert.True(StageDirector.Profiles[StageId.Grid].Beams);
         Assert.False(StageDirector.Profiles[StageId.NewYork].Beams);
     }
+    [Fact]
+    public void OnlyThePortalsIntoVenomWorldAndNuevaYork_DragHimIn()
+    {
+        Assert.True(new Cutscene(StageId.NewYork, StageId.VenomWorld, TransitionKind.Portal).HasTentacles);
+        Assert.True(new Cutscene(StageId.NewYork, StageId.Future, TransitionKind.Portal).HasTentacles);
+        var home = new Cutscene(StageId.VenomWorld, StageId.NewYork, TransitionKind.Portal);
+        Assert.False(home.HasTentacles);
+        Assert.False(home.Beats.Any(b => b.Beat == CutsceneBeat.Grab));
+        Assert.True(new Cutscene(StageId.NewYork, StageId.VenomWorld, TransitionKind.Portal).Beats.Any(b => b.Beat == CutsceneBeat.Grab));
+    }
 }

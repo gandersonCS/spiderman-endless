@@ -271,6 +271,18 @@ public sealed class StageArt
     /// <summary>The Grid's lightning beam bolts (see WorldView.Beams.cs)</summary>
     public static Texture2D Beam { get; private set; }
 
+    /// <summary>The portal to VenomWorld: the same machine, glowing red</summary>
+    public static Texture2D PortalRed { get; private set; }
+
+    /// <summary>Black symbiote tentacles that drag him into VenomWorld (5 of them, 120x96 cells, base at the bottom)</summary>
+    public static Texture2D SymbioteTentacles { get; private set; }
+
+    /// <summary>Robotic blue spider legs that drag him into 2099 (same layout)</summary>
+    public static Texture2D TechTentacles { get; private set; }
+
+    /// <summary>The missile in the bay (8 frames of 19x72, nose up, its engine lighting)</summary>
+    public static Texture2D Missile { get; private set; }
+
     /// <summary>Loads the art for every stage</summary>
     public static Dictionary<StageId, StageArt> LoadAll(ContentManager content, Texture2D cityTileset,
         CityBackdrop cityBackdrop, HazardSprites hazards)
@@ -279,6 +291,10 @@ public sealed class StageArt
         Texture2D Load(string name) => content.Load<Texture2D>(dir + name);
         Portal = Load("portal");
         Beam = Load("grid_beam");
+        PortalRed = Load("portal_red");
+        SymbioteTentacles = Load("tentacles_symbiote");
+        TechTentacles = Load("tentacles_tech");
+        Missile = Load("missile");
         var cityPylon = new PylonArt(hazards.Pylon, HazardSprites.PylonFrameSize, HazardSprites.PylonFrameSize,
             HazardSprites.PylonScale);
         PylonArt Pylon32(string name) => new(Load(name), 32, 32, 2f);
