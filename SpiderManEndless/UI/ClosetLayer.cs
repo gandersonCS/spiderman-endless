@@ -11,8 +11,9 @@ using SpiderManEndless.Views;
 namespace SpiderManEndless.UI;
 
 /// <summary>
-/// The Closet screen. Shows saved stats (best run, last run, essence), with Outfits and Powerups
-/// buttons under the stats box and Back at the bottom.
+/// The Closet screen. Shows saved stats (best run, last run, essence), with Outfits and Codex
+/// buttons under the stats box and Back at the bottom. (Powerups will get a button back once
+/// they're in: PowerupsLayer is still there.)
 /// </summary>
 /// <remarks>
 /// Stats are read from the <see cref="SaveFile"/> service, which saves after every run and every
@@ -35,9 +36,9 @@ public class ClosetLayer : MenuLayer
     private const float ShopButtonHeight = 44;
     private const float ShopButtonGap = 16;
 
-    // menu order: the two shop buttons side by side, then Back
+    // menu order: the two buttons side by side, then Back
     private const int OutfitsIndex = 0;
-    private const int PowerupsIndex = 1;
+    private const int CodexIndex = 1;
     private const int BackIndex = 2;
 
     private readonly float[] _fade = new float[3];
@@ -50,7 +51,7 @@ public class ClosetLayer : MenuLayer
         DimBackground = true;
         FitToScreen = false;
         Menu.Add(new ButtonItem("Outfits", _ => Open(new OutfitsLayer())))
-            .Add(new ButtonItem("Powerups", _ => Open(new PowerupsLayer())))
+            .Add(new ButtonItem("Codex", _ => Open(new CodexLayer())))
             .Add(new ButtonItem("Back", _ => Close()));
     }
 
@@ -63,13 +64,13 @@ public class ClosetLayer : MenuLayer
 
     public override void HandleInput(GameTime gameTime)
     {
-        // Outfits and Powerups sit next to each other, so left/right hops between them
+        // Outfits and Codex sit next to each other, so left/right hops between them
         int selected = Menu.SelectedIndex;
-        if (selected == OutfitsIndex || selected == PowerupsIndex)
+        if (selected == OutfitsIndex || selected == CodexIndex)
         {
             int target = -1;
             if (Ui.WasPressed(UiControl.Left)) target = OutfitsIndex;
-            else if (Ui.WasPressed(UiControl.Right)) target = PowerupsIndex;
+            else if (Ui.WasPressed(UiControl.Right)) target = CodexIndex;
             if (target >= 0 && target != selected)
             {
                 Menu.SelectedIndex = target;
@@ -110,11 +111,11 @@ public class ClosetLayer : MenuLayer
         var panel = new RectangleF(centerX - PanelWidth / 2, panelTop, PanelWidth, RowHeight * 3 + 20);
         var essenceIconCenter = new Vector2(panel.X + 28 + EssenceIconRadius, panel.Y + 10 + RowHeight * 2.5f);
 
-        // Outfits + Powerups, side by side under the stats box, same width as it
+        // Outfits + Codex, side by side under the stats box, same width as it
         float buttonTop = panel.Y + panel.Height + 14;
         float buttonWidth = (PanelWidth - ShopButtonGap) / 2;
         var outfitsButton = new RectangleF(panel.X, buttonTop, buttonWidth, ShopButtonHeight);
-        // var powerupsButton = new RectangleF(panel.X + buttonWidth + ShopButtonGap, buttonTop, buttonWidth, ShopButtonHeight);
+        var codexButton = new RectangleF(panel.X + buttonWidth + ShopButtonGap, buttonTop, buttonWidth, ShopButtonHeight);
         float noteTop = buttonTop + ShopButtonHeight + 12;
         float backTop = MathF.Max(noteTop + 34, viewport.Height - 70);
 
@@ -133,7 +134,7 @@ public class ClosetLayer : MenuLayer
 
         Menu.ClearItemBounds();
         DrawShopButton(OutfitsIndex, outfitsButton, alpha);
-        // DrawShopButton(PowerupsIndex, powerupsButton, alpha);
+        DrawShopButton(CodexIndex, codexButton, alpha);
 
         var font = Theme.TextFont;
         var noteSize = font.MeasureString(ComingSoon) * 0.6f;

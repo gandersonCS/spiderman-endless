@@ -305,6 +305,13 @@ public sealed class Runner
             return input.JumpPressed && _deadSeconds >= ContinueDelaySeconds;
         }
 
+        if (IsFlappy)
+        {
+            UpdateFlappy(input, track, dt);
+            UpdateAttack(dt);
+            return false;
+        }
+
         switch (State)
         {
             case RunnerState.Running:
@@ -479,6 +486,8 @@ public sealed class Runner
     /// </summary>
     internal void Revive(RooftopTrack track)
     {
+        IsFlappy = false;
+        FloorIsLive = false;
         State = RunnerState.Running;
         EndReason = null;
         Anchor = null;
@@ -755,6 +764,113 @@ public sealed class Runner
         _attackBuffer = 0;
     }
 
+    // ---- Electro's live floor ----
+
+    /// <summary>Gravity while hanging on over Electro's live floor (gentler than a jump's)</summary>
+    public const float FlappyGravity = 1250f;
+
+    /// <summary>How hard holding the button pulls him up the web (more than gravity, so he climbs)</summary>
+    public const float FlappyLift = 2900f;
+
+    /// <summary>Fastest he climbs and falls over the live floor</summary>
+    public const float FlappyMaxRise = 430f;
+    public const float FlappyMaxFall = 560f;
+
+    /// <summary>His hands can't go higher than this (the top of the screen is a ceiling, not a death)</summary>
+    public const float FlappyCeilingY = 26f;
+
+    /// <summary>
+    /// True while Electro's floor is charged (his second phase): every roof is deadly, so he hangs
+    /// on a web the whole time, Flappy Bird style. Hold the button to climb, let go to drop
+    /// </summary>
+    public bool IsFlappy { get; private set; }
+
+    /// <summary>True once the floor under him is live (touching it ends the run). There's a warning first</summary>
+    public bool FloorIsLive { get; internal set; }
+
+    /// <summary>The floor's about to go live: he pops up into the air and keeps himself up on webs</summary>
+    internal void StartFlappy(RooftopTrack track)
+    {
+        if (State == RunnerState.Dead)
+            return;
+        if (State == RunnerState.Swinging)
+            ReleaseWeb(track);
+        IsFlappy = true;
+        FloorIsLive = false;
+        State = RunnerState.Airborne;
+        Anchor = null;
+        VelocityY = -620f;
+        AirSeconds = 0;
+        _jumpHeld = false;
+        _canCoyote = false;
+        track.ScrollDrivenByRunner = false;
+    }
+
+    /// <summary>The floor's safe again (Electro's beaten): he drops back down to it</summary>
+    internal void EndFlappy()
+    {
+        if (!IsFlappy)
+            return;
+        IsFlappy = false;
+        FloorIsLive = false;
+        if (State == RunnerState.Swinging)
+        {
+            State = RunnerState.Airborne;
+            Anchor = null;
+            _events?.Raise(new WebReleased(_tick));
+        }
+        _webLocked = true;
+    }
+
+    private void UpdateFlappy(in RunnerInput input, RooftopTrack track, float dt)
+    {
+        AirSeconds += dt;
+        SwingSeconds += dt;
+        bool holding = input.JumpDown;
+        VelocityY += (FlappyGravity - (holding ? FlappyLift : 0)) * dt;
+        VelocityY = Math.Clamp(VelocityY, -FlappyMaxRise, FlappyMaxFall);
+        FeetY += VelocityY * dt;
+        if (HandY < FlappyCeilingY)
+        {
+            FeetY = FlappyCeilingY + HandHeight;
+            VelocityY = MathF.Max(0, VelocityY);
+        }
+
+        // holding: a web up to the top of the screen, ahead of him (the view draws him swinging)
+        if (holding)
+        {
+            if (State != RunnerState.Swinging)
+            {
+                State = RunnerState.Swinging;
+                SwingSeconds = 0;
+                _events.Raise(new WebAttached(_tick));
+            }
+            Anchor = new WebAnchor(track.RunnerTrackX + 130, -30);
+            RopeLength = MathF.Sqrt(130 * 130 + (HandY + 30) * (HandY + 30));
+        }
+        else if (State == RunnerState.Swinging)
+        {
+            State = RunnerState.Airborne;
+            Anchor = null;
+            _events.Raise(new WebReleased(_tick));
+        }
+
+        // the floor: live, it's the end. Not live yet, he can stand on it
+        if (RoofUnderFoot(track) is float floor && FeetY >= floor)
+        {
+            if (FloorIsLive)
+            {
+                FeetY = floor;
+                Die(track, RunEndReason.Zapped);
+                return;
+            }
+            FeetY = floor;
+            VelocityY = MathF.Min(VelocityY, 0);
+        }
+        if (FeetY > RooftopTrack.Rows * RooftopTrack.TileSize + 140)
+            Die(track, RunEndReason.Fell);
+    }
+
     /// <summary>How big a bounce off a shield is, as a fraction of a jump</summary>
     public const float BounceFraction = 0.7f;
 
@@ -781,7 +897,7 @@ public sealed class Runner
         if (reason == RunEndReason.HitWall)
             VelocityY = -250f;       // little bounce off the wall
         else if (reason is RunEndReason.Shot or RunEndReason.Blasted or RunEndReason.Tackled or RunEndReason.HitPylon
-                 or RunEndReason.Punched or RunEndReason.Zapped)
+                 or RunEndReason.Punched or RunEndReason.Zapped or RunEndReason.Boss)
             VelocityY = -380f;       // knocked up into the air before he falls
         else if (reason == RunEndReason.Crushed)
             VelocityY = 0f;

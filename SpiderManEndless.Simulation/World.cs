@@ -68,6 +68,18 @@ public sealed class World
     /// <summary>Which stage the run is in, and when it changes</summary>
     public StageDirector Stages { get; private set; }
 
+    /// <summary>The boss fight going on right now, or null</summary>
+    public BossFight Boss { get; private set; }
+
+    /// <summary>A boss waiting in the next stage is seen in the background from this far before the change...</summary>
+    public const double FlybyStartMeters = 330;
+
+    /// <summary>...until this far before it</summary>
+    public const double FlybyEndMeters = 80;
+
+    private DeterministicRandom _bossRandom;
+    private double _sightedAt = double.NaN;
+
     /// <summary>The stage-change cutscene playing right now, or null</summary>
     public Cutscene Cutscene { get; private set; }
 
@@ -120,8 +132,10 @@ public sealed class World
 
         // hazards get their own RNG too, so they don't change the city or the orbs
         Hazards = new HazardField(new DeterministicRandom(seed ^ HazardSeedMix)) { Stages = Stages };
+        _bossRandom = new DeterministicRandom(seed ^ BossSeedMix);
     }
 
+    private const ulong BossSeedMix = 0x2545F4914F6CDD1D;
     private const ulong EssenceSeedMix = 0x9E3779B97F4A7C15;
     private const ulong HazardSeedMix = 0xD1B54A32D192ED03;
     private const ulong StageSeedMix = 0x94D049BB133111EB;
@@ -149,6 +163,7 @@ public sealed class World
         Runner.Revive(Track);
         Essence.Resume();
         Hazards.Resume(Track);
+        Boss?.Resume(Track, Runner);
         Cutscene = null;
 
         // stand still and look around for a moment before it all gets moving
@@ -177,6 +192,68 @@ public sealed class World
         Essence = new EssenceField(new DeterministicRandom(essenceSeed ^ EssenceSeedMix));
         ulong hazardSeed = ((ulong)Random.NextUInt() << 32) | Random.NextUInt();
         Hazards = new HazardField(new DeterministicRandom(hazardSeed ^ HazardSeedMix)) { Stages = Stages };
+        _bossRandom = new DeterministicRandom(hazardSeed ^ BossSeedMix);
+        Boss = null;
+        _sightedAt = double.NaN;
+    }
+
+    /// <summary>
+    /// Runs the boss side of things, once a tick after the hazards: the sighting before his stage,
+    /// bringing him in once the arena's ready, the fight, and ending it once he's gone
+    /// </summary>
+    internal void UpdateBoss(EventQueue<GameEvent> events, long tick, float dt)
+    {
+        double meters = Track.DistanceMeters;
+
+        // the boss waiting in the next stage goes by in the background
+        if (Stages.NextStageBoss is BossId coming && Stages.NextBoundaryMeters != _sightedAt
+            && meters >= Stages.NextBoundaryMeters - FlybyStartMeters)
+        {
+            _sightedAt = Stages.NextBoundaryMeters;
+            events.Raise(new BossSighted(tick, coming));
+        }
+
+        if (Boss == null)
+        {
+            if (Stages.StageBoss is BossId boss && !Stages.BossFightActive && meters >= Stages.BossFightMeters
+                && Cutscene == null && Runner.State != RunnerState.Dead)
+                StartBoss(boss, events, tick);
+            return;
+        }
+
+        Boss.Update(Track, Runner, Hazards, Essence, events, tick, dt);
+        if (Boss.IsOver)
+        {
+            var id = Boss.Id;
+            Stages.EndBossFight(meters);
+            Hazards.Boss = null;
+            Boss = null;
+            events.Raise(new BossFightEnded(tick, id));
+        }
+    }
+
+    private void StartBoss(BossId id, EventQueue<GameEvent> events, long tick)
+    {
+        float difficulty = Stages.DifficultyAt(HazardField.LastMilestone(Track.DistanceMeters));
+        int hits = Bosses.HitsFor(difficulty);
+        Boss = new BossFight(id, hits, difficulty, _bossRandom, Track);
+        Hazards.Boss = Boss;
+        Hazards.ClearForBoss(events, tick);
+        Stages.BossFightStarted();
+        events.Raise(new BossFightStarted(tick, id, hits, Boss.Info.Phases));
+    }
+
+    /// <summary>
+    /// For the debug key: a boss comes in right now (this stage's, or Rhino in a stage without
+    /// one), on an arena made right away
+    /// </summary>
+    internal void StartBossNow(BossId? boss)
+    {
+        if (Boss != null || Stages.StageBoss != null || Cutscene != null || Runner.State == RunnerState.Dead)
+            return;
+        var id = boss ?? Bosses.ForStage(Stages.Current.Stage) ?? BossId.Rhino;
+        Stages.ScheduleBoss(id, Track.DistanceMeters + 4);
+        Track.RebuildAhead();
     }
 
     /// <summary>

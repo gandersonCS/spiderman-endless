@@ -392,6 +392,93 @@ public sealed class GameAudio
     /// <summary>How long the music takes to cross-fade into a new stage's song</summary>
     public static readonly TimeSpan StageMusicFade = TimeSpan.FromSeconds(2.5);
 
+    /// <summary>
+    /// Every boss fight's song ("Boss A", from the same rip). Plays to 87.575 s, then back to
+    /// 20.132 s (the end of its intro); the last 30 ms are blended into what leads up to the loop
+    /// start. The final boss will get his own
+    /// </summary>
+    private static readonly LoopInfo BossTrack = new("Boss A", LoopStart: 20.132);
+
+    /// <summary>How quickly the boss song comes in (and the stage's song comes back after)</summary>
+    public static readonly TimeSpan BossMusicFade = TimeSpan.FromSeconds(1.2);
+
+    private Task<LoopingTrack> _bossMusic;
+
+    /// <summary>Starts loading the boss song in the background, if it isn't already</summary>
+    private Task<LoopingTrack> PreloadBossMusic() => _bossMusic ??= Task.Run(() => LoadLoopingTrack(_content, BossTrack));
+
+    private void PlayBossMusic()
+    {
+        try
+        {
+            Audio.MusicPlayer.Play(PreloadBossMusic().Result, BossMusicFade);
+        }
+        catch (Exception)
+        {
+            // a missing or broken song file shouldn't stop the game: keep the music that's playing
+        }
+    }
+
+    /// <summary>The sounds of a boss fight</summary>
+    private void PlayBossEvent(GameEvent gameEvent, World world)
+    {
+        switch (gameEvent)
+        {
+            case BossSighted:
+                // he's out there: the song starts loading, and the spider sense goes off
+                PreloadBossMusic();
+                PlaySpiderSense();
+                break;
+            case BossFightStarted:
+                PlayBossMusic();
+                break;
+            case BossFightEnded:
+                PlayStageMusic(world.Stages.Current.Stage, world);
+                break;
+            case BossHit hit:
+                PlayPunch(heavy: true, pan: PanFor(world, hit.X));
+                _pylonSlam.Play(volume: 0.5f, pitch: 0.2f, pan: PanFor(world, hit.X));
+                break;
+            case BossBlocked blocked:
+                _pylonSlam.Play(volume: 0.5f, pitch: 0.6f, pan: PanFor(world, blocked.X));
+                _punchLight.Play(volume: 0.5f, pitch: -0.3f, pan: PanFor(world, blocked.X));
+                break;
+            case BossPhaseChanged:
+                _pumpkinBlast.Play(volume: 0.9f, pitch: -0.4f);
+                break;
+            case BossWallRaised raised:
+                _pylonSlam.Play(volume: 0.7f, pitch: -0.3f, pan: PanFor(world, raised.X));
+                break;
+            case BossWallBroken broken:
+                _punchHeavy.Play(pan: PanFor(world, broken.X));
+                _pylonSlam.Play(volume: 0.6f, pitch: 0.3f, pan: PanFor(world, broken.X));
+                break;
+            case BossDefeated defeated:
+                _pumpkinBlast.Play(pan: PanFor(world, defeated.X));
+                PlayNewBest();
+                break;
+            case BossAttacked attacked:
+                float pan = PanFor(world, attacked.X);
+                switch (attacked.Move)
+                {
+                    case BossMove.FingerZap or BossMove.BoltShot or BossMove.MiniMissiles:
+                        _gunshot.Play(volume: 0.7f, pitch: attacked.Move == BossMove.BoltShot ? -0.3f : 0.2f, pan: pan);
+                        break;
+                    case BossMove.GooBlast or BossMove.GooDash or BossMove.SymbioteWall or BossMove.SymbiotePods:
+                        _gooSplat.Play(volume: 0.7f, pan: pan);
+                        break;
+                    case BossMove.HeavyRush or BossMove.LightDash:
+                        _pylonSlam.Play(volume: attacked.Move == BossMove.HeavyRush ? 0.9f : 0.6f, pitch: -0.5f, pan: pan);
+                        break;
+                    case BossMove.TentacleLunge or BossMove.TentacleGatling or BossMove.SandPunch or BossMove.SwingIn
+                        or BossMove.Pounce or BossMove.GliderDive:
+                        _zipWhoosh.Play(volume: 0.6f, pan: pan);
+                        break;
+                }
+                break;
+        }
+    }
+
     /// <summary>Starts loading the song for the stage after the one the run is in (call when a run starts)</summary>
     public void PreloadNextStageMusic(World world) => PreloadStageMusic(world.Stages.NextStage);
 
@@ -538,6 +625,10 @@ public sealed class GameAudio
         {
             case StageChanged changed:
                 PlayStageMusic(changed.To, world);
+                break;
+            case BossSighted or BossFightStarted or BossFightEnded or BossHit or BossBlocked or BossPhaseChanged
+                or BossWallRaised or BossWallBroken or BossDefeated or BossAttacked:
+                PlayBossEvent(gameEvent, world);
                 break;
             case TrainIncoming:
                 _trainArrive.Play();

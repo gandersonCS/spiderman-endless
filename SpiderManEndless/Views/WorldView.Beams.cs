@@ -25,7 +25,10 @@ public partial class WorldView
     {
         if (hazards.Beams.Count == 0)
             return;
-        var sheet = StageArt.Beam;
+        // Electro's are yellow
+        bool electro = ElectroFight && _bossArt != null;
+        var sheet = electro ? _bossArt.ElectroBeam : StageArt.Beam;
+        var beamColor = electro ? ElectricYellow : BeamColor;
         foreach (var beam in hazards.Beams)
         {
             float y = MathF.Round(beam.Y);
@@ -50,7 +53,7 @@ public partial class WorldView
             // fired: the bolt reaches across from the right, then crackles and fades
             float reachX = right - (right - left) * beam.Reach;
             float fade = 1 - Math.Clamp((beam.Age - beam.WarnSeconds - (Beam.FireSeconds - 0.15f)) / 0.15f, 0f, 1f);
-            Fill(new RectangleF(reachX, y - Beam.HalfHeight, right - reachX, Beam.HalfHeight * 2), BeamColor * (0.25f * fade));
+            Fill(new RectangleF(reachX, y - Beam.HalfHeight, right - reachX, Beam.HalfHeight * 2), beamColor * (0.25f * fade));
             Fill(new RectangleF(reachX, y - 2, right - reachX, 4), Color.White * (0.9f * fade));
             if (sheet == null)
                 continue;

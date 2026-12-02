@@ -69,8 +69,10 @@ public enum RunEndReason
     HitTrain,
     /// <summary>Ran into an Oscorp guard's punch</summary>
     Punched,
-    /// <summary>Caught in a lightning beam (the Grid)</summary>
+    /// <summary>Caught in a lightning beam (the Grid), or Electro's live floor</summary>
     Zapped,
+    /// <summary>A boss got him (his body, a punch, a tentacle, something he threw)</summary>
+    Boss,
 }
 
 /// <summary>
@@ -204,3 +206,41 @@ public sealed record BeamFired(long Tick, float Y) : GameEvent(Tick);
 
 /// <summary>A train showed up down the track (for the horn)</summary>
 public sealed record TrainIncoming(long Tick, double X) : GameEvent(Tick);
+
+// ---- bosses (see BossFight) ----
+
+/// <summary>A boss was seen in the background: he's waiting in the stage coming up</summary>
+public sealed record BossSighted(long Tick, BossId Boss) : GameEvent(Tick);
+
+/// <summary>A boss fight started (the boss is coming in). The HUD shows his health bar</summary>
+/// <param name="MaxHits">His health, in hits</param>
+/// <param name="Phases">How many phases his fight has</param>
+public sealed record BossFightStarted(long Tick, BossId Boss, int MaxHits, int Phases) : GameEvent(Tick);
+
+/// <summary>He hit the boss</summary>
+/// <param name="HitsLeft">The boss's health left, in hits</param>
+public sealed record BossHit(long Tick, BossId Boss, int HitsLeft, double X, float Y) : GameEvent(Tick);
+
+/// <summary>His attack bounced off the boss (Rhino armored up, or from the front)</summary>
+public sealed record BossBlocked(long Tick, BossId Boss, double X, float Y) : GameEvent(Tick);
+
+/// <summary>The boss moved on to his next phase</summary>
+public sealed record BossPhaseChanged(long Tick, BossId Boss, int Phase) : GameEvent(Tick);
+
+/// <summary>A boss started an attack (for its sound)</summary>
+public sealed record BossAttacked(long Tick, BossId Boss, BossMove Move, double X, float Y) : GameEvent(Tick);
+
+/// <summary>A sand or symbiote wall went up in front of him (punch through it)</summary>
+public sealed record BossWallRaised(long Tick, double X) : GameEvent(Tick);
+
+/// <summary>He punched through a sand or symbiote wall</summary>
+public sealed record BossWallBroken(long Tick, double X, float Y) : GameEvent(Tick);
+
+/// <summary>
+/// The boss is beaten. He burst into <paramref name="Essence"/> Spider-Essence; the game unlocks his
+/// codex entry. The fight ends (<see cref="BossFightEnded"/>) a couple of seconds later
+/// </summary>
+public sealed record BossDefeated(long Tick, BossId Boss, double X, float Y, int Essence) : GameEvent(Tick);
+
+/// <summary>The fight's over (he's gone): the stage goes back to normal</summary>
+public sealed record BossFightEnded(long Tick, BossId Boss) : GameEvent(Tick);

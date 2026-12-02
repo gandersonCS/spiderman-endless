@@ -65,6 +65,8 @@ public enum ThreatKind
     Beam,
     /// <summary>An Oscorp guard winding up a punch on the roof ahead (jab him first, jump over him, or kick him from the air)</summary>
     Puncher,
+    /// <summary>A boss winding up an attack</summary>
+    Boss,
 }
 
 /// <summary>

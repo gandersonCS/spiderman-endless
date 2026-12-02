@@ -41,6 +41,7 @@ public sealed class InGameState : AppState, ILoadable
     private Texture2D _attackOverlay;    // e.g. Iron Spider's spider arms, null for most suits
     private HazardSprites _hazardSprites;
     private Dictionary<StageId, StageArt> _stageArt;
+    private BossArt _bossArt;
     private WorldView _worldView;
     private HudLayer _hud;
     private PausePolicy _pausePolicy;
@@ -56,7 +57,8 @@ public sealed class InGameState : AppState, ILoadable
 
     /// <summary>
     /// Debug keys: F1 New York, F2 VenomWorld, F3 Subway, F4 Oscorp, F5 Grid, F6 Underwater,
-    /// F7 Future (in <see cref="StageId"/> order)
+    /// F7 Future (in <see cref="StageId"/> order). Hold Shift for that stage with its boss waiting in it.
+    /// F9 brings this stage's boss in right now (Rhino in 2099)
     /// </summary>
     private static readonly Keys[] DebugStageKeys = { Keys.F1, Keys.F2, Keys.F3, Keys.F4, Keys.F5, Keys.F6, Keys.F7 };
     private readonly HitStop _hitStop = new();
@@ -115,6 +117,7 @@ public sealed class InGameState : AppState, ILoadable
         _hazardSprites = new HazardSprites(_content);
         yield return 0.4f;
         _stageArt = StageArt.LoadAll(_content, _tileset, _backdrop, _hazardSprites);
+        _bossArt = new BossArt(_content);
         yield return 0.6f;
 
         _pausePolicy = services.GetService<PausePolicy>() ?? new PausePolicy();
@@ -145,7 +148,7 @@ public sealed class InGameState : AppState, ILoadable
         _worldView = Show(new WorldView(Session, _gameFont, _tileset, _backdrop, _spidey, _save,
             canContinue: () => Session.World.CanContinue && CanAffordContinue(),
             buttonsActive: () => IsTop && _continuePrompt == null,
-            hazardSprites: _hazardSprites, attackOverlay: _attackOverlay, stageArt: _stageArt));
+            hazardSprites: _hazardSprites, attackOverlay: _attackOverlay, stageArt: _stageArt, bossArt: _bossArt));
         _hud = Show(new HudLayer(_players,
             showPause: () => Session.World.Runner.State != RunnerState.Dead && Session.World.Cutscene == null,
             buttonsActive: () => IsTop));
@@ -161,6 +164,7 @@ public sealed class InGameState : AppState, ILoadable
 
         // auto-save progress whenever a run ends
         GameEventRaised += OnGameEvent;
+        _save?.RecordStageVisited(Session.World.Stages.Current.Stage);
         Game.Exiting += OnGameExiting;
     }
 
@@ -181,6 +185,14 @@ public sealed class InGameState : AppState, ILoadable
             case RunContinued continued:
                 // pay for it out of the total Spider-Essence in the save
                 _save?.TrySpend(continued.Cost);
+                break;
+
+            // the codex (in The Closet): a stage unlocks when you get there, a boss when you beat him
+            case StageChanged changed:
+                _save?.RecordStageVisited(changed.To);
+                break;
+            case BossDefeated defeated:
+                _save?.RecordBossDefeated(defeated.Boss);
                 break;
         }
     }
@@ -256,16 +268,20 @@ public sealed class InGameState : AppState, ILoadable
             return;
 
         // debug keys for testing stages: F1-F7 head into that stage now (with the normal
-        // transition), F8 into whatever stage was coming next
+        // transition; hold Shift to have its boss waiting there), F8 into whatever stage was
+        // coming next, F9 brings this stage's boss in right now
         if (IsTop)
         {
+            bool shift = Input.IsKeyDown(Keys.LeftShift) || Input.IsKeyDown(Keys.RightShift);
             for (int i = 0; i < DebugStageKeys.Length; i++)
             {
                 if (Input.WasKeyPressed(DebugStageKeys[i]))
-                    Session.RequestStage((StageId)i);
+                    Session.RequestStage((StageId)i, withBoss: shift);
             }
             if (Input.WasKeyPressed(Keys.F8))
                 Session.RequestStageSkip();
+            if (Input.WasKeyPressed(Keys.F9))
+                Session.RequestBoss();
         }
 
         // Read each player's input before running the simulation, so it responds immediately.

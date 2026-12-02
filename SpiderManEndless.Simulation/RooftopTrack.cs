@@ -379,6 +379,54 @@ public sealed class RooftopTrack
 
     private static readonly StageProfile NewYork = StageDirector.ProfileFor(StageId.NewYork);
 
+    // ---- boss arenas ----
+
+    /// <summary>Chance an arena building has a small gap before it (if the boss's arena has gaps)</summary>
+    public const float ArenaGapChance = 0.15f;
+
+    /// <summary>Chance an arena building is a step up or down from the last</summary>
+    public const float ArenaStepChance = 0.2f;
+
+    public const int ArenaMinWidthTiles = 10;
+    public const int ArenaMaxWidthTiles = 18;
+
+    /// <summary>Arena roofs stay between these rows (low enough to leave room to fight above)</summary>
+    public const int ArenaHighestRow = 9;
+    public const int ArenaLowestRow = 12;
+
+    private (int Gap, int Width, int Top) ArenaBuilding(StageProfile profile, int previous)
+    {
+        bool gaps = Stages.ArenaBoss is BossId boss && Bosses.InfoFor(boss).ArenaGaps;
+        // always roll the same numbers, so the rest of the city doesn't shift
+        bool gapRoll = _random.Chance(ArenaGapChance);
+        bool stepRoll = _random.Chance(ArenaStepChance);
+        bool up = _random.Chance(0.5f);
+        int width = _random.NextInt(ArenaMinWidthTiles, ArenaMaxWidthTiles + 1);
+
+        int highest = Math.Max(ArenaHighestRow, profile.MinTopRow);
+        int lowest = Math.Min(ArenaLowestRow, profile.MaxTopRow);
+        if (highest > lowest)
+            highest = lowest = Math.Clamp(previous, ArenaHighestRow, ArenaLowestRow);
+        int top = Math.Clamp(previous, highest, lowest);
+        if (stepRoll)
+            top = Math.Clamp(top + (up ? -1 : 1), highest, lowest);
+        int gap = gaps && gapRoll ? SmallGapMin : 0;
+        return (gap, width, top);
+    }
+
+    /// <summary>
+    /// Throws away the buildings that haven't come on screen yet and makes them again, so a change
+    /// to the layout ahead (a boss arena starting right now, from the debug key) shows up at once
+    /// </summary>
+    internal void RebuildAhead()
+    {
+        double keepTo = ScrollX + World.Width + TileSize;
+        while (_buildings.Count > 1 && _buildings[^1].StartColumn * (double)TileSize > keepTo)
+            _buildings.RemoveAt(_buildings.Count - 1);
+        _nextColumn = _buildings[^1].EndColumn;
+        Generate();
+    }
+
     private void AddBuilding()
     {
         int gap, width, top;
@@ -398,7 +446,13 @@ public sealed class RooftopTrack
             var profile = Stages?.ProfileAt(meters) ?? NewYork;
             int previous = _buildings[^1].TopRow;
 
-            if (Stages != null && Stages.IsCalm(meters))
+            if (Stages != null && Stages.IsArena(meters))
+            {
+                // a boss arena: flat, with the odd step up or down and (for most bosses) the odd
+                // small gap to hop. Nothing in it but the boss and what he throws
+                (gap, width, top) = ArenaBuilding(profile, previous);
+            }
+            else if (Stages != null && Stages.IsCalm(meters))
             {
                 // around a stage change the ground is flat with no gaps, so he can watch the
                 // change happen. (always roll the same numbers, so the rest of the city doesn't shift)

@@ -50,15 +50,30 @@ public sealed class GameSession : ISimulation
     public void RequestStageSkip() => _skipStageRequested = true;
 
     private StageId? _skipTo;
+    private bool _skipWithBoss;
+    private bool _bossRequested;
+    private BossId? _bossWanted;
+
+    /// <summary>
+    /// For testing bosses (the debug key): on the next tick, a boss comes in right away (this
+    /// stage's own, unless one is named)
+    /// </summary>
+    public void RequestBoss(BossId? boss = null)
+    {
+        _bossRequested = true;
+        _bossWanted = boss;
+    }
 
     /// <summary>
     /// For testing stages (the debug keys): on the next tick, start the change to this stage
     /// right away, with the usual calm stretch and cutscene
     /// </summary>
-    public void RequestStage(StageId stage)
+    /// <param name="withBoss">True to have the stage's boss waiting in it</param>
+    public void RequestStage(StageId stage, bool withBoss = false)
     {
         _skipStageRequested = true;
         _skipTo = stage;
+        _skipWithBoss = withBoss;
     }
 
     /// <inheritdoc/>
@@ -114,8 +129,16 @@ public sealed class GameSession : ISimulation
                     World.Stages.SkipToStage(stage, World.Track.DistanceMeters);
                 else
                     World.Stages.SkipToNextStage(World.Track.DistanceMeters);
+                if (_skipWithBoss)
+                    World.Stages.ForceBossNext();
             }
             _skipTo = null;
+            _skipWithBoss = false;
+        }
+        if (_bossRequested)
+        {
+            _bossRequested = false;
+            World.StartBossNow(_bossWanted);
         }
         World.StartCutsceneIfDue(Events, context.Tick);
         World.Stages.Update(World.Track.DistanceMeters, Events, context.Tick);
@@ -131,6 +154,10 @@ public sealed class GameSession : ISimulation
             World.Hazards.HoldStill();
         else
             World.Hazards.Update(World.Track, World.Runner, World.Essence, Events, context.Tick, dt);
+
+        // the boss (after the hazards, which some of his attacks use)
+        if (!cutscene)
+            World.UpdateBoss(Events, context.Tick, dt);
 
         // do this after the runner moves so he picks up what he actually went through
         World.Essence.Update(World.Track, World.Runner, Events, context.Tick, dt);

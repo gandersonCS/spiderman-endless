@@ -147,8 +147,11 @@ public enum TransitionKind
 /// the new stage.
 /// </para>
 /// <para>
-/// Later, a boss will hold the next change off until it's beaten. That's what
-/// <see cref="NextBoundaryMeters"/> is for: it can be moved (see <see cref="SkipToNextStage"/>).
+/// Bosses: whenever the next stage is picked, it rolls to see if that stage's boss is waiting in it
+/// (<see cref="NextStageBoss"/>, see <see cref="Bosses"/> for the chances). If he is, he's seen in
+/// the background just before the change, and once the new stage's calm stretch is over the ground
+/// turns into a flat arena (<see cref="IsArena"/>) and he comes in to fight (<see cref="BossFightMeters"/>).
+/// The next change is held off (<see cref="NextBoundaryMeters"/> goes to infinity) until he's beaten.
 /// </para>
 /// </remarks>
 public sealed class StageDirector
@@ -301,9 +304,106 @@ public sealed class StageDirector
     public StageDirector(DeterministicRandom random, StageId first = StageId.NewYork)
     {
         _random = random ?? throw new ArgumentNullException(nameof(random));
+        // the boss rolls get their own numbers, so they don't change which stages a seed plays
+        _bossRandom = new DeterministicRandom(random.State ^ BossSeedMix);
         _visits.Add(new StageVisit(first, 0, 0));
         NextBoundaryMeters = NextLength();
         NextStage = DrawNext(first);
+        RollBoss();
+    }
+
+    // ---- bosses ----
+
+    /// <summary>A boss comes in this far into his stage (once the stage's calm stretch is over)</summary>
+    public const double BossAfterMeters = CalmAfterMeters;
+
+    /// <summary>The arena (flat ground) starts this far before he comes in</summary>
+    public const double ArenaLeadMeters = 15;
+
+    /// <summary>After a boss is beaten the arena carries on this far (a couple of seconds), then the stage goes back to normal</summary>
+    public const double ArenaAfterMeters = 22;
+
+    /// <summary>After a boss is beaten, the stage lasts at least this much longer</summary>
+    public const double StageAfterBossMeters = 350;
+
+    private const ulong BossSeedMix = 0xBF58476D1CE4E5B9;
+    private readonly DeterministicRandom _bossRandom;
+    private bool _bossComing;
+    private double _heldBoundary;
+
+    /// <summary>The chance the next stage rolled for will have its boss (see <see cref="Bosses"/>)</summary>
+    public float BossChance { get; private set; } = Bosses.StartChance;
+
+    /// <summary>
+    /// The boss waiting in the next stage (he's seen in the background just before the change), or
+    /// null if there isn't one
+    /// </summary>
+    public BossId? NextStageBoss => _bossComing && !double.IsPositiveInfinity(NextBoundaryMeters)
+        ? Bosses.ForStage(NextStage) : null;
+
+    /// <summary>The boss in this stage who hasn't been beaten yet (waiting to come in, or fighting), or null</summary>
+    public BossId? StageBoss { get; private set; }
+
+    /// <summary>True while a boss fight is on</summary>
+    public bool BossFightActive { get; private set; }
+
+    /// <summary>Where this stage's boss comes in (only means something while <see cref="StageBoss"/> is set)</summary>
+    public double BossFightMeters { get; private set; } = double.PositiveInfinity;
+
+    /// <summary>Where the flat boss arena starts and ends (the end is infinite while the fight is on)</summary>
+    public double ArenaFromMeters { get; private set; } = double.PositiveInfinity;
+    public double ArenaUntilMeters { get; private set; } = double.PositiveInfinity;
+
+    /// <summary>True where the ground is a boss arena: flat, and nothing from the stage spawns</summary>
+    public bool IsArena(double meters) => meters >= ArenaFromMeters && meters < ArenaUntilMeters;
+
+    /// <summary>The boss the arena at a distance is for (null outside an arena)</summary>
+    public BossId? ArenaBoss { get; private set; }
+
+    /// <summary>Rolls for a boss in the stage just picked as the next one</summary>
+    private void RollBoss()
+    {
+        if (Bosses.ForStage(NextStage) == null)
+        {
+            // nobody to fight there (2099): still a stage gone by
+            _bossComing = false;
+            BossChance = Bosses.NextChance(BossChance, bossCame: false);
+            return;
+        }
+        _bossComing = _bossRandom.Chance(BossChance);
+        BossChance = Bosses.NextChance(BossChance, _bossComing);
+    }
+
+    /// <summary>For the debug keys: the stage coming next will have its boss in it</summary>
+    internal void ForceBossNext() => _bossComing = true;
+
+    /// <summary>Puts a boss in the stage he's in now, coming in at <paramref name="meters"/></summary>
+    internal void ScheduleBoss(BossId boss, double meters)
+    {
+        StageBoss = boss;
+        ArenaBoss = boss;
+        BossFightMeters = meters;
+        ArenaFromMeters = meters - ArenaLeadMeters;
+        ArenaUntilMeters = double.PositiveInfinity;
+        if (!double.IsPositiveInfinity(NextBoundaryMeters))
+            _heldBoundary = NextBoundaryMeters;
+        NextBoundaryMeters = double.PositiveInfinity;
+    }
+
+    /// <summary>The boss came in</summary>
+    internal void BossFightStarted() => BossFightActive = true;
+
+    /// <summary>
+    /// The boss is beaten (and gone): the arena ends a couple of seconds on, and the stage carries
+    /// on to its planned end (but at least <see cref="StageAfterBossMeters"/> more)
+    /// </summary>
+    internal void EndBossFight(double meters)
+    {
+        StageBoss = null;
+        BossFightActive = false;
+        BossFightMeters = double.PositiveInfinity;
+        ArenaUntilMeters = meters + ArenaAfterMeters;
+        NextBoundaryMeters = Math.Max(_heldBoundary, meters + StageAfterBossMeters);
     }
 
     /// <summary>A random length for a stage</summary>
@@ -382,8 +482,14 @@ public sealed class StageDirector
             var visit = new StageVisit(NextStage, Current.Number + 1, NextBoundaryMeters);
             _visits.Add(visit);
             NextBoundaryMeters = visit.StartMeters + NextLength();
+            bool bossHere = _bossComing;
             NextStage = DrawNext(visit.Stage);
+            RollBoss();
             events.Raise(new StageChanged(tick, from, visit.Stage, visit.Number, visit.StartMeters));
+
+            // his boss was waiting for him: he comes in once the calm stretch is over
+            if (bossHere && Bosses.ForStage(visit.Stage) is BossId boss)
+                ScheduleBoss(boss, visit.StartMeters + BossAfterMeters);
         }
     }
 
@@ -393,6 +499,9 @@ public sealed class StageDirector
     /// </summary>
     internal void SkipToNextStage(double meters)
     {
+        // not while a boss is holding the stage
+        if (StageBoss != null)
+            return;
         double soonest = meters + CalmBeforeMeters;
         if (soonest < NextBoundaryMeters)
             NextBoundaryMeters = soonest;
@@ -404,6 +513,8 @@ public sealed class StageDirector
     /// </summary>
     internal void SkipToStage(StageId stage, double meters)
     {
+        if (StageBoss != null)
+            return;
         if (stage != Current.Stage)
             NextStage = stage;
         SkipToNextStage(meters);

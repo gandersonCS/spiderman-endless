@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using CIS580.Settings;
+using SpiderManEndless.Simulation;
 
 namespace SpiderManEndless.Settings;
 
@@ -31,6 +32,12 @@ public sealed class SaveData
 
     /// <summary>Id of the costume the player is wearing</summary>
     public string EquippedCostume { get; set; } = "classic";
+
+    /// <summary>Bosses the player has beaten at least once (BossId names): their codex entries are unlocked</summary>
+    public List<string> BossesDefeated { get; set; } = new();
+
+    /// <summary>Stages the player has been to (StageId names): their codex entries are unlocked</summary>
+    public List<string> StagesVisited { get; set; } = new();
 }
 
 /// <summary>
@@ -148,6 +155,41 @@ public sealed class SaveFile
         if (!Owns(costume))
             return false;
         Data.EquippedCostume = costume.Id;
+        Save();
+        return true;
+    }
+
+    // ---- the codex (in The Closet) ----
+
+    /// <summary>True if the player has beaten this boss (his codex entry is unlocked)</summary>
+    public bool HasDefeated(BossId boss)
+        => Data.BossesDefeated?.Contains(boss.ToString()) ?? false;
+
+    /// <summary>True if the player has been to this stage (its codex entry is unlocked)</summary>
+    public bool HasVisited(StageId stage)
+        => Data.StagesVisited?.Contains(stage.ToString()) ?? false;
+
+    /// <summary>True once all of the Sinister Six are beaten: the one who hired them shows himself</summary>
+    public bool FinalBossRevealed => Array.TrueForAll(Bosses.SinisterSix, HasDefeated);
+
+    /// <summary>Unlocks a boss's codex entry, then saves. Returns true if it's new</summary>
+    public bool RecordBossDefeated(BossId boss)
+    {
+        Data.BossesDefeated ??= new List<string>();
+        if (HasDefeated(boss))
+            return false;
+        Data.BossesDefeated.Add(boss.ToString());
+        Save();
+        return true;
+    }
+
+    /// <summary>Unlocks a stage's codex entry, then saves. Returns true if it's new</summary>
+    public bool RecordStageVisited(StageId stage)
+    {
+        Data.StagesVisited ??= new List<string>();
+        if (HasVisited(stage))
+            return false;
+        Data.StagesVisited.Add(stage.ToString());
         Save();
         return true;
     }

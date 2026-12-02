@@ -114,12 +114,14 @@ public partial class WorldView : WorldLayer
     /// <param name="hazardSprites">Sprites for the soldiers, pylons, pumpkin bombs and spider sense (hazards aren't drawn without them)</param>
     /// <param name="attackOverlay">The equipped suit's attack overlay (e.g. Iron Spider's spider arms), drawn behind him while he attacks</param>
     /// <param name="stageArt">How each stage looks (without it, every stage looks like New York)</param>
+    /// <param name="bossArt">How the bosses look (without it, they aren't drawn)</param>
     public WorldView(GameSession session, SpriteFont font, Texture2D tileset, CityBackdrop backdrop, Texture2D spidey,
         SaveFile save = null, Func<bool> canContinue = null, Func<bool> buttonsActive = null,
         HazardSprites hazardSprites = null, Texture2D attackOverlay = null,
-        IReadOnlyDictionary<StageId, StageArt> stageArt = null)
+        IReadOnlyDictionary<StageId, StageArt> stageArt = null, BossArt bossArt = null)
     {
         _stageArt = stageArt;
+        _bossArt = bossArt;
         _attackOverlay = attackOverlay;
         _hazardSprites = hazardSprites;
         _canContinue = canContinue ?? (() => session.World.CanContinue);
@@ -172,7 +174,7 @@ public partial class WorldView : WorldLayer
 
     /// <summary>
     /// Handles sim events: a burst where essence was picked up, plus the hazard effects
-    /// (hit flashes, explosions, dust, popups). (boss flash would go here later)
+    /// (hit flashes, explosions, dust, popups), and the bosses' banners and flashes
     /// </summary>
     public void OnGameEvent(GameEvent gameEvent)
     {
@@ -180,6 +182,7 @@ public partial class WorldView : WorldLayer
             _bursts.Add(new Burst(collected.X, collected.Y, _clock));
         OnHazardEvent(gameEvent);
         OnStageEvent(gameEvent);
+        OnBossEvent(gameEvent);
     }
 
     /// <summary>
@@ -254,16 +257,26 @@ public partial class WorldView : WorldLayer
 
         var cutscene = _session.World.Cutscene;
 
-        DrawStageBackdrop(track, left, right);
+        float top = camera.Position.Y - halfHeight;
+        bool sky = DrawSkyArena(track, left, right, top, bottom);      // up on Doc Ock's missile
+        if (!sky)
+            DrawStageBackdrop(track, left, right);
+        DrawBossFlyby(track);                                           // the boss waiting in the next stage
         DrawNewsBoards(camera, track, runner, left, right, bottom);     // behind the roofs
-        DrawStageBuildings(track, left, right, bottom);
+        if (sky)
+            DrawMissileHull(track, left, right);
+        else
+            DrawStageBuildings(track, left, right, bottom);
+        DrawLiveFloor(track, runner, left, right);
         DrawDropShadows(hazards, track);
         DrawTrains(hazards, track, left, right);
+        DrawBossBehind(track);
         DrawHazards(camera, hazards, track, left, right);
+        DrawBoss(track);
+        DrawStrikes(track);
         DrawEssence(camera, track, left, right);
         DrawHazardGlows(camera, hazards, track, left, right);
         UpdateSpeedFeel(track, runner);
-        float top = camera.Position.Y - halfHeight;
         if (cutscene != null)
         {
             // a stage change plays like the intro: scripted, no HUD
@@ -286,12 +299,14 @@ public partial class WorldView : WorldLayer
         DrawBeams(hazards, left, right);
         DrawPitBeams(hazards, track, runner, top, bottom);
         DrawBullets(camera, hazards, track);
+        DrawBossShots(track);
         DrawEffects(camera, track);
         DrawSpeedLines(track, runner, left, right, top, bottom);
         DrawSpiderSense(hazards, runner);
         DrawWhatGotHim(camera, hazards, track, runner);
         DrawOffscreenMarker(hazards, runner);
         DrawText(camera, track, runner);
+        DrawLaunchFlash(left, right, top, bottom);
     }
 
     /// <summary>
@@ -516,6 +531,9 @@ public partial class WorldView : WorldLayer
         DrawCombo(_session.World.Hazards);
         DrawPopups(track);
         DrawAdaptCallout();
+        DrawBossBanner();
+        DrawBossBar(camera);
+        Rebegin(camera, BlendState.AlphaBlend, SamplerState.LinearClamp);
 
         _continueButton = null;
         _menuButton = null;

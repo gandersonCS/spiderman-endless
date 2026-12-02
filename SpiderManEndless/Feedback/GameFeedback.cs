@@ -89,6 +89,36 @@ public sealed class GameFeedback
                 foreach (var local in _players)
                     _rumble.Play(local, 0.35f, 0.1f, TimeSpan.FromMilliseconds(70));
                 break;
+            case BossHit:
+                // landing a hit on a boss: bigger than a soldier
+                _world.Shake(0.7f);
+                _hitStop.Start(TimeSpan.FromMilliseconds(120));
+                foreach (var local in _players)
+                    _rumble.Play(local, 0.8f, 0.4f, TimeSpan.FromMilliseconds(160));
+                break;
+            case BossBlocked:
+                _world.Shake(0.15f);
+                _hitStop.Start(TimeSpan.FromMilliseconds(35));
+                foreach (var local in _players)
+                    _rumble.Play(local, 0.35f, 0.1f, TimeSpan.FromMilliseconds(70));
+                break;
+            case BossPhaseChanged:
+                _world.Shake(0.55f);
+                foreach (var local in _players)
+                    _rumble.Play(local, 0.5f, 0.5f, TimeSpan.FromMilliseconds(300));
+                break;
+            case BossDefeated:
+                _world.Shake(0.9f);
+                _hitStop.Start(TimeSpan.FromMilliseconds(220));
+                foreach (var local in _players)
+                    _rumble.Play(local, 1f, 0.6f, TimeSpan.FromMilliseconds(400));
+                break;
+            case BossWallBroken:
+                _world.Shake(0.4f);
+                _hitStop.Start(TimeSpan.FromMilliseconds(50));
+                foreach (var local in _players)
+                    _rumble.Play(local, 0.5f, 0.2f, TimeSpan.FromMilliseconds(120));
+                break;
             case PumpkinExploded:
                 _world.Shake(0.35f);
                 foreach (var local in _players)

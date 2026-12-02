@@ -630,8 +630,10 @@ public sealed class HazardField
             UpdateTutorialBoards(track, events, tick);
         }
 
-        // nothing new around a stage change: what's out finishes up, then the new stage starts fresh
-        bool calm = Stages?.IsCalm(meters) ?? false;
+        // nothing new around a stage change: what's out finishes up, then the new stage starts fresh.
+        // Nothing from the stage in a boss arena either: just the boss and what he throws
+        bool arena = Stages?.IsArena(meters) ?? false;
+        bool calm = (Stages?.IsCalm(meters) ?? false) || arena;
         if (alive && track.IsScrolling && meters >= StartMeters && !calm)
             RunDirector(track, runner, events, tick, dt);
 
@@ -641,7 +643,7 @@ public sealed class HazardField
         UpdatePumpkins(track, runner, essence, events, tick, dt, scrollDelta);
         _essence = essence;
         UpdateBeams(track, runner, essence, events, tick, dt);
-        UpdatePitBeams(track, runner, events, tick, dt, alive && track.IsScrolling && meters >= StartMeters);
+        UpdatePitBeams(track, runner, events, tick, dt, alive && track.IsScrolling && meters >= StartMeters && !arena);
         UpdateTrains(track, runner, essence, events, tick, dt);
 
         if (runner.State == RunnerState.Dead)
@@ -713,6 +715,77 @@ public sealed class HazardField
     /// the scroll was, so nothing jumps by the distance it moved meanwhile
     /// </summary>
     internal void HoldStill() => _hasLastScroll = false;
+
+    // ================================================================================
+    // for boss fights (see BossFight): the boss uses the stage's own hazards for some attacks
+    // ================================================================================
+
+    /// <summary>The boss fight going on, or null. Only read here, for the spider sense</summary>
+    internal BossFight Boss { get; set; }
+
+    /// <summary>A pumpkin bomb (or VenomWorld goo) that hangs at (x, y) for a moment, then launches left along y</summary>
+    internal PumpkinBomb SpawnBossPumpkin(double x, float y, float speed, float warnSeconds)
+    {
+        var bomb = PumpkinBomb.Hovering(x, y, speed, warnSeconds);
+        _pumpkins.Add(bomb);
+        return bomb;
+    }
+
+    /// <summary>A pylon dropped from the sky onto the roof at x (or one standing on it, if fallSeconds is 0)</summary>
+    internal Pylon SpawnBossPylon(double x, float roof, float fallSeconds)
+    {
+        var pylon = fallSeconds > 0 ? new Pylon(x, DropStartY, roof, fallSeconds) : new Pylon(x, roof, roof, 0);
+        _pylons.Add(pylon);
+        return pylon;
+    }
+
+    /// <summary>A soldier the boss sends in (Venom's symbiotes, Doc Ock's guards)</summary>
+    internal Enemy SpawnBossMinion(EnemyKind kind, double x, float y, float speed)
+    {
+        var enemy = new Enemy(_nextId++, kind, false, x, y, speed)
+        {
+            IsRunning = kind == EnemyKind.Rooftop && speed > 0,
+            HasBazooka = Profile.OscorpGuards,
+        };
+        _enemies.Add(enemy);
+        return enemy;
+    }
+
+    /// <summary>A lightning beam across the screen at y (Electro's)</summary>
+    internal Beam SpawnBossBeam(float y, float warnSeconds)
+    {
+        var beam = new Beam(y, warnSeconds);
+        _beams.Add(beam);
+        return beam;
+    }
+
+    /// <summary>Makes him invulnerable for a moment (after he hits a boss), like beating a soldier does</summary>
+    internal void GrantInvulnerability(float seconds) => InvulnerableSeconds = MathF.Max(InvulnerableSeconds, seconds);
+
+    /// <summary>Ends the run (something of the boss's got him) and remembers what did it</summary>
+    internal void KillBy(RooftopTrack track, Runner runner, RunEndReason reason, double x, float y)
+        => Kill(track, runner, reason, x, y);
+
+    /// <summary>
+    /// Clears out everything that's out (a boss is coming in, changing phase, or going down), so
+    /// it's never his attacks on top of something left over. The combo stays
+    /// </summary>
+    internal void ClearForBoss(EventQueue<GameEvent> events, long tick)
+    {
+        // soldiers already beaten still pay out
+        foreach (var enemy in _enemies)
+        {
+            if (enemy.IsKnocked && _essence != null)
+                Burst(enemy, _essence, events, tick);
+        }
+        _enemies.Clear();
+        _pylons.Clear();
+        _pumpkins.Clear();
+        _bullets.Clear();
+        _trains.Clear();
+        _beams.Clear();
+        _pitBeams.Clear();
+    }
 
     // for tests: put something exactly where a test wants it
     internal void Add(Enemy enemy) => _enemies.Add(enemy);
@@ -2438,6 +2511,13 @@ public sealed class HazardField
             // only launched bombs whose line goes through him, coming at him until they've gone past
             if (bomb.IsLaunched && bomb.X > headX - 20 && InLane(bomb, runner))
                 Consider(bomb.X, bomb.Y, 0.5f + 0.5f * Math.Clamp(1 - (float)(bomb.X - headX) / 650f, 0f, 1f));
+        }
+
+        // whatever the boss is about to do to him
+        if (Boss != null)
+        {
+            foreach (var (x, y, urgency) in Boss.Threats(track, runner))
+                Consider(x, y, urgency);
         }
 
         if (bestUrgency < 0)

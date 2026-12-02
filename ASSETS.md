@@ -92,6 +92,21 @@ only for this class project. It isn't for sale and isn't meant to be published o
 - `Textures/pumpkin_bomb.png` - **Mini Pumpkin 16x (Minecraft style)** by JoeEnderman, OpenGameArt:
   <https://opengameart.org/content/mini-pumpkin-16x-minecraft-style>. License: **CC0** (public domain).
 
+- `Textures/Bosses/*.png` - the six boss sprite sheets (Rhino, Green Goblin, Electro, Sandman,
+  Doctor Octopus, Venom). Cut out of sprite rips I supplied, kept unedited in
+  `Textures/Originals/Bosses/`: `rhino_snes.png`, `green_goblin_snes.png` and
+  `doctor_octopus_snes.png` (SNES), `electro_arcade.png`, `sandman_arcade.png` and
+  `venom_arcade.png` (arcade). Source pages: TODO. Sliced, cleaned of their backgrounds, flipped to
+  face left and packed into even cells by `Textures/Originals/build_boss_art.py`, which also writes
+  the frame list `SpiderManEndless/Views/BossSheets.Generated.cs`. The other rips in that folder
+  (Hobgoblin, the GBA Sandman, *Separation Anxiety* Venom) are alternates and aren't used.
+  Marvel property, used without permission for this class project only.
+- `Textures/Bosses/boss_bar_frame.png` and `boss_bar_fill.png` - the boss health bar. **Made by me**
+  (the originals and Aseprite files are in `Textures/Originals/HealthBar/`). `build_boss_art.py`
+  recolors the fill from blue to red and blanks the "HP" box, where the game draws the boss's face.
+- `Textures/Bosses/electro_beam.png` - Electro's crossing beams. A copy of the Grid's yellow lightning
+  sheet (`Textures/Originals/Lightning_Yellow.png`) laid out like `grid_beam.png`, so same source.
+
 - `Textures/background.png` (submenu background) and `Textures/gradient.png` (message box fill) -
   procedurally generated placeholders that came with the starter project, public domain.
 
@@ -112,11 +127,12 @@ it's used here without permission for this class project only.
 | `Audio/Loops/Action A.wav` | "Action A" | Run music (random pick) |
 | `Audio/Loops/Action B.wav` | "Action B" | Run music (random pick) |
 | `Audio/Loops/Tutorial.wav` | "Tutorial" | Run music (random pick) |
+| `Audio/Loops/Boss A.wav` | "Boss A" | Every boss fight (loops from 20.132 s) |
 
 The `Loops/` files are the same songs converted to 16-bit .wav so the game can loop them past the
 intro (loop points are in `Audio/GameAudio.cs`).
 
-The other .mp3 files in `Audio/Music/` (Boss A, Mechtopus, Subway, Mission Complete, etc.) are from
+The other .mp3 files in `Audio/Music/` (Mechtopus, Subway, Mission Complete, etc.) are from
 the same rip. They aren't built into the game (`Builder.cs` only builds the tracks above); they're
 saved for boss fights and other screens later.
 
