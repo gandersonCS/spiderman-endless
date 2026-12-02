@@ -71,8 +71,8 @@ public static class Bosses
         [BossId.Rhino] = new(BossId.Rhino, "RHINO", StageId.NewYork, 1, Flies: false, 40, 112, ArenaGaps: true),
         [BossId.Sandman] = new(BossId.Sandman, "SANDMAN", StageId.Subway, 1, Flies: false, 20, 80, ArenaGaps: true),
         [BossId.Electro] = new(BossId.Electro, "ELECTRO", StageId.Grid, 2, Flies: true, 16, 76, ArenaGaps: false),
-        [BossId.Venom] = new(BossId.Venom, "VENOM", StageId.VenomWorld, 3, Flies: true, 24, 122, ArenaGaps: true),
-        [BossId.DocOck] = new(BossId.DocOck, "DOCTOR OCTOPUS", StageId.Underwater, 3, Flies: false, 18, 66, ArenaGaps: false),
+        [BossId.Venom] = new(BossId.Venom, "VENOM", StageId.VenomWorld, 3, Flies: true, 22, 112, ArenaGaps: true),
+        [BossId.DocOck] = new(BossId.DocOck, "DOCTOR OCTOPUS", StageId.Underwater, 3, Flies: false, 25, 92, ArenaGaps: false),
     };
 
     /// <summary>The bosses that can turn up in a run, in codex order</summary>

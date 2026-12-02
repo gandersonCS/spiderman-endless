@@ -87,6 +87,37 @@ public sealed class BossArt
 {
     private readonly Dictionary<BossId, Texture2D> _sheets = new();
     private readonly Dictionary<BossId, Texture2D> _silhouettes = new();
+    private readonly Dictionary<BossId, int[]> _bodyBottoms = new();
+    private readonly Dictionary<BossId, Point[]> _tops = new();
+
+    /// <summary>
+    /// The highest point of a frame (in its cell): Venom's raised hand when he's swinging, where his
+    /// web goes
+    /// </summary>
+    public Point Top(BossId boss, int frame)
+        => _tops.TryGetValue(boss, out var tops) && frame < tops.Length ? tops[frame] : new Point(0, 0);
+
+    private static Point[] FindTops(Texture2D sheet, SheetLayout layout)
+    {
+        var pixels = new Color[sheet.Width * sheet.Height];
+        sheet.GetData(pixels);
+        int count = sheet.Width / layout.CellWidth * (sheet.Height / layout.CellHeight);
+        var tops = new Point[count];
+        for (int frame = 0; frame < count; frame++)
+        {
+            var cell = layout.Cell(frame);
+            tops[frame] = new Point((int)layout.Anchor.X, 0);
+            for (int y = 0, found = 0; y < cell.Height && found == 0; y++)
+                for (int x = 0; x < cell.Width; x++)
+                    if (pixels[(cell.Y + y) * sheet.Width + cell.X + x].A > 128)
+                    {
+                        tops[frame] = new Point(x, y);
+                        found = 1;
+                        break;
+                    }
+        }
+        return tops;
+    }
 
     public BossArt(ContentManager content)
     {
@@ -96,12 +127,57 @@ public sealed class BossArt
             _sheets[boss] = sheet;
             _silhouettes[boss] = HazardSprites.Silhouette(sheet);
         }
+        _bodyBottoms[BossId.DocOck] = FindBodyBottoms(_sheets[BossId.DocOck], BossSheets.DoctorOctopus);
+        _tops[BossId.Venom] = FindTops(_sheets[BossId.Venom], BossSheets.Venom);
         BarFrame = content.Load<Texture2D>("Textures/Bosses/boss_bar_frame");
         BarFill = content.Load<Texture2D>("Textures/Bosses/boss_bar_fill");
         ElectroBeam = content.Load<Texture2D>("Textures/Bosses/electro_beam");
+        RockPile = content.Load<Texture2D>("Textures/Bosses/rock_pile");
     }
 
     public Texture2D Sheet(BossId boss) => _sheets[boss];
+
+    /// <summary>The chunk of rubble Rhino throws (rock_pile.png)</summary>
+    public Texture2D RockPile { get; }
+
+    /// <summary>
+    /// The bottom of his body (his boots) in a frame's cell, above his tentacles: Doc Ock's body is
+    /// drawn up on his long tentacles from here
+    /// </summary>
+    public int BodyBottom(BossId boss, int frame)
+        => _bodyBottoms.TryGetValue(boss, out var rows) && frame < rows.Length ? rows[frame] : (int)BossSheets.For(boss).Anchor.Y;
+
+    /// <summary>
+    /// For each frame, the lowest row with any of his suit in it (colored pixels; his metal
+    /// tentacles are grey)
+    /// </summary>
+    private static int[] FindBodyBottoms(Texture2D sheet, SheetLayout layout)
+    {
+        var pixels = new Color[sheet.Width * sheet.Height];
+        sheet.GetData(pixels);
+        int count = sheet.Width / layout.CellWidth * (sheet.Height / layout.CellHeight);
+        var rows = new int[count];
+        for (int frame = 0; frame < count; frame++)
+        {
+            var cell = layout.Cell(frame);
+            int bottom = (int)layout.Anchor.Y;
+            for (int y = cell.Height - 1; y >= 0 && bottom == (int)layout.Anchor.Y; y--)
+                for (int x = 0; x < cell.Width; x++)
+                {
+                    var c = pixels[(cell.Y + y) * sheet.Width + cell.X + x];
+                    if (c.A < 128)
+                        continue;
+                    int max = Math.Max(c.R, Math.Max(c.G, c.B)), min = Math.Min(c.R, Math.Min(c.G, c.B));
+                    if (max > 64 && max - min > 0.45f * max)
+                    {
+                        bottom = y;
+                        break;
+                    }
+                }
+            rows[frame] = bottom;
+        }
+        return rows;
+    }
 
     /// <summary>The sheet in plain white, for flashes and outlines</summary>
     public Texture2D Silhouette(BossId boss) => _silhouettes[boss];

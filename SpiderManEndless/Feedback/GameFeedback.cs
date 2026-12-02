@@ -96,6 +96,19 @@ public sealed class GameFeedback
                 foreach (var local in _players)
                     _rumble.Play(local, 0.8f, 0.4f, TimeSpan.FromMilliseconds(160));
                 break;
+            case BossFinisherHit:
+                // every finisher hit: a quick jolt (short, so mashing stays snappy)
+                _world.Shake(0.35f);
+                _hitStop.Start(TimeSpan.FromMilliseconds(30));
+                foreach (var local in _players)
+                    _rumble.Play(local, 0.5f, 0.25f, TimeSpan.FromMilliseconds(60));
+                break;
+            case BossFinisherStarted:
+                _world.Shake(0.8f);
+                _hitStop.Start(TimeSpan.FromMilliseconds(180));
+                foreach (var local in _players)
+                    _rumble.Play(local, 0.9f, 0.5f, TimeSpan.FromMilliseconds(250));
+                break;
             case BossBlocked:
                 _world.Shake(0.15f);
                 _hitStop.Start(TimeSpan.FromMilliseconds(35));

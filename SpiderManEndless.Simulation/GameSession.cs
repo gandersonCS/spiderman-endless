@@ -156,9 +156,17 @@ public sealed class GameSession : ISimulation
         bool cutscene = World.Cutscene != null;
         // Doc Ock's launch plays itself too: he runs along on his own, then drops onto the missile
         bool bossScene = World.Boss?.LaunchCinematic == true;
-        var runnerInput = cutscene || bossScene ? default : new RunnerInput(jumpPressed, jumpDown, attackPressed);
+        // a boss's finisher: he's up there with the boss, and every press is a hit
+        bool finisher = World.Boss?.InFinisher == true;
+        var runnerInput = cutscene || bossScene || finisher ? default : new RunnerInput(jumpPressed, jumpDown, attackPressed);
         bool wantsContinue = false;
-        if (World.Boss?.LaunchZip is float zip)
+        if (finisher)
+        {
+            World.Runner.Suspend(World.Track, dt, World.Boss.FinisherRunnerFeet);
+            if (attackPressed || jumpPressed)
+                World.Boss.PressFinisher();
+        }
+        else if (World.Boss?.LaunchZip is float zip)
             World.Runner.ZipUp(World.Track, dt, zip, World.Boss.Floor);
         else if (World.Boss?.LaunchScripted == true)
             World.Runner.Ride(World.Track);

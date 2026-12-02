@@ -164,7 +164,65 @@ public sealed class EssenceField
         if (runner.State != RunnerState.Dead)
             Collect(track, runner, events, tick);
         UpdateHoming(track, runner, events, tick, dt);
+        UpdatePayout(track, runner, events, tick, dt);
         Discard(track);
+    }
+
+    // ---- a reward paid out (a beaten boss): counted in a bit at a time, like a dial going up ----
+
+    /// <summary>The <see cref="EssenceCollected.Pack"/> of essence paid out as a reward</summary>
+    public const int PayoutPack = int.MinValue;
+
+    /// <summary>How long a reward takes to count in (at most: a small one's quicker)</summary>
+    public const float PayoutSeconds = 2.2f;
+
+    /// <summary>The slowest a reward counts in, units a second</summary>
+    public const float PayoutMinRate = 40f;
+
+    private int _payoutLeft;
+    private float _payoutDelay, _payoutRate, _payoutCarry;
+
+    /// <summary>Essence still to be counted in from a reward</summary>
+    public int PayoutLeft => _payoutLeft;
+
+    /// <summary>
+    /// Pays him a reward: after <paramref name="delay"/> seconds it counts into his essence a few
+    /// at a time (an <see cref="EssenceCollected"/> with <see cref="PayoutPack"/> each tick it goes
+    /// up), over about <see cref="PayoutSeconds"/>
+    /// </summary>
+    internal void StartPayout(int amount, float delay)
+    {
+        if (amount <= 0)
+            return;
+        _payoutLeft += amount;
+        _payoutDelay = delay;
+        _payoutRate = MathF.Max(PayoutMinRate, _payoutLeft / PayoutSeconds);
+    }
+
+    private void UpdatePayout(RooftopTrack track, Runner runner, EventQueue<GameEvent> events, long tick, float dt)
+    {
+        if (_payoutLeft <= 0)
+            return;
+        int amount;
+        if (runner.State == RunnerState.Dead)
+            amount = _payoutLeft;           // the run's over: all of it, so it's saved with the run
+        else
+        {
+            if (_payoutDelay > 0)
+            {
+                _payoutDelay -= dt;
+                return;
+            }
+            _payoutCarry += _payoutRate * dt;
+            amount = Math.Min(_payoutLeft, (int)_payoutCarry);
+            _payoutCarry -= amount;
+        }
+        if (amount <= 0)
+            return;
+        _payoutLeft -= amount;
+        CollectedThisRun += amount;
+        events.Raise(new EssenceCollected(tick, track.RunnerTrackX + TargetShiftX, runner.FeetY - Runner.HandHeight / 2,
+            CollectedThisRun, PayoutPack));
     }
 
     /// <summary>
@@ -189,7 +247,7 @@ public sealed class EssenceField
         if (_homing.Count == 0)
             return;
 
-        double targetX = track.RunnerTrackX;
+        double targetX = track.RunnerTrackX + TargetShiftX;
         float targetY = runner.FeetY - Runner.HandHeight / 2;
         bool dead = runner.State == RunnerState.Dead;
 
@@ -228,6 +286,12 @@ public sealed class EssenceField
     /// pickup box would stretch across the jump and grab orbs he never went near.
     /// </summary>
     internal void Resume() => _hasLast = false;
+
+    /// <summary>
+    /// How far right of his usual spot Spider-Man is on screen (in a boss's finisher he's leapt up
+    /// to the boss), so the essence flies to where he actually is
+    /// </summary>
+    internal float TargetShiftX { get; set; }
 
     /// <summary>
     /// Moves any orbs ahead of <paramref name="fromX"/> that are within <paramref name="halfHeight"/>

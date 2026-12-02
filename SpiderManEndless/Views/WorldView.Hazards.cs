@@ -811,7 +811,8 @@ public partial class WorldView
     private void DrawAdaptCallout()
     {
         float t = _clock - _adaptStart;
-        if (_adaptText == null || t > AdaptSeconds)
+        // (none during a boss fight, even one that went up just before he came in)
+        if (_adaptText == null || t > AdaptSeconds || _session.World.Boss != null)
             return;
 
         float alpha = t < 0.15f ? t / 0.15f : t > AdaptSeconds - 0.4f ? (AdaptSeconds - t) / 0.4f : 1f;

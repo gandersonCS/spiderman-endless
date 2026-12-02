@@ -43,6 +43,12 @@ public partial class WorldView
     private float _launchStart = -100;
     private float _climbPromptStart = -100;
 
+    // the finisher: when it started, and the comic-book words popping up where the hits land
+    private float _finisherStart = -100;
+    private readonly System.Collections.Generic.List<Comic> _comics = new();
+    private readonly record struct Comic(string Word, double X, float Y, float Start, bool Yellow);
+    private static readonly string[] ComicWords = { "WHAK!", "POW!", "BAM!", "THWAK!", "KRAK!", "BIFF!", "SMAK!", "ZOK!", "WHAM!", "KAPOW!" };
+
     /// <summary>The twinkle that marks where he can be hit</summary>
     private static readonly Color GlintColor = new(255, 250, 210);
     private static readonly Color GlintWebColor = new(170, 235, 255);
@@ -120,9 +126,25 @@ public partial class WorldView
                 }
                 else
                     ShowBanner(PhaseTitle(changed.Boss, changed.Phase), null, ArmorRed, 2.6f);
-                if (changed.Boss == BossId.Electro && changed.Phase >= 2)
-                    _climbPromptStart = _clock + BossFight.FloorWarnSeconds;
                 break;
+            case BossFinisherStarted:
+                _finisherStart = _clock;
+                _comics.Clear();
+                break;
+            case BossFinisherHit finisherHit:
+            {
+                // a comic-book sound effect where it lands, a different one every time
+                uint hash = (uint)(finisherHit.Hits * 2654435761u);
+                string word = ComicWords[(int)(hash % (uint)ComicWords.Length)];
+                if (_comics.Count >= 4)
+                    _comics.RemoveAt(0);
+                // spread around him, so they don't stack up on each other
+                float angle = finisherHit.Hits * 2.4f;
+                _comics.Add(new Comic(word, finisherHit.X + 30 + 70 * MathF.Cos(angle), finisherHit.Y - 10 + 55 * MathF.Sin(angle), _clock,
+                    (hash >> 8) % 2 == 0));
+                _effects.Add(new HazardEffect(EffectKind.HitFlash, finisherHit.X, finisherHit.Y, _clock, 0.15f));
+                break;
+            }
             case BossWallBroken broken:
                 _effects.Add(new HazardEffect(EffectKind.RockShatter, broken.X + BossWall.Thickness / 2, broken.Y, _clock, 0.8f));
                 _popups.Add(new Popup("SMASH!", broken.X, broken.Y - 50, _clock, ShieldBreakColor));
@@ -136,6 +158,143 @@ public partial class WorldView
                 _effects.Add(new HazardEffect(EffectKind.PumpkinBlast, defeated.X, defeated.Y, _clock, 0.55f));
                 break;
             }
+        }
+    }
+
+    // ================================================================================
+    // the finisher
+    // ================================================================================
+
+    /// <summary>
+    /// The finisher: the world dims, and comic-book speed lines burst out from the boss hanging
+    /// in the middle of the screen
+    /// </summary>
+    private void DrawFinisherBackdrop(BossFight boss)
+    {
+        float t = _clock - _finisherStart;
+        float strength;
+        if (boss.InFinisher)
+            strength = Math.Clamp(t / 0.25f, 0f, 1f);
+        else if (boss.Mode == BossMode.Defeated && boss.WasFinished)
+            strength = Math.Clamp(1 - boss.ModeSeconds / 0.5f, 0f, 1f);
+        else
+            return;
+        if (strength <= 0)
+            return;
+        Fill(new RectangleF(-200, -200, World.Width + 400, World.Height + 400), Color.Black * (0.45f * strength));
+        var center = new Vector2(BossFight.FinisherX, BossFight.FinisherMidY);
+        for (int i = 0; i < 40; i++)
+        {
+            uint hash = (uint)((i + 7) * 2654435761u + (uint)(_clock * 12) * 97u);
+            float a = i * MathF.Tau / 40 + (hash % 100) / 400f;
+            var dir = new Vector2(MathF.Cos(a), MathF.Sin(a));
+            float inner = 90 + hash % 60;
+            DrawLine(center + dir * inner, center + dir * 700, Color.White * (0.16f * strength), 2 + (hash >> 7) % 4);
+        }
+        // a glow behind him
+        SpriteBatch.Draw(Disk, center, null, new Color(255, 230, 120) * (0.18f * strength), 0, new Vector2(16, 16), 130 / 16f,
+            SpriteEffects.None, 0);
+    }
+
+    /// <summary>
+    /// The finisher's words and counters: comic-book words where the hits land, how many hits, a
+    /// "mash it" prompt and how long's left
+    /// </summary>
+    private void DrawFinisherHud(RooftopTrack track)
+    {
+        var boss = _session.World.Boss;
+        // the words pop and fade (they outlast the finisher by a moment)
+        _comics.RemoveAll(c => _clock - c.Start > 0.45f);
+        foreach (var comic in _comics)
+        {
+            float t = (_clock - comic.Start) / 0.45f;
+            float pop = t < 0.15f ? 0.6f + 0.6f * (t / 0.15f) : 1.2f - 0.2f * t;
+            float alpha = t < 0.7f ? 1 : 1 - (t - 0.7f) / 0.3f;
+            var at = new Vector2((float)(comic.X - track.ScrollX), comic.Y);
+            DrawComicBurst(at, 30 * pop, comic.Yellow ? new Color(255, 225, 60) : new Color(255, 120, 40), alpha);
+            DrawOutlined(comic.Word, at, _font.MeasureString(comic.Word) / 2, (comic.Yellow ? ArmorRed : Color.White) * alpha, 0.62f * pop);
+        }
+
+        if (boss == null || !(boss.InFinisher || (boss.Mode == BossMode.Defeated && boss.ModeSeconds < 0.6f && boss.FinisherHits > 0)))
+            return;
+
+        // hits so far, big, up top, and the essence they've knocked out of him (he gets it once
+        // the boss is down)
+        if (boss.FinisherHits > 0)
+        {
+            string hits = boss.FinisherHits == 1 ? "1 HIT" : $"{boss.FinisherHits} HITS";
+            float bump = boss.SinceHit < 0.1f ? 1.25f - 2.5f * boss.SinceHit : 1;
+            DrawOutlined(hits, new Vector2(World.Width / 2f, 70), _font.MeasureString(hits) / 2, new Color(255, 225, 60), 1.0f * bump);
+            string worth = $"+{boss.FinisherEssence} SPIDER-ESSENCE";
+            DrawOutlined(worth, new Vector2(World.Width / 2f, 100), _font.MeasureString(worth) / 2, Color.White, 0.45f);
+        }
+        if (!boss.InFinisher)
+            return;
+
+        // mash it! (slamming in as he leaps up, then flashing), and a bar for the time left
+        const string prompt = "MASH ATTACK!";
+        if (boss.FinisherHitting)
+        {
+            float flash = (int)(_clock * 8) % 2 == 0 ? 1 : 0.55f;
+            DrawOutlined(prompt, new Vector2(World.Width / 2f, 352), _font.MeasureString(prompt) / 2, Color.White * flash, 0.7f);
+            float left = boss.FinisherSecondsLeft / BossFight.FinisherSeconds;
+            var bar = new RectangleF(World.Width / 2f - 110, 374, 220, 8);
+            Fill(new RectangleF(bar.X - 2, bar.Y - 2, bar.Width + 4, bar.Height + 4), Color.Black * 0.7f);
+            Fill(new RectangleF(bar.X, bar.Y, bar.Width * left, bar.Height), Color.Lerp(ArmorRed, new Color(255, 225, 60), left));
+        }
+        else
+        {
+            float t = _clock - _finisherStart;
+            float slam = 1 + 0.5f * MathF.Max(0, 1 - t / 0.2f);
+            DrawOutlined(prompt, new Vector2(World.Width / 2f, 352), _font.MeasureString(prompt) / 2, new Color(255, 225, 60), 0.8f * slam);
+        }
+    }
+
+    /// <summary>
+    /// Little jagged bolts of lightning jumping around something (a new set every few frames), for
+    /// Electro supercharged
+    /// </summary>
+    private void DrawCrackle(Vector2 center, float halfWidth, float halfHeight)
+    {
+        uint seed = (uint)(_clock * 20) * 2654435761u;
+        for (int bolt = 0; bolt < 5; bolt++)
+        {
+            uint hash = seed ^ (uint)(bolt * 40503 + 17);
+            hash *= 2246822519u;
+            float a = (hash % 628) / 100f;
+            var from = center + new Vector2(MathF.Cos(a) * halfWidth * 0.6f, MathF.Sin(a) * halfHeight * 0.7f);
+            var dir = new Vector2(MathF.Cos(a), MathF.Sin(a));
+            var at = from;
+            int segments = 3 + (int)(hash >> 20) % 3;
+            for (int i = 0; i < segments; i++)
+            {
+                hash = hash * 1664525u + 1013904223u;
+                float jag = ((hash >> 16) % 100 / 100f - 0.5f) * 1.6f;
+                var step = new Vector2(dir.X * MathF.Cos(jag) - dir.Y * MathF.Sin(jag), dir.X * MathF.Sin(jag) + dir.Y * MathF.Cos(jag));
+                var next = at + step * (7 + (hash >> 8) % 7);
+                DrawLine(at, next, ElectricYellow * 0.5f, 3.5f);
+                DrawLine(at, next, Color.White, 1.5f);
+                at = next;
+            }
+        }
+    }
+
+    /// <summary>A comic-book starburst behind a sound-effect word</summary>
+    private void DrawComicBurst(Vector2 center, float radius, Color color, float alpha)
+    {
+        const int spikes = 12;
+        for (int pass = 0; pass < 2; pass++)
+        {
+            var c = pass == 0 ? Color.Black * alpha : color * alpha;
+            float grow = pass == 0 ? 3 : 0;
+            for (int i = 0; i < spikes; i++)
+            {
+                float a = i * MathF.Tau / spikes + 0.13f;
+                float r = (i % 2 == 0 ? radius * 1.25f : radius) + grow;
+                DrawLine(center, center + new Vector2(MathF.Cos(a), MathF.Sin(a) * 0.75f) * r, c, radius * 0.5f + grow);
+            }
+            SpriteBatch.Draw(Disk, center, null, c, 0, new Vector2(16, 16), new Vector2(radius + grow, (radius + grow) * 0.75f) / 16f,
+                SpriteEffects.None, 0);
         }
     }
 
@@ -164,48 +323,70 @@ public partial class WorldView
     // ================================================================================
 
     /// <summary>
-    /// The boss waiting in the next stage goes by in the background, small and hazy like the
-    /// skyline, in the last stretch before the change into his stage
+    /// The boss waiting in the next stage goes by in the background, in the last stretch before
+    /// the change into his stage: in from the left, past Spider-Man and on ahead (into his stage),
+    /// getting about the way he does (gliding, swinging, a wave of sand, flying, charging, striding
+    /// on his tentacles). Small and hazy, like the skyline
     /// </summary>
     private void DrawBossFlyby(RooftopTrack track)
     {
         var world = _session.World;
         if (_bossArt == null || world.Cutscene != null || world.Stages.NextStageBoss is not BossId boss)
             return;
+        // he goes by once, quickly (whatever the speed), starting when he's first sighted
         double boundary = world.Stages.NextBoundaryMeters;
-        double from = boundary - World.FlybyStartMeters, to = boundary - World.FlybyEndMeters;
-        float p = (float)((track.DistanceMeters - from) / (to - from));
+        if (track.DistanceMeters < boundary - World.FlybyStartMeters || track.DistanceMeters >= boundary)
+            return;
+        if (_flybyBoundary != boundary)
+        {
+            _flybyBoundary = boundary;
+            _flybyStart = _clock;
+        }
+        float p = (_clock - _flybyStart) / FlybySeconds;
         if (p <= 0 || p >= 1)
             return;
 
         var layout = BossSheets.For(boss);
-        float x = 880 - 980 * p;
+        float x = -140 + 1100 * p;
         float y;
+        float tilt = 0;
         string animation;
         switch (boss)
         {
             case BossId.GreenGoblin:
-                animation = "idle";
-                y = 150 + 30 * MathF.Sin(p * 9);
+                // on the glider, swooping
+                animation = "dive";
+                y = 150 + 34 * MathF.Sin(p * 8);
+                tilt = 0.18f * MathF.Cos(p * 8);
                 break;
             case BossId.Electro:
+                // flying on the power lines
                 animation = "fly";
                 y = 130 + 14 * MathF.Sin(p * 23);
                 break;
             case BossId.Venom:
+            {
                 // swinging from building to building
                 animation = "swing";
                 float swing = (p * 4) % 1;
-                y = 150 + 70 * MathF.Sin(swing * MathF.PI);
-                DrawLine(new Vector2(x + 10, y - 70), new Vector2(x + 60 - 120 * swing, -10), Color.White * 0.25f, 1.5f);
+                y = 120 + 70 * MathF.Sin(swing * MathF.PI);
+                var hand = new Vector2(x + 6, y - 66 * FlybyScale(boss));
+                DrawLine(hand, new Vector2(x + 130 * FlybyScale(boss) * 2 * (0.5f - swing) + 40, -10), Color.White * 0.25f, 1.5f);
+                break;
+            }
+            case BossId.Sandman:
+                // a wave of sand rolling along the roofs
+                animation = layout.Has("wave") ? "wave" : "idle";
+                y = 262;
                 break;
             case BossId.Rhino:
                 animation = "run";
                 y = 262;
                 break;
             case BossId.DocOck:
+                // striding along on his tentacles
                 animation = "stilts";
-                y = 262;
+                y = 262 + 6 * MathF.Abs(MathF.Sin(p * 30));
                 break;
             default:
                 animation = "idle";
@@ -214,17 +395,28 @@ public partial class WorldView
         }
         var frames = layout[animation];
         int frame = frames[(int)(_clock * BossArt.FramesPerSecond(animation)) % frames.Length];
-        var haze = Color.Lerp(Color.White, StageFillColor(track.DistanceMeters), 0.55f) * 0.85f;
-        SpriteBatch.Draw(_bossArt.Sheet(boss), new Vector2(MathF.Round(x), MathF.Round(y)), layout.Cell(frame), haze, 0,
-            layout.Anchor, layout.Scale * FlybyScale(boss), SpriteEffects.None, 0);
+        var haze = Color.Lerp(Color.White, StageFillColor(track.DistanceMeters), 0.3f) * 0.95f;
+        // his sheet faces left; going right, he's flipped (and so is where his feet are)
+        var cell = layout.Cell(frame);
+        var origin = new Vector2(layout.CellWidth - layout.Anchor.X, layout.Anchor.Y);
+        SpriteBatch.Draw(_bossArt.Sheet(boss), new Vector2(MathF.Round(x), MathF.Round(y)), cell, haze, tilt, origin,
+            layout.Scale * FlybyScale(boss), SpriteEffects.FlipHorizontally, 0);
     }
 
-    /// <summary>How small he's drawn going by in the distance (about half Spider-Man's height)</summary>
+    /// <summary>How long he takes to go by</summary>
+    private const float FlybySeconds = 3.5f;
+
+    private double _flybyBoundary = double.NaN;
+    private float _flybyStart;
+
+    /// <summary>How big he's drawn going by in the background (a bit smaller than in his fight)</summary>
     private static float FlybyScale(BossId boss) => boss switch
     {
-        BossId.Rhino => 0.45f,
-        BossId.Venom => 0.5f,
-        _ => 0.75f,
+        BossId.Rhino => 0.6f,
+        BossId.Venom => 0.7f,
+        BossId.DocOck => 0.65f,
+        BossId.Sandman => 0.8f,
+        _ => 0.9f,
     };
 
     // ================================================================================
@@ -237,6 +429,8 @@ public partial class WorldView
         var boss = _session.World.Boss;
         if (boss == null)
             return;
+
+        DrawFinisherBackdrop(boss);
 
         foreach (var wall in boss.Walls)
             DrawWall(track, wall);
@@ -254,9 +448,57 @@ public partial class WorldView
         {
             float x = (float)(telegraph.X - track.ScrollX);
             if (telegraph.Kind == BossTelegraphKind.Lane)
-                DrawWarningLane(x, telegraph.Y, 8, telegraph.Progress);
+                DrawWarningLane(x, telegraph.Y, telegraph.Radius, telegraph.Progress);
+            else if (telegraph.Kind == BossTelegraphKind.Air)
+                DrawWarningAir(x, telegraph.Y, telegraph.Radius, telegraph.Progress);
             else
                 DrawWarningSpot(x, telegraph.Y, telegraph.Progress);
+        }
+
+        // aiming at him like a soldier with a gun: the line his shot will go along. It follows him,
+        // then once it locks it flashes (the last chance to get off it)
+        if (boss.IsAiming)
+        {
+            var from = new Vector2(boss.AimFromX, boss.AimFromY);
+            var to = from + new Vector2(boss.AimX, boss.AimY) * 900;
+            var color = boss.Id switch
+            {
+                BossId.GreenGoblin => new Color(150, 255, 120),
+                BossId.Electro => ElectricYellow,
+                _ => Color.White,
+            };
+            float alpha = boss.AimLocked ? ((int)(_clock * 30) % 2 == 0 ? 0.95f : 0.35f) : 0.15f + 0.45f * boss.AimProgress;
+            DrawLine(from, to, Color.Black * (alpha * 0.5f), boss.AimLocked ? 4.5f : 3.5f);
+            DrawLine(from, to, color * alpha, boss.AimLocked ? 2.5f : 1.5f);
+            SpriteBatch.Draw(Disk, from, null, color * alpha, 0, new Vector2(16, 16), (6 + 6 * boss.AimProgress) / 16f,
+                SpriteEffects.None, 0);
+        }
+    }
+
+    /// <summary>"Something's going to end up here, in the air": a red target, closing in as it's about to</summary>
+    private void DrawWarningAir(float x, float y, float size, float ready)
+    {
+        if (x < -40 || x > World.Width + 40)
+            return;
+        float flicker = 0.65f + 0.35f * MathF.Sin(_clock * (12 + 30 * ready));
+        float radius = size + 12 * (1 - ready);
+        var center = new Vector2(x, y);
+        const int segments = 24;
+        for (int i = 0; i < segments; i++)
+        {
+            float a0 = i * MathF.Tau / segments, a1 = (i + 1) * MathF.Tau / segments;
+            var p0 = center + new Vector2(MathF.Cos(a0), MathF.Sin(a0)) * radius;
+            var p1 = center + new Vector2(MathF.Cos(a1), MathF.Sin(a1)) * radius;
+            DrawLine(p0, p1, Color.Black * (0.5f * flicker), 4);
+            DrawLine(p0, p1, WarnColor * flicker, 2);
+        }
+        SpriteBatch.Draw(Disk, center, null, WarnColor * ((0.1f + 0.2f * ready) * flicker), 0, new Vector2(16, 16), radius / 16f,
+            SpriteEffects.None, 0);
+        // cross hairs
+        for (int i = 0; i < 4; i++)
+        {
+            var dir = new Vector2(MathF.Cos(i * MathF.PI / 2), MathF.Sin(i * MathF.PI / 2));
+            DrawLine(center + dir * (radius - 6), center + dir * (radius + 6), WarnColor * flicker, 2);
         }
     }
 
@@ -310,9 +552,14 @@ public partial class WorldView
         var layout = BossSheets.For(boss.Id);
         var sheet = _bossArt.Sheet(boss.Id);
         string animation = BossArt.AnimationFor(boss.Id, boss.Pose, boss.Move);
-        // Doc Ock's always up on his tentacles (unless he's reeling or down)
-        if (boss.Id == BossId.DocOck && animation is not ("hurt" or "down"))
+        // Doc Ock up on his tentacles: his body (from whatever he's doing) held up on the two long
+        // tentacles from his stilts frame, stretched down to the roof
+        bool stilts = boss.Id == BossId.DocOck && boss.StiltLift > 6 && animation is not ("hurt" or "down");
+        if (stilts && animation is "idle" or "walk" or "taunt")
             animation = "stilts";
+        // Venom up in the air is swinging on a web (hanging there when he's not going anywhere)
+        if (boss.Id == BossId.Venom && boss.Y < boss.Floor - 20 && animation is "idle" or "walk" or "crouch" or "taunt" or "spread")
+            animation = boss.Pose == BossPose.Move ? "swing" : "hang";
         if (animation != _bossAnimation)
         {
             _bossAnimation = animation;
@@ -323,7 +570,7 @@ public partial class WorldView
         int frame = frames[BossArt.Holds(animation) ? Math.Min(step, frames.Length - 1) : step % frames.Length];
 
         float scale = layout.Scale;
-        var at = new Vector2(MathF.Round(boss.X), MathF.Round(boss.Y - boss.StiltLift));
+        var at = new Vector2(MathF.Round(boss.X), MathF.Round(boss.Y));
 
         // going down: he flickers out at the end
         if (boss.Mode == BossMode.Defeated && boss.ModeSeconds > BossFight.DefeatSeconds - 0.8f
@@ -338,17 +585,15 @@ public partial class WorldView
                 Color.Black * (0.35f * (1 - lift)));
         }
 
-        // Venom's always hanging off a web when he's up in the air (unless he's mid-leap)
+        // Venom's always hanging off a web when he's up in the air (unless he's mid-leap): one arm
+        // up, the web from that hand up off the top of the screen
         if (boss.Id == BossId.Venom && boss.Y < boss.Floor - 20 && animation is not ("leap" or "curl" or "down"))
         {
-            var hand = at + new Vector2(4, -boss.Info.Height + 2);
+            var top = _bossArt.Top(BossId.Venom, frame);
+            var hand = at + (new Vector2(top.X, top.Y) - layout.Anchor) * scale + new Vector2(0, 2);
             DrawLine(hand, new Vector2(hand.X + 60, -10), Color.Black * 0.35f, 4);
             DrawLine(hand, new Vector2(hand.X + 60, -10), RopeColor, 2);
         }
-
-        // Doc Ock's tentacles, holding him up off the roof
-        if (boss.Id == BossId.DocOck && boss.StiltLift > 2)
-            DrawStiltLegs(boss, at);
 
         // Sandman up on his column of sand
         if (boss.Id == BossId.Sandman && boss.Pose == BossPose.Extended && boss.Y < boss.Floor - 6)
@@ -357,64 +602,78 @@ public partial class WorldView
         var silhouette = _bossArt.Silhouette(boss.Id);
         var cell = layout.Cell(frame);
 
+        // draws him (or his silhouette, for outlines and flashes), nudged by an offset
+        void Sprite(Texture2D texture, Vector2 offset, Color color)
+        {
+            if (!stilts)
+            {
+                SpriteBatch.Draw(texture, at + offset, cell, color, 0, layout.Anchor, scale, SpriteEffects.None, 0);
+                return;
+            }
+            // he's always walking (the city goes by under him): his legs are the tentacle-walk
+            // frames' stepping tentacles (everything below his boots), stretched to reach from
+            // under him down to the roof, and his body sits still on top of them
+            var walkFrames = layout["stilts"];
+            int still = walkFrames[1];
+            int split = _bossArt.BodyBottom(BossId.DocOck, still) + 1;
+            var walkCell = layout.Cell(walkFrames[1 + (int)(_clock * 7) % (walkFrames.Length - 1)]);
+            float bootY = at.Y - boss.StiltLift;
+            var legs = new Rectangle(walkCell.X, walkCell.Y + split, walkCell.Width, (int)layout.Anchor.Y + 1 - split);
+            if (legs.Height > 0 && boss.StiltLift > 1)
+                SpriteBatch.Draw(texture, new Vector2(at.X, bootY) + offset, legs, color, 0, new Vector2(layout.Anchor.X, 0),
+                    new Vector2(scale, boss.StiltLift / (legs.Height * scale)), SpriteEffects.None, 0);
+            int bodyFrame = animation == "stilts" ? still : frame;
+            var bodyCell = layout.Cell(bodyFrame);
+            int bottom = animation == "stilts" ? split - 1 : _bossArt.BodyBottom(BossId.DocOck, bodyFrame);
+            var body = new Rectangle(bodyCell.X, bodyCell.Y, bodyCell.Width, bottom + 1);
+            SpriteBatch.Draw(texture, new Vector2(at.X, bootY) + offset, body, color, 0, new Vector2(layout.Anchor.X, bottom), scale,
+                SpriteEffects.None, 0);
+        }
+
+        // a solid outline this many pixels thick (his silhouette, stamped all round)
+        void Outline(Color color, int width)
+        {
+            for (int r = 1; r <= width; r++)
+                for (int i = 0; i < 8; i++)
+                {
+                    float a = i * MathF.PI / 4;
+                    Sprite(silhouette, new Vector2(MathF.Round(MathF.Cos(a) * r), MathF.Round(MathF.Sin(a) * r)), color);
+                }
+        }
+
         // a dark edge so he stands out against any background
-        DrawSpriteOutline(silhouette, at, cell, 0, layout.Anchor, scale, SpriteEffects.None, Color.Black * 0.75f, 1f);
-        if (boss.Id == BossId.Electro && (boss.Phase >= 2 || boss.Pose is BossPose.Charge or BossPose.Energy))
-            DrawSpriteOutline(silhouette, at, cell, 0, layout.Anchor, scale, SpriteEffects.None,
-                ElectricYellow * (0.5f + 0.3f * MathF.Sin(_clock * 30)), 2.5f);
+        Outline(Color.Black * 0.75f, 1);
+        if (boss.Id == BossId.Electro && boss.Pose is BossPose.Charge or BossPose.Energy)
+            Outline(ElectricYellow * (0.5f + 0.3f * MathF.Sin(_clock * 30)), 2);
         // red: he's dangerous, dodge. White: he's open, hit him
         // (thick and bright: it has to read at a glance, on any background)
         if (boss.IsOpen)
         {
-            DrawThickOutline(silhouette, at, cell, layout.Anchor, scale, Color.Black * 0.85f, 4);
-            DrawThickOutline(silhouette, at, cell, layout.Anchor, scale, Color.White * (0.85f + 0.15f * MathF.Sin(_clock * 10)), 3);
+            Outline(Color.Black * 0.85f, 4);
+            Outline(Color.White * (0.85f + 0.15f * MathF.Sin(_clock * 10)), 3);
         }
         else if (boss.IsThreatening)
         {
-            DrawThickOutline(silhouette, at, cell, layout.Anchor, scale, Color.Black * 0.85f, 4);
-            DrawThickOutline(silhouette, at, cell, layout.Anchor, scale, new Color(255, 40, 40) * (0.85f + 0.15f * MathF.Sin(_clock * 16)), 3);
+            Outline(Color.Black * 0.85f, 4);
+            Outline(new Color(255, 40, 40) * (0.85f + 0.15f * MathF.Sin(_clock * 16)), 3);
         }
 
-        SpriteBatch.Draw(sheet, at, cell, Color.White, 0, layout.Anchor, scale, SpriteEffects.None, 0);
+        Sprite(sheet, Vector2.Zero, Color.White);
 
-        // just hit: a white flash over him
-        if (boss.SinceHit < 0.14f)
-            SpriteBatch.Draw(silhouette, at, cell, Color.White * 0.85f, 0, layout.Anchor, scale, SpriteEffects.None, 0);
-    }
-
-    /// <summary>A solid outline <paramref name="width"/> pixels thick around a sprite (its silhouette, stamped all round)</summary>
-    private void DrawThickOutline(Texture2D silhouette, Vector2 at, Rectangle cell, Vector2 origin, float scale, Color color, int width)
-    {
-        for (int r = 1; r <= width; r++)
-            for (int i = 0; i < 8; i++)
-            {
-                float a = i * MathF.PI / 4;
-                var offset = new Vector2(MathF.Round(MathF.Cos(a) * r), MathF.Round(MathF.Sin(a) * r));
-                SpriteBatch.Draw(silhouette, at + offset, cell, color, 0, origin, scale, SpriteEffects.None, 0);
-            }
-    }
-
-    /// <summary>Doc Ock's two lower tentacles, from under him down to the roof (or the missile's nose), swaying</summary>
-    private void DrawStiltLegs(BossFight boss, Vector2 body)
-    {
-        float ground = boss.Y;
-        for (int leg = 0; leg < 2; leg++)
+        // Electro supercharged: lit up yellow all over, flickering, and crackling with lightning
+        if (boss.Id == BossId.Electro && boss.Phase >= 2 && boss.Mode is BossMode.Fighting or BossMode.PhaseChange)
         {
-            float side = leg == 0 ? -1 : 1;
-            var top = body + new Vector2(side * 6, -4);
-            var foot = new Vector2(body.X + side * 18 + 4 * MathF.Sin(_clock * 2.2f + leg * 2), ground);
-            float length = Vector2.Distance(top, foot);
-            int links = Math.Max(2, (int)(length / 6));
-            for (int i = 0; i <= links; i++)
-            {
-                float k = i / (float)links;
-                var at = Vector2.Lerp(top, foot, k) + new Vector2(5 * MathF.Sin(k * MathF.PI) * side * MathF.Sin(_clock * 1.7f + leg), 0);
-                SpriteBatch.Draw(Disk, at, null, SteelDark, 0, new Vector2(16, 16), 9f / 32f, SpriteEffects.None, 0);
-                SpriteBatch.Draw(Disk, at - new Vector2(1, 1), null, Steel, 0, new Vector2(16, 16), 6f / 32f, SpriteEffects.None, 0);
-            }
-            // a claw at the foot
-            DrawLine(foot + new Vector2(-6, 0), foot + new Vector2(6, 0), SteelDark, 3);
+            float flicker = 0.55f + 0.25f * MathF.Sin(_clock * 23) + 0.1f * MathF.Sin(_clock * 61);
+            Sprite(silhouette, Vector2.Zero, ElectricYellow * flicker);
+            Rebegin(_camera, BlendState.Additive, SamplerState.PointClamp);
+            Outline(ElectricYellow * (0.35f + 0.2f * MathF.Sin(_clock * 37)), 3);
+            Rebegin(_camera, BlendState.AlphaBlend, SamplerState.PointClamp);
+            DrawCrackle(new Vector2(boss.X, boss.Y - boss.Info.Height / 2), boss.Info.HalfWidth + 10, boss.Info.Height / 2 + 6);
         }
+
+        // just hit: a white flash over him (in the finisher, with hits coming fast, just a flicker)
+        if (boss.InFinisher ? boss.SinceHit < 0.04f : boss.SinceHit < 0.14f)
+            Sprite(silhouette, Vector2.Zero, Color.White * (boss.InFinisher ? 0.5f : 0.85f));
     }
 
     /// <summary>Sandman's column of sand, from under his feet down to the roof</summary>
@@ -628,10 +887,12 @@ public partial class WorldView
                 case BossShotKind.Missile:
                 {
                     // a little missile nose first; once it's landed it's stuck in the roof, fizzing
-                    var nose = shot.IsLanded ? new Vector2(0.3f, 1) : direction;
+                    // (one that's stopped in the air hangs there pointing at him, fizzing)
+                    bool stuck = shot.IsLanded && !shot.Floats;
+                    var nose = stuck ? new Vector2(0.3f, 1) : shot.IsLanded ? new Vector2(-1, 0.08f * MathF.Sin(_clock * 9)) : direction;
                     nose.Normalize();
                     var side = new Vector2(-nose.Y, nose.X);
-                    var tip = shot.IsLanded ? at + new Vector2(0, shot.Radius) : at;
+                    var tip = stuck ? at + new Vector2(0, shot.Radius) : at;
                     var flame = shot.IsLanded ? new Color(255, 220, 90) * blink : new Color(255, 170, 60) * (0.6f + 0.4f * MathF.Sin(_clock * 40));
                     DrawLine(tip - nose * 26, tip - nose * 38, flame, 6);
                     DrawLine(tip - nose * 26, tip + nose * 2, SteelDark, 9);
@@ -658,17 +919,13 @@ public partial class WorldView
 
                 case BossShotKind.Rubble:
                 {
-                    // a chunk of roof: a rough slab of concrete and brick
-                    float spin = shot.IsLanded ? 0.15f : shot.Age * 7;
-                    var half = new Vector2(shot.Radius + 2, shot.Radius * 0.7f);
-                    for (int i = 0; i < 4; i++)
-                    {
-                        float a = spin + i * MathF.PI / 2;
-                        var corner = at + new Vector2(MathF.Cos(a) * half.X - MathF.Sin(a) * half.Y, MathF.Sin(a) * half.X + MathF.Cos(a) * half.Y);
-                        DrawLine(at, corner, new Color(110, 100, 95), 9);
-                    }
-                    SpriteBatch.Draw(Disk, at, null, new Color(140, 128, 118), 0, center, size * 0.8f, SpriteEffects.None, 0);
-                    Fill(new RectangleF(at.X - 4, at.Y - 2, 8, 3), new Color(170, 70, 50));
+                    // a pile of rock torn out of the roof, tumbling through the air (sitting still once it's down)
+                    var rock = _bossArt.RockPile;
+                    float spin = shot.IsLanded ? 0 : shot.Age * 7;
+                    float rockScale = shot.Radius * 2.6f / rock.Width;
+                    var origin = new Vector2(rock.Width / 2f, shot.IsLanded ? rock.Height * 0.62f : rock.Height / 2f);
+                    SpriteBatch.Draw(rock, at, null, Color.Black * 0.6f, spin, origin, rockScale * 1.08f, SpriteEffects.None, 0);
+                    SpriteBatch.Draw(rock, at, null, Color.White, spin, origin, rockScale, SpriteEffects.None, 0);
                     break;
                 }
 
@@ -681,13 +938,33 @@ public partial class WorldView
                     {
                         uint hash = (uint)((i + 1) * 2654435761u + (uint)(_clock * 20));
                         float a = (hash % 628) / 100f;
-                        if (shot.IsLanded)
+                        if (shot.IsLanded && !shot.Floats)
                             a = MathF.PI + (hash % 314) / 100f;     // up from the roof
                         var end = at + new Vector2(MathF.Cos(a), MathF.Sin(a)) * (shot.Radius + 8 + hash % 6);
                         var mid = Vector2.Lerp(at, end, 0.5f) + new Vector2((hash >> 4) % 7 - 3, (hash >> 8) % 7 - 3);
                         DrawLine(at, mid, ElectricYellow, 2);
                         DrawLine(mid, end, Color.White, 1.5f);
                     }
+                    break;
+                }
+
+                case BossShotKind.SandBurst:
+                {
+                    // a sand grenade going off: a cloud of sand puffing out, then thinning
+                    float k = Math.Clamp(shot.LandedSeconds / BossShot.BurstSeconds, 0f, 1f);
+                    float r = shot.Radius * (0.6f + 0.5f * MathF.Sqrt(k));
+                    float fade = 1 - k * k;
+                    for (int i = 0; i < 9; i++)
+                    {
+                        uint hash = (uint)((i + 3) * 2654435761u);
+                        float a = (hash % 628) / 100f;
+                        float d = r * (0.25f + (hash >> 9) % 60 / 100f);
+                        var puff = at + new Vector2(MathF.Cos(a), MathF.Sin(a)) * d;
+                        float pr = r * (0.45f + (hash >> 5) % 30 / 100f);
+                        SpriteBatch.Draw(Disk, puff, null, (i % 2 == 0 ? SandDark : SandLight) * fade, 0, center, pr / 16f,
+                            SpriteEffects.None, 0);
+                    }
+                    SpriteBatch.Draw(Disk, at, null, SandLight * fade, 0, center, r * 0.7f / 16f, SpriteEffects.None, 0);
                     break;
                 }
 
@@ -714,39 +991,6 @@ public partial class WorldView
     // Electro's live floor, Doc Ock's missile
     // ================================================================================
 
-    /// <summary>The floor crackling as it charges up, then live: yellow lightning along every roof</summary>
-    private void DrawLiveFloor(RooftopTrack track, Runner runner, float left, float right)
-    {
-        var boss = _session.World.Boss;
-        if (boss == null || boss.Id != BossId.Electro || boss.Phase < 2 || boss.Mode == BossMode.Defeated)
-            return;
-        bool live = runner.FloorIsLive;
-        float charge = live ? 1 : Math.Clamp(boss.ModeSeconds / BossFight.FloorWarnSeconds, 0f, 1f);
-        foreach (var building in track.Buildings)
-        {
-            float x0 = (float)(building.StartColumn * RooftopTrack.TileSize - track.ScrollX);
-            float x1 = (float)(building.EndColumn * RooftopTrack.TileSize - track.ScrollX);
-            if (x1 < left || x0 > right)
-                continue;
-            float roof = building.TopRow * RooftopTrack.TileSize;
-            float flicker = 0.6f + 0.4f * MathF.Sin(_clock * (live ? 40 : 10 + 30 * charge) + x0);
-            Fill(new RectangleF(x0, roof - 5, x1 - x0, 10), ElectricYellow * ((live ? 0.8f : 0.3f * charge) * flicker));
-            if (live)
-                Fill(new RectangleF(x0, roof - 1, x1 - x0, 3), Color.White * (0.8f * flicker));
-            // zigzag bolts along it
-            if (!live && (int)(_clock * 8) % 2 == 0)
-                continue;
-            int seed = (int)(_clock * 14);
-            for (float x = x0; x < x1 - 10; x += 22)
-            {
-                uint hash = (uint)((seed * 31 + (int)(x + track.ScrollX)) * 2654435761u);
-                float h = 6 + hash % (live ? 22u : 12u);
-                DrawLine(new Vector2(x, roof - 2), new Vector2(x + 11, roof - h), Color.White * (0.9f * charge), 2);
-                DrawLine(new Vector2(x + 11, roof - h), new Vector2(x + 22, roof - 2), ElectricYellow * charge, 2.5f);
-            }
-        }
-    }
-
     /// <summary>
     /// Up in the sky on Doc Ock's missile: draws the sky instead of the stage's backdrop. Returns
     /// false if the fight isn't up there
@@ -754,8 +998,11 @@ public partial class WorldView
     private bool DrawSkyArena(RooftopTrack track, float left, float right, float top, float bottom)
     {
         var boss = _session.World.Boss;
-        if (boss == null || !boss.SkyArena)
+        // (or diving off it, back down into the city)
+        var dive = _session.World.Cutscene is { Kind: TransitionKind.SkyDive, Switched: false } diving ? diving : null;
+        if ((boss == null || !boss.SkyArena) && dive == null)
             return false;
+        float fall = dive?.Seconds ?? 0;
 
         // a sky going dark toward the top (high up), and clouds rushing past below
         for (int i = 0; i < 12; i++)
@@ -775,6 +1022,12 @@ public partial class WorldView
                 float span = right - left + 400;
                 float x = right + 200 - ((float)(track.ScrollX * speed / 450) + hash % 997) % span;
                 float y = 200 + (hash >> 10) % 260;
+                if (dive != null)
+                {
+                    // diving down through them: they rush up past him
+                    float vertical = 480 + 400 + (hash >> 6) % 200;
+                    y = bottom + 100 - ((fall * (900 + (hash >> 3) % 500) + (hash >> 10) % 997) % vertical);
+                }
                 float w = 90 + (hash >> 4) % 140;
                 SpriteBatch.Draw(glow, new Vector2(x, y), null, Color.White * 0.55f, 0, origin,
                     new Vector2(w, w * 0.35f) / glow.Width * 2, SpriteEffects.None, 0);

@@ -71,6 +71,9 @@ public class Builder : ContentBuilder
             "Title Menu",                           // main menu music
             "Title Submenu",                        // Options and pause menu music
             "Levelup",                              // jingle for a new best distance
+            "Super Attack Preparation",             // a boss's last hits (the mash attack)
+            "Super Attack 01",                      // a boss beaten (one of these two)
+            "Super Attack 02",
         };
         foreach (var track in tracks)
             content.Include($"Audio/Music/{track}.mp3", new Mp3Importer(), new SoundEffectProcessor());

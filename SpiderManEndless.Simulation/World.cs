@@ -226,10 +226,19 @@ public sealed class World
         Boss.BayMissileX = BossFight.BayMissileScreenX(
             Stages.Current.Stage == StageId.Underwater ? meters - Stages.Current.StartMeters : 0);
         Boss.Update(Track, Runner, Hazards, Essence, events, tick, dt);
+        Essence.TargetShiftX = Boss.RunnerShiftX;
         if (Boss.IsOver)
         {
+            Essence.TargetShiftX = 0;
             var id = Boss.Id;
+            bool sky = Boss.SkyArena;
             Stages.EndBossFight(meters);
+            if (sky)
+            {
+                // beaten up on the missile: he dives off it, back down into the city (the next stage)
+                var (_, switchAt) = Cutscene.TimingOf(TransitionKind.SkyDive);
+                Stages.DiveOut(meters + Track.CruiseSpeed * switchAt / RooftopTrack.UnitsPerMeter);
+            }
             Hazards.Boss = null;
             Boss = null;
             events.Raise(new BossFightEnded(tick, id));

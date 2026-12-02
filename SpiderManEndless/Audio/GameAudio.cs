@@ -121,6 +121,11 @@ public sealed class GameAudio
     /// <summary>The highest the pickup pitch goes (in octaves)</summary>
     private const float EssenceMaxPitch = 0.75f;
 
+    // a reward counting in: a tick at most this often, climbing in pitch
+    private static readonly TimeSpan PayoutTickGap = TimeSpan.FromMilliseconds(55);
+    private TimeSpan _lastPayoutTick = TimeSpan.FromSeconds(-10);
+    private int _payoutTicks;
+
     /// <summary>A gap longer than this between pickups starts the climb over, even in the same pack</summary>
     private static readonly TimeSpan EssenceStreakWindow = TimeSpan.FromSeconds(0.5);
 
@@ -158,6 +163,10 @@ public sealed class GameAudio
         {
             MaxInstances = 1,
         };
+
+        // Doc Ock's missile lifting off: a giant takeoff roar over a deep rumble
+        _missileRumble = LoadCue(content, audio, "Audio/Sfx/Missile Rumble");
+        _missileTakeoff = LoadCue(content, audio, "Audio/Sfx/Missile Takeoff");
 
         // Gameplay sounds go on the Effects bus, which is paused along with the game
         _playerJoined = new SoundCue(audio.Effects, content.Load<SoundEffect>("Audio/Sfx/player_join"))
@@ -432,9 +441,6 @@ public sealed class GameAudio
             case BossFightStarted:
                 PlayBossMusic();
                 break;
-            case BossFightEnded:
-                PlayStageMusic(world.Stages.Current.Stage, world);
-                break;
             case BossHit hit:
                 PlayPunch(heavy: true, pan: PanFor(world, hit.X));
                 _pylonSlam.Play(volume: 0.5f, pitch: 0.2f, pan: PanFor(world, hit.X));
@@ -455,7 +461,26 @@ public sealed class GameAudio
                 break;
             case BossDefeated defeated:
                 _pumpkinBlast.Play(pan: PanFor(world, defeated.X));
-                PlayNewBest();
+                PlayVictoryTheme();
+                break;
+            case BossFightEnded:
+                // (after a victory theme, the stage's song waits for it to finish: see Update)
+                if (Audio.Now < _victoryEndsAt)
+                    _stageMusicAfterVictory = world;
+                else
+                    PlayStageMusic(world.Stages.Current.Stage, world);
+                break;
+            case BossFinisherStarted:
+                _zipWhoosh.Play(volume: 0.9f, pitch: -0.2f);
+                _pylonSlam.Play(volume: 0.6f, pitch: 0.4f);
+                // the boss song stops, and the build-up to the big hit plays while he gets pounded
+                if (LoadMusicOnce("Super Attack Preparation") is SoundEffect preparation)
+                    Audio.MusicPlayer.Play(preparation, TimeSpan.FromSeconds(0.15), loop: false);
+                break;
+            case BossFinisherHit finisherHit:
+                // a punch each hit, climbing in pitch as the hits pile up
+                PlayPunch(heavy: finisherHit.Hits % 3 == 0, pan: PanFor(world, finisherHit.X));
+                _punchLight.Play(volume: 0.35f, pitch: Math.Min(0.8f, finisherHit.Hits * 0.025f), pan: PanFor(world, finisherHit.X));
                 break;
             case MissileLaunchBeat launch:
                 switch (launch.Beat)
@@ -465,7 +490,11 @@ public sealed class GameAudio
                         break;
                     case LaunchBeat.Liftoff:
                         _pumpkinBlast.Play(volume: 1f, pitch: -0.7f);
-                        _trainArrive.Play(volume: 0.8f, pitch: -0.3f);
+                        _missileTakeoff?.Play(volume: 1f);
+                        if (_missileRumble != null)
+                            _missileRumble.Play(volume: 1f);
+                        else
+                            _trainArrive.Play(volume: 0.8f, pitch: -0.3f);
                         break;
                     case LaunchBeat.WebZip:
                         _webShoot.Play();
@@ -480,8 +509,11 @@ public sealed class GameAudio
                 float pan = PanFor(world, attacked.X);
                 switch (attacked.Move)
                 {
-                    case BossMove.FingerZap or BossMove.BoltShot or BossMove.MiniMissiles:
-                        _gunshot.Play(volume: 0.7f, pitch: attacked.Move == BossMove.BoltShot ? -0.3f : 0.2f, pan: pan);
+                    case BossMove.MiniMissiles:
+                        _gunshot.Play(volume: 0.7f, pitch: 0.2f, pan: pan);
+                        break;
+                    case BossMove.LightningBeam:
+                        _spiderSense.Play(volume: 0.4f, pitch: 0.4f, pan: pan);
                         break;
                     case BossMove.WebBlast or BossMove.GooDash or BossMove.SymbioteWall or BossMove.SymbiotePods:
                         _gooSplat.Play(volume: 0.7f, pan: pan);
@@ -490,7 +522,8 @@ public sealed class GameAudio
                         _pylonSlam.Play(volume: attacked.Move == BossMove.HornCharge ? 0.9f : 0.6f, pitch: -0.5f, pan: pan);
                         break;
                     case BossMove.TentacleLunge or BossMove.TentacleGatling or BossMove.SandPunch or BossMove.SwingIn
-                        or BossMove.Pounce or BossMove.GliderDive:
+                        or BossMove.Pounce or BossMove.GliderDive or BossMove.PumpkinBomb or BossMove.Sandball
+                        or BossMove.ShockBall:
                         _zipWhoosh.Play(volume: 0.6f, pan: pan);
                         break;
                 }
@@ -594,6 +627,58 @@ public sealed class GameAudio
     /// <summary>
     /// The level-up jingle, for a new best distance. Plays once over the music
     /// </summary>
+    private readonly SoundCue _missileRumble;
+    private readonly SoundCue _missileTakeoff;
+
+    /// <summary>A sound that might not be there (null if it's missing, so the game still runs)</summary>
+    private static SoundCue LoadCue(ContentManager content, AudioManager audio, string name)
+    {
+        try
+        {
+            return new SoundCue(audio.Effects, content.Load<SoundEffect>(name)) { MaxInstances = 1 };
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    // ---- a boss beaten: the build-up while he's being pounded, then a victory theme ----
+
+    private static readonly string[] VictoryThemes = { "Super Attack 01", "Super Attack 02" };
+    private readonly Dictionary<string, SoundEffect> _onceMusic = new();
+    private TimeSpan _victoryEndsAt = TimeSpan.MinValue;
+    private World _stageMusicAfterVictory;
+
+    /// <summary>A short song that plays once (loaded the first time it's needed; null if it's missing)</summary>
+    private SoundEffect LoadMusicOnce(string name)
+    {
+        if (_onceMusic.TryGetValue(name, out var loaded))
+            return loaded;
+        try
+        {
+            loaded = _content.Load<SoundEffect>($"Audio/Music/{name}");
+        }
+        catch (Exception)
+        {
+            loaded = null;      // a missing song file shouldn't stop the game
+        }
+        _onceMusic[name] = loaded;
+        return loaded;
+    }
+
+    /// <summary>One of the victory themes, in place of the boss song (the stage's song comes back after it)</summary>
+    private void PlayVictoryTheme()
+    {
+        if (LoadMusicOnce(VictoryThemes[_random.Next(VictoryThemes.Length)]) is not SoundEffect theme)
+        {
+            PlayNewBest();
+            return;
+        }
+        Audio.MusicPlayer.Play(theme, TimeSpan.FromSeconds(0.1), loop: false);
+        _victoryEndsAt = Audio.Now + theme.Duration;
+    }
+
     public void PlayNewBest()
     {
         // turn the run music down so the jingle stands out, then back up once it's done
@@ -646,7 +731,8 @@ public sealed class GameAudio
                 PlayStageMusic(changed.To, world);
                 break;
             case BossSighted or BossFightStarted or BossFightEnded or BossHit or BossBlocked or BossPhaseChanged
-                or BossWallRaised or BossWallBroken or BossDefeated or BossAttacked or MissileLaunchBeat:
+                or BossWallRaised or BossWallBroken or BossDefeated or BossAttacked or MissileLaunchBeat
+                or BossFinisherStarted or BossFinisherHit:
                 PlayBossEvent(gameEvent, world);
                 break;
             case TrainIncoming:
@@ -720,6 +806,17 @@ public sealed class GameAudio
     private void PlayEssence(EssenceCollected collected)
     {
         TimeSpan now = Audio.Now;
+        if (collected.Pack == EssenceField.PayoutPack)
+        {
+            // a reward counting in: quick, quiet ticks climbing in pitch, like coins being counted
+            // (not one big pop)
+            if (now - _lastPayoutTick < PayoutTickGap)
+                return;
+            _payoutTicks = now - _lastPayoutTick > TimeSpan.FromSeconds(0.4) ? 0 : _payoutTicks + 1;
+            _lastPayoutTick = now;
+            _essence.Play(volume: 0.4f, pitch: MathF.Min(_payoutTicks / 40f, EssenceMaxPitch));
+            return;
+        }
         bool continuesStreak = collected.Pack == _essencePack
             && _essenceStreak > 0
             && now - _lastEssenceTime <= EssenceStreakWindow;
@@ -807,6 +904,13 @@ public sealed class GameAudio
                 Audio.MusicPlayer.Unduck(TimeSpan.FromSeconds(1));
         }
 
+        // the victory theme's about done: the stage's song fades back in under its last moment
+        if (_stageMusicAfterVictory is World world && Audio.Now >= _victoryEndsAt - TimeSpan.FromSeconds(0.3))
+        {
+            _stageMusicAfterVictory = null;
+            PlayStageMusic(world.Stages.Current.Stage, world);
+        }
+
         Audio.Update(gameTime.ElapsedGameTime);
         UpdateSwingSounds((float)gameTime.ElapsedGameTime.TotalSeconds);
     }
@@ -819,6 +923,7 @@ public sealed class GameAudio
     {
         Audio.Effects.StopAll();
         _world = null;
+        _stageMusicAfterVictory = null;
         _webConnected = false;
         _whoosh?.Dispose();
         _whoosh = null;

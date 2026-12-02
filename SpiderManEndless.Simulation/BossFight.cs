@@ -15,7 +15,12 @@ public enum BossMode
     Hurt,
     /// <summary>Changing phase (can't be hit): Electro charges the floor, Doc Ock launches the missile</summary>
     PhaseChange,
-    /// <summary>Beaten: going down</summary>
+    /// <summary>
+    /// Beaten: he hangs there in the air, stunned, and Spider-Man leaps up to him and gets to hit
+    /// him as fast as he can (every hit adds to the combo and drops essence) until time's up
+    /// </summary>
+    Finisher,
+    /// <summary>Beaten: knocked flying</summary>
     Defeated,
     /// <summary>Gone: the fight's over</summary>
     Gone,
@@ -34,7 +39,7 @@ public enum BossMove
     // Sandman
     Sandball, SandPunch, SandWall, SandRise,
     // Electro
-    BoltShot, CallPylons, ShockBall, LightningWall,
+    BoltShot, CallPylons, ShockBall, LightningBeam,
     // Venom
     SwingIn, Pounce, WebBlast, CallSymbiotes, SymbiotePods, SymbioteWall, GooDash,
     // Doctor Octopus
@@ -71,6 +76,8 @@ public enum BossShotKind
     Shock,
     /// <summary>A shockwave rolling along the roof (Rhino's stomp, Venom landing)</summary>
     Wave,
+    /// <summary>Sandman's grenade going off in the air: a cloud of sand for a moment</summary>
+    SandBurst,
 }
 
 /// <summary>
@@ -90,7 +97,7 @@ public sealed class BossShot
         Gravity = gravity;
     }
 
-    public BossShotKind Kind { get; }
+    public BossShotKind Kind { get; internal set; }
     public double X { get; internal set; }
     public float Y { get; internal set; }
     public float VelocityX { get; internal set; }
@@ -109,10 +116,23 @@ public sealed class BossShot
     public float LandedSeconds { get; internal set; }
 
     /// <summary>
+    /// Thrown to a spot in the air instead of onto the roof: it stops there after
+    /// <see cref="ArriveSeconds"/> and hangs (moving with the city, like anything on a roof).
+    /// A sand grenade goes off instead (<see cref="BossShotKind.SandBurst"/>)
+    /// </summary>
+    public bool Floats { get; internal set; }
+
+    /// <summary>For one thrown into the air: how long it takes to get there</summary>
+    public float ArriveSeconds { get; internal set; }
+
+    /// <summary>A sand cloud is only there this long</summary>
+    public const float BurstSeconds = 0.45f;
+
+    /// <summary>
     /// The size of the part that's deadly, a bit smaller than it's drawn (so a jump that looks
     /// like it cleared it did)
     /// </summary>
-    public float HitRadius => IsLanded ? Radius * 0.6f : Radius * 0.75f;
+    public float HitRadius => Kind == BossShotKind.SandBurst ? Radius * 0.8f : IsLanded ? Radius * 0.6f : Radius * 0.75f;
 
     /// <summary>Kept for the view: true for a spiked ball rolling along the roof</summary>
     public bool IsRolling => IsLanded && Kind == BossShotKind.SpikeBall;
@@ -125,6 +145,8 @@ public enum BossTelegraphKind
     Lane,
     /// <summary>Something's going to land on this spot on the roof</summary>
     Spot,
+    /// <summary>Something's going to end up at this spot in the air (it hangs there, or goes off)</summary>
+    Air,
 }
 
 /// <summary>
@@ -153,6 +175,9 @@ public sealed class BossTelegraph
     public float Seconds { get; }
 
     public float Age { get; internal set; }
+
+    /// <summary>A lane's half height; an air mark's size</summary>
+    public float Radius { get; internal set; } = 16;
 
     /// <summary>0 when it appears, 1 when the attack comes</summary>
     public float Progress => Math.Clamp(Age / MathF.Max(0.01f, Seconds), 0f, 1f);
@@ -480,7 +505,31 @@ public sealed class BossFight
     private float _warn;
     private double _spotX;
     private bool _flag;
+    private bool _two;
+    private float _spotY;
+    private double _spot2X;
+    private float _spot2Y;
+    private float _mark;
+    private float _aimSeconds, _aimDuration;
     private float _clock;
+
+    /// <summary>True while he's aiming a shot at Spider-Man (the view draws the line it'll go along)</summary>
+    public bool IsAiming { get; private set; }
+
+    /// <summary>True for the last moment of an aim, once the line's stopped following him</summary>
+    public bool AimLocked { get; private set; }
+
+    /// <summary>How far through the aim he is, 0 to 1</summary>
+    public float AimProgress { get; private set; }
+
+    /// <summary>Where an aimed shot will come from (screen), and which way it'll go (a unit vector)</summary>
+    public float AimFromX { get; private set; }
+    public float AimFromY { get; private set; }
+    public float AimX { get; private set; } = -1;
+    public float AimY { get; private set; }
+
+    /// <summary>Rhino's charge: only this much of him (from the roof up) is deadly, so a jump clears it</summary>
+    public const float ChargeHeight = 66f;
 
     /// <summary>The roof the fight is on</summary>
     public float Floor => _floor;
@@ -499,7 +548,7 @@ public sealed class BossFight
     public float HomeY => Id switch
     {
         BossId.GreenGoblin => _floor - 140,
-        BossId.Electro => Phase >= 2 ? _floor - 165 : _floor - 150,
+        BossId.Electro => _floor - 150,
         BossId.Venom => _floor - 140,
         _ => _floor,
     };
@@ -513,7 +562,7 @@ public sealed class BossFight
         BossId.Rhino => 53,
         BossId.GreenGoblin => 42,
         BossId.DocOck => 34,
-        BossId.Venom => 42,
+        BossId.Venom => 34,
         _ => MathF.Max(Info.HalfWidth, 20),
     };
 
@@ -524,6 +573,37 @@ public sealed class BossFight
         if (Pose == BossPose.Blob)
             return HitBox.Around(x, Y - 40, 40, 40);
         return HitBox.Standing(x, Y - StiltLift, Info.HalfWidth, Info.Height);
+    }
+
+    /// <summary>
+    /// The part of him that's deadly while his body's coming at you: all of him, except Rhino's
+    /// head-down charge (just his horn and shoulders, low enough to jump)
+    /// </summary>
+    public HitBox DeadlyBoxOn(RooftopTrack track)
+    {
+        if (Id == BossId.Rhino && Move == BossMove.HornCharge)
+            return HitBox.Standing(track.ScrollX + X, Y, Info.HalfWidth * 0.85f, ChargeHeight);
+        // a dash through the air: just the band his warning showed
+        if (Move is BossMove.GliderDive or BossMove.Pounce)
+            return HitBox.Standing(track.ScrollX + X, _laneY + DashHalfHeight, Info.HalfWidth * 0.8f, DashHalfHeight * 2);
+        return HurtBoxOn(track);
+    }
+
+    /// <summary>Half the height of what's deadly in a dash through the air (and of its warning)</summary>
+    public const float DashHalfHeight = 18f;
+
+    /// <summary>
+    /// The line a dash through the air goes along: at Spider-Man's height when he's up in the air,
+    /// but never low enough to touch someone standing on the roof (so getting down onto the roof
+    /// always gets out of the way). On the roof, just over his head (stay down)
+    /// </summary>
+    private float DashLane(Runner runner)
+    {
+        float highest = _floor - HazardField.RunnerHeight - 14 - DashHalfHeight;
+        if (runner.State == RunnerState.Running)
+            return highest;
+        float chest = runner.FeetY - HazardField.RunnerHeight / 2;
+        return Math.Clamp(chest, 60, highest);
     }
 
     // ================================================================================
@@ -619,12 +699,29 @@ public sealed class BossFight
             case BossMode.PhaseChange:
                 UpdatePhaseChange(track, runner, hazards, events, tick, dt);
                 break;
+            case BossMode.Finisher:
+                UpdateFinisher(track, runner, hazards, essence, events, tick);
+                break;
             case BossMode.Defeated:
                 Pose = BossPose.Down;
-                X += 60 * dt;
-                Y = MathF.Min(_floor, Y + 420 * dt * MathF.Min(1, ModeSeconds * 2));
+                if (_finished)
+                {
+                    // the last hit knocks him flying, up and away off the right
+                    X += 420 * dt;
+                    Y += (-320 + 900 * ModeSeconds) * dt;
+                    if (ModeSeconds >= FinisherReturnSeconds + 0.8f)
+                        track.FlatArena = false;
+                }
+                else
+                {
+                    X += 60 * dt;
+                    Y = MathF.Min(_floor, Y + 420 * dt * MathF.Min(1, ModeSeconds * 2));
+                }
                 if (ModeSeconds >= DefeatSeconds)
+                {
+                    track.FlatArena = false;
                     SetMode(BossMode.Gone);
+                }
                 break;
         }
 
@@ -644,6 +741,7 @@ public sealed class BossFight
         IsOpen = false;
         IsThreatening = false;
         BodyIsDeadly = false;
+        StopAiming();
         if (mode != BossMode.Fighting)
         {
             Move = BossMove.None;
@@ -665,8 +763,6 @@ public sealed class BossFight
         Y += (HomeY - Y) * rate;
         bool there = MathF.Abs(dx) < 6;
         Pose = there ? BossPose.Idle : BossPose.Move;
-        if (Id == BossId.Electro && Phase >= 2)
-            Pose = BossPose.Energy;
         IsOpen = false;
         IsThreatening = false;
         BodyIsDeadly = false;
@@ -683,18 +779,18 @@ public sealed class BossFight
             return;
         }
         float want;
-        if (Mode == BossMode.Defeated || Mode == BossMode.Gone)
+        if (Mode is BossMode.Defeated or BossMode.Gone or BossMode.Finisher)
             want = 0;
         else if (LaunchCinematic && ModeSeconds >= LaunchAlarmSeconds)
             want = 0;      // standing on the missile
         else if (LaunchCinematic)
             want = MathF.Max(0, _floor - BayMissileNoseY - 10) * Smooth((ModeSeconds - 0.5f) / (LaunchAlarmSeconds - 0.6f));
-        else if (Move == BossMove.Approach && IsOpen)
-            want = 14;     // lowered down to Spider-Man, worn out
+        else if (Move == BossMove.Approach && MoveSeconds > 0.3f)
+            want = 0;      // down off his tentacles to Spider-Man, worn out
         else if (Phase == 2)
-            want = 96 + 22 * MathF.Sin(_clock * 1.7f);       // high up off to the side
+            want = 100 + 22 * MathF.Sin(_clock * 1.7f);      // high up off to the side
         else
-            want = 44 + 18 * MathF.Sin(_clock * 2.2f);
+            want = 62 + 18 * MathF.Sin(_clock * 2.2f);
         StiltLift += (want - StiltLift) * (1 - MathF.Exp(-6 * dt));
     }
 
@@ -704,13 +800,16 @@ public sealed class BossFight
 
     private (BossMove Move, float Weight)[] AttacksNow() => (Id, Phase) switch
     {
-        (BossId.GreenGoblin, 1) => new[] { (BossMove.PumpkinBomb, 3f), (BossMove.FingerZap, 3f) },
-        (BossId.GreenGoblin, _) => new[] { (BossMove.PumpkinBomb, 2.5f), (BossMove.FingerZap, 2f), (BossMove.GliderDive, 3f) },
-        (BossId.Rhino, _) => new[] { (BossMove.Stomp, 3f), (BossMove.Debris, 2.5f), (BossMove.HornCharge, 2.5f) },
+        (BossId.GreenGoblin, 1) => new[] { (BossMove.PumpkinBomb, 3f), (BossMove.FingerZap, 3f), (BossMove.GliderDive, 1.5f) },
+        (BossId.GreenGoblin, _) => new[] { (BossMove.PumpkinBomb, 2.5f), (BossMove.FingerZap, 2.5f), (BossMove.GliderDive, 3f) },
+        (BossId.Rhino, _) => new[] { (BossMove.Stomp, 2f), (BossMove.Debris, 2.5f), (BossMove.HornCharge, 3f) },
         (BossId.Sandman, _) => new[] { (BossMove.Sandball, 3f), (BossMove.SandPunch, 2.5f), (BossMove.SandWall, 1.5f),
             (BossMove.SandRise, 2f) },
-        (BossId.Electro, 1) => new[] { (BossMove.BoltShot, 3f), (BossMove.CallPylons, 2f), (BossMove.ShockBall, 2.5f) },
-        (BossId.Electro, _) => new[] { (BossMove.LightningWall, 3f), (BossMove.BoltShot, 3f) },
+        (BossId.Electro, 1) => new[] { (BossMove.BoltShot, 3f), (BossMove.LightningBeam, 2.5f), (BossMove.ShockBall, 2f),
+            (BossMove.CallPylons, 1.5f) },
+        // supercharged: the same moves, more of each (two bolts, two beams, two pylons)
+        (BossId.Electro, _) => new[] { (BossMove.BoltShot, 3f), (BossMove.LightningBeam, 2.5f), (BossMove.ShockBall, 2f),
+            (BossMove.CallPylons, 1.5f) },
         (BossId.Venom, 1) => new[] { (BossMove.Pounce, 3f), (BossMove.WebBlast, 3f) },
         (BossId.Venom, 2) => new[] { (BossMove.Pounce, 2f), (BossMove.WebBlast, 2.5f), (BossMove.SwingIn, 3f) },
         (BossId.Venom, _) => new[] { (BossMove.GooDash, 2.5f), (BossMove.CallSymbiotes, 1.5f), (BossMove.SymbiotePods, 1.5f),
@@ -755,6 +854,9 @@ public sealed class BossFight
             _attacksLeft--;
         _step = 0;
         _flag = false;
+        _two = false;
+        _mark = 0;
+        StopAiming();
         _fromX = X;
         _fromY = Y;
         _warn = WarnSeconds;
@@ -771,6 +873,7 @@ public sealed class BossFight
 
     private void EndMove()
     {
+        StopAiming();
         Move = BossMove.None;
         MoveSeconds = 0;
         IsOpen = false;
@@ -796,8 +899,11 @@ public sealed class BossFight
     // ---- warnings, and the attacks they warn of ----
 
     /// <summary>Marks the line a shot will come along, for the wind up</summary>
-    private void WarnLane(RooftopTrack track, float y, float seconds)
-        => _telegraphs.Add(new BossTelegraph(BossTelegraphKind.Lane, track.ScrollX + X - Info.HalfWidth, y, seconds));
+    private void WarnLane(RooftopTrack track, float y, float seconds, float halfHeight = 8)
+        => _telegraphs.Add(new BossTelegraph(BossTelegraphKind.Lane, track.ScrollX + X - Info.HalfWidth, y, seconds)
+        {
+            Radius = halfHeight,
+        });
 
     /// <summary>
     /// Picks a spot on the roof ahead of Spider-Man for something to land on (so it'll be there,
@@ -840,8 +946,138 @@ public sealed class BossFight
         => _strikes.Add(new BossStrike(kind, fromX, RooftopTrack.RunnerX - 70, y, halfHeight, warn, 0.12f, 0.16f, 0.16f));
 
     /// <summary>A low strike (shin high, a jump clears it) or a high one (over his head unless he jumps)</summary>
-    private float StrikeY(float lane) => lane == LowLane ? _floor - 14 : HighLane;
+    private float StrikeY(float lane) => lane == LowLane ? _floor - 14 : lane;
     private static float StrikeHalf(float lane, float low) => lane == low ? 9f : 10f;
+
+    /// <summary>
+    /// The line for an attack along a line: on the roof, low (jump it) or high (stay down); up in
+    /// the air, at his height (so staying up there swinging is no way out)
+    /// </summary>
+    private float AttackLane(Runner runner)
+    {
+        if (runner.State == RunnerState.Running)
+            return _random.Chance(0.5f) ? HighLane : LowLane;
+        float chest = runner.FeetY - HazardField.RunnerHeight / 2;
+        return Math.Clamp(chest, 50, LowLane);
+    }
+
+    /// <summary>
+    /// Picks where a bomb goes and marks it: a spot on the roof ahead, or (in the air) a spot ahead
+    /// at Spider-Man's height (if he's on the roof, at the height a jump would take him through)
+    /// </summary>
+    private void PlaceBomb(RooftopTrack track, Runner runner, bool air, float screenX, float inSeconds, out double x, out float y)
+    {
+        if (!air)
+        {
+            x = WarnSpot(track, screenX, inSeconds);
+            y = 0;
+            return;
+        }
+        float chest = runner.FeetY - HazardField.RunnerHeight / 2;
+        y = runner.State == RunnerState.Running ? _floor - 120 : Math.Clamp(chest, 60, _floor - 60);
+        x = track.ScrollX + screenX + MathF.Max(0, track.Speed) * inSeconds;
+        _telegraphs.Add(new BossTelegraph(BossTelegraphKind.Air, x, y, inSeconds));
+    }
+
+    private void ThrowBomb(RooftopTrack track, BossShotKind kind, float fromX, float fromY, bool air, double x, float y,
+        float seconds, float radius)
+    {
+        if (air)
+            LobToAir(track, kind, fromX, fromY, x, y, seconds, radius);
+        else
+            LobTo(track, kind, fromX, fromY, x, seconds, radius);
+    }
+
+    /// <summary>
+    /// Where a sand grenade's going to go off in the air: right where Spider-Man is now, when it
+    /// gets there (so staying put gets him; moving off the mark doesn't). Marks it
+    /// </summary>
+    private (double X, float Y) BurstSpot(RooftopTrack track, Runner runner, float inSeconds)
+    {
+        float chest = runner.FeetY - HazardField.RunnerHeight / 2;
+        float y = Math.Clamp(chest, 60, _floor - HazardField.RunnerHeight / 2);
+        double x = track.ScrollX + RooftopTrack.RunnerX + 16 + MathF.Max(0, track.Speed) * inSeconds;
+        _telegraphs.Add(new BossTelegraph(BossTelegraphKind.Air, x, y, inSeconds) { Radius = SandBurstRadius });
+        return (x, y);
+    }
+
+    /// <summary>Throws something in an arc to a spot in the air (track x, y), where it stops (or goes off)</summary>
+    private void LobToAir(RooftopTrack track, BossShotKind kind, float fromX, float fromY, double spotX, float spotY,
+        float seconds, float radius)
+    {
+        const float gravity = 900f;
+        float toX = (float)(spotX - track.ScrollX) - MathF.Max(0, track.Speed) * seconds;
+        float vx = (toX - fromX) / seconds;
+        float vy = (spotY - fromY - 0.5f * gravity * seconds * seconds) / seconds;
+        _shots.Add(new BossShot(kind, track.ScrollX + fromX, fromY, vx, vy, radius, gravity)
+        {
+            Floats = true,
+            ArriveSeconds = seconds,
+        });
+    }
+
+    /// <summary>How big a sand grenade's cloud is when it goes off</summary>
+    public const float SandBurstRadius = 30f;
+
+    // ---- aiming like a soldier with a gun ----
+
+    /// <summary>How long he aims before a shot (a bit longer than a soldier: he's further away)</summary>
+    private float AimSeconds => Lerp(1.05f, 0.8f);
+
+    /// <summary>Where his shots come from (screen): his hand</summary>
+    private (float X, float Y) Muzzle => Id switch
+    {
+        BossId.GreenGoblin => (X - Info.HalfWidth - 8, Y - Info.Height * 0.62f),
+        BossId.Electro => (X - Info.HalfWidth - 6, Y - Info.Height * 0.62f),
+        _ => (X - Info.HalfWidth - 4, Y - Info.Height * 0.6f),
+    };
+
+    /// <summary>
+    /// Aims a shot at Spider-Man like a soldier aims his gun: the line follows his chest, then holds
+    /// still for the last moment (that's the time to move), then the shot goes straight along it.
+    /// True the tick it fires
+    /// </summary>
+    private bool AimAndFire(RooftopTrack track, Runner runner, EventQueue<GameEvent> events, long tick, BossShotKind kind, float duration, float radius, float dt)
+    {
+        if (!IsAiming)
+        {
+            IsAiming = true;
+            AimLocked = false;
+            _aimSeconds = 0;
+            _aimDuration = duration;
+        }
+        _aimSeconds += dt;
+        var (mx, my) = Muzzle;
+        AimFromX = mx;
+        AimFromY = my;
+        if (!AimLocked)
+        {
+            float tx = RooftopTrack.RunnerX - mx, ty = runner.FeetY - HazardField.RunnerHeight * 0.5f - my;
+            float length = MathF.Sqrt(tx * tx + ty * ty);
+            if (length > 1)
+            {
+                AimX = tx / length;
+                AimY = ty / length;
+            }
+            if (_aimSeconds >= _aimDuration - HazardField.AimLockSeconds)
+                AimLocked = true;
+        }
+        AimProgress = Math.Clamp(_aimSeconds / _aimDuration, 0f, 1f);
+        if (_aimSeconds < _aimDuration)
+            return false;
+        float speed = Lerp(HazardField.EasyBulletSpeed, HazardField.HardBulletSpeed);
+        _shots.Add(new BossShot(kind, track.ScrollX + mx, my, AimX * speed, AimY * speed, radius));
+        events.Raise(new BulletFired(tick, track.ScrollX + mx, my));
+        StopAiming();
+        return true;
+    }
+
+    private void StopAiming()
+    {
+        IsAiming = false;
+        AimLocked = false;
+        AimProgress = 0;
+    }
 
     // ================================================================================
     // the moves
@@ -892,55 +1128,75 @@ public sealed class BossFight
 
             // ---- Green Goblin ----
             case BossMove.PumpkinBomb:
-                // throws a pumpkin bomb onto the roof ahead: it sits there ticking (jump it)
+            {
+                // throws a pumpkin bomb onto the roof ahead (it sits there ticking: jump it) or up
+                // to a spot in the air at Spider-Man's height (it hangs there: go over or under it).
+                // Further on, two: one of each
                 Pose = t < w ? BossPose.Windup : BossPose.Throw;
+                const float flight = 0.75f;
                 if (_step == 0)
                 {
                     _step = 1;
-                    _spotX = WarnSpot(track, _random.NextFloat(400, 520), w + 0.7f);
+                    _flag = runner.State != RunnerState.Running || _random.Chance(0.5f);
+                    _two = Phase >= 2 || Difficulty > 0.5f;
+                    PlaceBomb(track, runner, _flag, _random.NextFloat(420, 500), w + flight, out _spotX, out _spotY);
+                    if (_two)
+                        PlaceBomb(track, runner, !_flag, 500 + 260, w + flight, out _spot2X, out _spot2Y);
                 }
                 if (_step == 1 && t >= w)
                 {
                     _step = 2;
-                    LobTo(track, BossShotKind.Pumpkin, X - 20, Y - 50, _spotX, 0.7f, 11f);
+                    ThrowBomb(track, BossShotKind.Pumpkin, X - 20, Y - 50, _flag, _spotX, _spotY, flight, 12f);
+                    if (_two)
+                        ThrowBomb(track, BossShotKind.Pumpkin, X - 20, Y - 50, !_flag, _spot2X, _spot2Y, flight, 12f);
                 }
-                if (t >= w + 0.8f)
+                if (t >= w + flight + 0.1f)
                     EndMove();
                 break;
+            }
 
             case BossMove.FingerZap:
             {
-                // drops (or rises) to the height of the line, then zaps straight along it
-                Pose = t < w ? BossPose.Charge : BossPose.Attack;
-                float handY = _laneY + Info.Height * 0.45f;
-                if (_step == 0)
+                // points a finger at Spider-Man the way a soldier aims a gun: the line follows him,
+                // then holds still for a moment (get off it), and the zap goes straight along it.
+                // Twice in a row, further on
+                int zaps = Phase >= 2 || Difficulty > 0.5f ? 2 : 1;
+                Y += (HomeY - 10 - Y) * (1 - MathF.Exp(-3 * dt));
+                if (_step < zaps)
                 {
-                    _step = 1;
-                    WarnLane(track, _laneY, w);
+                    if (t < _mark)
+                        Pose = BossPose.Attack;
+                    else
+                    {
+                        Pose = BossPose.Charge;
+                        if (AimAndFire(track, runner, events, tick, BossShotKind.Zap, _step == 0 ? AimSeconds : AimSeconds * 0.8f, 6f, dt))
+                        {
+                            _step++;
+                            _mark = t + 0.4f;
+                        }
+                    }
                 }
-                if (t < w)
-                    GlideTo(X, handY, 0, MathF.Min(0.5f, w * 0.6f));
-                else if (_step == 1)
+                else
                 {
-                    _step = 2;
-                    FireAlong(track, BossShotKind.Zap, _laneY, Lerp(430f, 540f), 8f);
+                    Pose = BossPose.Attack;
+                    if (t >= _mark + 0.2f)
+                        EndMove();
                 }
-                if (t >= w + 0.5f)
-                    EndMove();
                 break;
             }
 
             case BossMove.GliderDive:
             {
-                // gets level with just over Spider-Man's head, then flies along that line right
-                // over him and off the left (stay down: a jump goes into him), and comes back around
-                float skimY = _floor - HazardField.RunnerHeight - 26;
-                float bodyLine = skimY - Info.Height / 2;
+                // gets level with a line and flies along it on the glider, right through where
+                // Spider-Man is and off the left, then comes back around. On the roof the line's just
+                // over his head (stay down); up in the air it's at his height (get off it)
                 if (_step == 0)
                 {
                     _step = 1;
-                    WarnLane(track, bodyLine, w);
+                    _laneY = DashLane(runner);
+                    WarnLane(track, _laneY, w, DashHalfHeight);
                 }
+                float skimY = _laneY + Info.Height / 2;
                 if (t < w)
                 {
                     Pose = BossPose.Windup;
@@ -982,92 +1238,114 @@ public sealed class BossFight
                 break;
 
             case BossMove.Debris:
-                // tears up a chunk of roof and throws it ahead of Spider-Man (jump it)
+            {
+                // tears up a chunk of roof and throws it: onto the roof ahead (jump it), or hard and
+                // flat along a line (at his height if he's up in the air)
                 Pose = t < w ? BossPose.Crouch : BossPose.Throw;
                 Y = _floor;
+                const float flight = 0.75f;
                 if (_step == 0)
                 {
                     _step = 1;
-                    _spotX = WarnSpot(track, _random.NextFloat(380, 500), w + 0.75f);
+                    _flag = runner.State != RunnerState.Running || _random.Chance(0.4f);
+                    if (_flag)
+                    {
+                        _laneY = AttackLane(runner);
+                        WarnLane(track, _laneY, w);
+                    }
+                    else
+                        _spotX = WarnSpot(track, _random.NextFloat(380, 500), w + flight);
                 }
                 if (_step == 1 && t >= w)
                 {
                     _step = 2;
-                    LobTo(track, BossShotKind.Rubble, X - 30, Y - 100, _spotX, 0.75f, 12f);
+                    if (_flag)
+                        FireAlong(track, BossShotKind.Rubble, _laneY, Lerp(380f, 480f), 13f);
+                    else
+                        LobTo(track, BossShotKind.Rubble, X - 30, Y - 100, _spotX, flight, 12f);
                 }
                 if (t >= w + 0.8f)
                     EndMove();
                 break;
+            }
 
             case BossMove.HornCharge:
             {
-                // paws the ground, charges in, and slams to a stop (well short of Spider-Man): the
-                // slam sends a shockwave at him (jump it). Then he backs off
-                const float charge = 0.45f, back = 0.7f;
-                float stopX = 360;
+                // paws the ground, then charges head down along the roof, right past Spider-Man and
+                // off the left (jump him: his lowered horn and shoulders are all that's deadly), and
+                // comes back in from the right
+                Y = _floor;
                 if (_step == 0)
                 {
                     _step = 1;
-                    WarnLane(track, _floor - 8, w + charge);
+                    WarnLane(track, _floor - ChargeHeight / 2, w, ChargeHeight / 2);
                 }
-                Y = _floor;
                 if (t < w)
                     Pose = BossPose.Windup;
-                else if (t < w + charge)
+                else if (X > -200)
                 {
                     Pose = BossPose.Move;
-                    X = _fromX + (stopX - _fromX) * Smooth((t - w) / charge);
-                }
-                else if (_step == 1)
-                {
-                    _step = 2;
-                    X = stopX;
-                    Pose = BossPose.Attack;
-                    Shockwave(track, X - Info.HalfWidth);
-                    MarkFrom();
-                }
-                else if (t < w + charge + 0.4f)
-                    Pose = BossPose.Attack;
-                else if (t < w + charge + 0.4f + back)
-                {
-                    Pose = BossPose.Move;
-                    IsThreatening = false;
-                    GlideTo(HomeX, _floor, w + charge + 0.4f, back);
+                    BodyIsDeadly = true;
+                    X -= Lerp(540f, 660f) * dt;
                 }
                 else
+                {
+                    X = EnterFromX;
                     EndMove();
+                }
                 break;
             }
 
             // ---- Sandman ----
             case BossMove.Sandball:
             {
-                // lobs a sand grenade (two, further on) onto the roof ahead: each lands as a lump of sand
-                int balls = Difficulty > 0.5f ? 2 : 1;
+                // lobs a sand grenade: onto the roof ahead (a lump of sand: jump it), or to go off in
+                // the air right where Spider-Man is (get away from the mark). Further on, both
+                const float flight = 0.8f;
                 Pose = t < w ? BossPose.Windup : BossPose.Throw;
                 Y = _floor;
                 if (_step == 0)
                 {
                     _step = 1;
-                    _spotX = WarnSpot(track, _random.NextFloat(400, 470), w + 0.8f);
-                    if (balls > 1)
-                        WarnSpot(track, 470 + 250, w + 0.8f);
+                    _flag = runner.State != RunnerState.Running || _random.Chance(0.5f);
+                    _two = Difficulty > 0.5f;
+                    if (_flag)
+                        (_spotX, _spotY) = BurstSpot(track, runner, w + flight);
+                    else
+                        _spotX = WarnSpot(track, _random.NextFloat(400, 470), w + flight);
+                    if (_two)
+                    {
+                        if (_flag)
+                            _spot2X = WarnSpot(track, _random.NextFloat(440, 520), w + flight);
+                        else
+                            (_spot2X, _spot2Y) = BurstSpot(track, runner, w + flight + 0.9f);
+                    }
                 }
                 if (_step == 1 && t >= w)
                 {
                     _step = 2;
-                    LobTo(track, BossShotKind.Sandball, X - 30, Y - 90, _spotX, 0.8f, 12f);
-                    if (balls > 1)
-                        LobTo(track, BossShotKind.Sandball, X - 30, Y - 90, _spotX + 250 + 70, 0.8f, 12f);
+                    if (_flag)
+                        LobToAir(track, BossShotKind.Sandball, X - 30, Y - 90, _spotX, _spotY, flight, 12f);
+                    else
+                        LobTo(track, BossShotKind.Sandball, X - 30, Y - 90, _spotX, flight, 12f);
+                    if (_two && _flag)
+                        LobTo(track, BossShotKind.Sandball, X - 30, Y - 90, _spot2X, flight, 12f);
                 }
-                if (t >= w + 0.8f)
+                // the second, in the air, a beat later
+                if (_step == 2 && _two && !_flag && t >= w + 0.9f)
+                {
+                    _step = 3;
+                    LobToAir(track, BossShotKind.Sandball, X - 30, Y - 90, _spot2X, _spot2Y, flight, 12f);
+                }
+                if (t >= w + flight + (_two && !_flag ? 0.9f : 0))
                     EndMove();
                 break;
             }
 
             case BossMove.SandPunch:
             {
-                // walks in a bit, and his fist shoots out along the roof as a club of sand (jump it)
+                // walks in a bit, and his fist shoots out as a long club of sand along a line: shin
+                // high (jump it), head high (stay down), or at his height if he's in the air
                 const float walk = 0.5f;
                 Y = _floor;
                 if (t < walk)
@@ -1079,7 +1357,8 @@ public sealed class BossFight
                 {
                     _step = 1;
                     Pose = BossPose.Windup;
-                    Strike(BossStrikeKind.SandFist, X - Info.HalfWidth, _floor - 14, 10, w);
+                    float lane = AttackLane(runner);
+                    Strike(BossStrikeKind.SandFist, X - Info.HalfWidth, StrikeY(lane), lane == LowLane ? 10 : 12, w);
                 }
                 else if (t < walk + w)
                     Pose = BossPose.Windup;
@@ -1093,7 +1372,7 @@ public sealed class BossFight
             }
 
             case BossMove.SandWall:
-                // a wall of sand rises on the roof ahead: punch through it
+                // a wall of sand rises on the roof ahead, too tall to get over: punch through it
                 Pose = BossPose.ArmsUp;
                 Y = _floor;
                 if (_step == 0)
@@ -1113,32 +1392,33 @@ public sealed class BossFight
 
             case BossMove.SandRise:
             {
-                // up on a column of sand, and down come two grenades from up there (jump each)
-                const float rise = 0.6f, sink = 0.5f, between = 1.0f;
+                // up on a column of sand, and from up there two grenades, one after the other, each
+                // going off in the air where Spider-Man is when it's thrown (get away from the mark)
+                const float rise = 0.6f, sink = 0.5f, between = 1.1f, flight = 0.8f;
                 Pose = BossPose.Extended;
-                if (_step == 0)
-                {
-                    _step = 1;
-                    _spotX = WarnSpot(track, _random.NextFloat(400, 480), rise + w + 0.8f);
-                }
                 if (t < rise)
                     Y = _floor - 150 * Smooth(t / rise);
                 else
                     Y = _floor - 150 + 4 * MathF.Sin(t * 4);
+                if (_step == 0 && t >= rise)
+                {
+                    _step = 1;
+                    (_spotX, _spotY) = BurstSpot(track, runner, w + flight);
+                }
                 if (_step == 1 && t >= rise + w)
                 {
                     _step = 2;
-                    LobTo(track, BossShotKind.Sandball, X - 20, Y - 60, _spotX, 0.8f, 12f);
-                    _spotX = WarnSpot(track, _random.NextFloat(400, 480), between + 0.8f);
+                    LobToAir(track, BossShotKind.Sandball, X - 20, Y - 60, _spotX, _spotY, flight, 12f);
+                    (_spotX, _spotY) = BurstSpot(track, runner, between + flight);
                 }
                 if (_step == 2 && t >= rise + w + between)
                 {
                     _step = 3;
-                    LobTo(track, BossShotKind.Sandball, X - 20, Y - 60, _spotX, 0.8f, 12f);
+                    LobToAir(track, BossShotKind.Sandball, X - 20, Y - 60, _spotX, _spotY, flight, 12f);
                 }
-                if (t >= rise + w + between + 0.8f)
+                if (t >= rise + w + between + flight)
                 {
-                    float k = (t - rise - w - between - 0.8f) / sink;
+                    float k = (t - rise - w - between - flight) / sink;
                     Y = _floor - 150 * (1 - Smooth(k));
                     if (k >= 1)
                     {
@@ -1152,47 +1432,54 @@ public sealed class BossFight
             // ---- Electro ----
             case BossMove.BoltShot:
             {
-                // gets level with a line and fires a bolt straight along it. Over the live floor the
-                // line can be at any height (get above or below it)
-                Pose = t < w ? BossPose.Charge : BossPose.Attack;
-                if (_step == 0)
+                // aims at Spider-Man like a soldier with a gun (the line follows him, then holds
+                // still: get off it) and fires a bolt straight along it. Twice, supercharged
+                int bolts = Phase >= 2 || Difficulty > 0.6f ? 2 : 1;
+                Y += (HomeY - Y) * (1 - MathF.Exp(-3 * dt));
+                if (_step < bolts)
                 {
-                    _step = 1;
-                    if (Phase >= 2)
+                    if (t < _mark)
+                        Pose = BossPose.Attack;
+                    else
                     {
-                        float chest = runner.FeetY - HazardField.RunnerHeight / 2;
-                        _laneY = Math.Clamp(chest + _random.NextFloat(-30, 30), 120, _floor - 70);
+                        Pose = BossPose.Charge;
+                        if (AimAndFire(track, runner, events, tick, BossShotKind.Bolt, _step == 0 ? AimSeconds : AimSeconds * 0.8f, 7f, dt))
+                        {
+                            _step++;
+                            _mark = t + 0.4f;
+                        }
                     }
-                    WarnLane(track, _laneY, w);
                 }
-                if (t < w)
-                    GlideTo(X, _laneY + Info.Height * 0.45f, 0, MathF.Min(0.5f, w * 0.6f));
-                else if (_step == 1)
+                else
                 {
-                    _step = 2;
-                    FireAlong(track, BossShotKind.Bolt, _laneY, Lerp(460f, 580f), 9f);
+                    Pose = BossPose.Attack;
+                    if (t >= _mark + 0.2f)
+                        EndMove();
                 }
-                if (t >= w + 0.5f)
-                    EndMove();
                 break;
             }
 
             case BossMove.ShockBall:
-                // lobs a ball of electricity onto the roof ahead: it crackles there (jump it)
+            {
+                // throws a ball of electricity onto the roof ahead (it crackles there: jump it) or to
+                // a spot in the air at Spider-Man's height (it hangs there: go over or under it)
                 Pose = t < w ? BossPose.Charge : BossPose.Throw;
+                const float flight = 0.75f;
                 if (_step == 0)
                 {
                     _step = 1;
-                    _spotX = WarnSpot(track, _random.NextFloat(400, 520), w + 0.75f);
+                    _flag = runner.State != RunnerState.Running || _random.Chance(0.4f);
+                    PlaceBomb(track, runner, _flag, _random.NextFloat(420, 520), w + flight, out _spotX, out _spotY);
                 }
                 if (_step == 1 && t >= w)
                 {
                     _step = 2;
-                    LobTo(track, BossShotKind.Shock, X - 20, Y - 60, _spotX, 0.75f, 11f);
+                    ThrowBomb(track, BossShotKind.Shock, X - 20, Y - 60, _flag, _spotX, _spotY, flight, 11f);
                 }
-                if (t >= w + 0.8f)
+                if (t >= w + flight + 0.1f)
                     EndMove();
                 break;
+            }
 
             case BossMove.CallPylons:
                 // pylons crash down onto the roof ahead (they warn where; jump them)
@@ -1204,7 +1491,7 @@ public sealed class BossFight
                     double first = track.RunnerTrackX + MathF.Max(1, track.Speed) * (fall + HazardField.PylonLandsAheadSeconds);
                     if (track.RoofAt(first) is float pylonRoof)
                         hazards.SpawnBossPylon(first, pylonRoof, fall);
-                    if (Difficulty > 0.5f && track.RoofAt(first + 320) is float secondRoof)
+                    if ((Phase >= 2 || Difficulty > 0.5f) && track.RoofAt(first + 320) is float secondRoof)
                         hazards.SpawnBossPylon(first + 320, secondRoof, fall);
                     events.Raise(new SpiderSenseTriggered(tick, ThreatKind.FallingPylon));
                 }
@@ -1212,26 +1499,23 @@ public sealed class BossFight
                     EndMove();
                 break;
 
-            case BossMove.LightningWall:
+            case BossMove.LightningBeam:
             {
-                // a wall of lightning across the screen with one wide gap in it: get to the gap
+                // raises his arms and a bolt of lightning shoots across the whole screen, at the
+                // height Spider-Man's at when its line shows (the Grid's lightning, aimed at him: get
+                // off the line). Supercharged, a second one right after, at wherever he's got to
                 Pose = BossPose.ArmsUp;
-                float warn = w + 0.4f;
-                if (_step == 0)
+                float warn = Lerp(HazardField.EasyBeamWarnSeconds, HazardField.HardBeamWarnSeconds);
+                int beams = Phase >= 2 ? 2 : 1;
+                float every = warn + Beam.FireSeconds * 0.6f;
+                while (_step < beams && t >= _step * every)
                 {
-                    _step = 1;
                     float chest = runner.FeetY - HazardField.RunnerHeight / 2;
-                    // the gap's never far: somewhere he can get to in the time
-                    float gap = Math.Clamp(chest + (_random.Chance(0.5f) ? 1 : -1) * _random.NextFloat(60, 130), 120, _floor - 110);
-                    const float halfGap = 85;
-                    for (float y = 34; y < _floor - 6; y += 28)
-                    {
-                        if (MathF.Abs(y - gap) > halfGap)
-                            hazards.SpawnBossBeam(y, warn);
-                    }
+                    hazards.SpawnBossBeam(Math.Clamp(chest, HazardField.BeamMargin, _floor - HazardField.RunnerHeight / 2), warn);
                     events.Raise(new SpiderSenseTriggered(tick, ThreatKind.Beam));
+                    _step++;
                 }
-                if (t >= warn + Beam.FireSeconds + 0.3f)
+                if (t >= (beams - 1) * every + warn + Beam.FireSeconds + 0.2f)
                     EndMove();
                 break;
             }
@@ -1245,8 +1529,43 @@ public sealed class BossFight
                 float landX = 470;
                 if (_step == 0)
                 {
-                    _step = 1;
-                    WarnLane(track, _floor - 8, w + leap);
+                    // Spider-Man's up in the air: Venom springs at him instead, straight along a line
+                    // at his height, right through and off the left (get off the line)
+                    _flag = runner.State != RunnerState.Running;
+                    if (_flag)
+                    {
+                        _laneY = DashLane(runner);
+                        WarnLane(track, _laneY, w, DashHalfHeight);
+                        _step = 10;
+                    }
+                    else
+                    {
+                        _step = 1;
+                        WarnLane(track, _floor - 8, w + leap);
+                    }
+                }
+                if (_step >= 10)
+                {
+                    float feet = _laneY + Info.Height / 2;
+                    if (t < w)
+                    {
+                        Pose = BossPose.Crouch;
+                        GlideTo(MathF.Max(X, 640), feet, 0, MathF.Min(0.5f, w * 0.6f));
+                    }
+                    else if (X > -180)
+                    {
+                        Pose = BossPose.Leap;
+                        BodyIsDeadly = true;
+                        X -= Lerp(600f, 720f) * dt;
+                        Y = feet;
+                    }
+                    else
+                    {
+                        X = EnterFromX;
+                        Y = HomeY;
+                        EndMove();
+                    }
+                    break;
                 }
                 if (t < w)
                     Pose = BossPose.Crouch;
@@ -1282,7 +1601,30 @@ public sealed class BossFight
             }
 
             case BossMove.WebBlast:
-                // flings a blast of webbing onto the roof ahead: it sticks there (jump it)
+                // flings a blast of webbing onto the roof ahead (it sticks there: jump it), or, when
+                // Spider-Man's up in the air (sometimes on the roof too), aims one straight at him
+                // like a soldier with a gun (get off the line before it holds still)
+                if (_step == 0 && (runner.State != RunnerState.Running || _random.Chance(0.4f)))
+                    _step = 10;
+                if (_step >= 10)
+                {
+                    if (_step == 10)
+                    {
+                        Pose = BossPose.Windup;
+                        if (AimAndFire(track, runner, events, tick, BossShotKind.Web, AimSeconds, 8f, dt))
+                        {
+                            _step = 11;
+                            _mark = t;
+                        }
+                    }
+                    else
+                    {
+                        Pose = BossPose.Attack;
+                        if (t >= _mark + 0.5f)
+                            EndMove();
+                    }
+                    break;
+                }
                 Pose = t < w ? BossPose.Windup : BossPose.Attack;
                 if (_step == 0)
                 {
@@ -1455,6 +1797,7 @@ public sealed class BossFight
                 if (_step == 0)
                 {
                     _step = 1;
+                    _laneY = AttackLane(runner);
                     Strike(BossStrikeKind.Tentacle, X - 20, StrikeY(_laneY), StrikeHalf(_laneY, LowLane), w);
                 }
                 if (t >= w + 0.6f)
@@ -1470,7 +1813,7 @@ public sealed class BossFight
                 float strikeWarn = Lerp(0.75f, 0.55f);
                 while (_step < 3 && t >= _step * between)
                 {
-                    float lane = _step == 0 ? _laneY : (_random.Chance(0.5f) && runner.State == RunnerState.Running ? HighLane : LowLane);
+                    float lane = AttackLane(runner);
                     Strike(BossStrikeKind.Tentacle, X - 20, StrikeY(lane), StrikeHalf(lane, LowLane), strikeWarn);
                     _step++;
                 }
@@ -1497,19 +1840,22 @@ public sealed class BossFight
 
             case BossMove.MiniMissiles:
             {
-                // fires two mini missiles up that come down on two spots ahead (jump each)
+                // fires two mini missiles: one comes down on a spot on the roof ahead (jump it), the
+                // other stops dead in the air at Spider-Man's height and hangs there fizzing (go over
+                // or under it)
                 Pose = t < w ? BossPose.Windup : BossPose.Spread;
                 if (_step == 0)
                 {
                     _step = 1;
-                    _spotX = WarnSpot(track, _random.NextFloat(400, 450), w + 0.8f);
-                    WarnSpot(track, 450 + 260, w + 0.8f);
+                    _flag = runner.State != RunnerState.Running || _random.Chance(0.5f);
+                    PlaceBomb(track, runner, _flag, _random.NextFloat(400, 450), w + 0.8f, out _spotX, out _spotY);
+                    PlaceBomb(track, runner, !_flag, 450 + 270, w + 0.8f, out _spot2X, out _spot2Y);
                 }
                 if (_step == 1 && t >= w)
                 {
                     _step = 2;
-                    LobTo(track, BossShotKind.Missile, X - 20, Y - StiltLift - 80, _spotX, 0.8f, 10f);
-                    LobTo(track, BossShotKind.Missile, X - 10, Y - StiltLift - 90, _spotX + 260 + 30, 0.8f, 10f);
+                    ThrowBomb(track, BossShotKind.Missile, X - 20, Y - StiltLift - 60, _flag, _spotX, _spotY, 0.8f, 10f);
+                    ThrowBomb(track, BossShotKind.Missile, X - 10, Y - StiltLift - 70, !_flag, _spot2X, _spot2Y, 0.8f, 10f);
                 }
                 if (t >= w + 0.9f)
                     EndMove();
@@ -1525,8 +1871,6 @@ public sealed class BossFight
     /// <summary>Where he is when he's come up to Spider-Man to be hit (feet)</summary>
     private float OpenY()
     {
-        if (Id == BossId.Electro && Phase >= 2)
-            return _floor - 150;        // over the live floor: hanging in the air (fly into him)
         if (Id is BossId.GreenGoblin or BossId.Electro)
             return _floor - 4;          // hovering just off the roof, in reach of a punch
         return _floor;
@@ -1547,8 +1891,6 @@ public sealed class BossFight
         events.Raise(new BossPhaseChanged(tick, Id, Phase));
         _attacksLeft = NewCombo();
 
-        if (Id == BossId.Electro && Phase >= 2)
-            runner.StartFlappy(track);
         if (Id == BossId.DocOck && Phase >= 3)
         {
             // flat roofs from here (he's not steering through the cutscene)
@@ -1565,16 +1907,6 @@ public sealed class BossFight
         float duration = PhaseChangeSeconds;
         switch (Id)
         {
-            case BossId.Electro when Phase >= 2:
-                // he turns to pure energy and the floor charges up: when it's live, it's live
-                duration = FloorWarnSeconds;
-                Pose = BossPose.Energy;
-                X += (HomeX - X) * (1 - MathF.Exp(-4 * dt));
-                Y += (HomeY - Y) * (1 - MathF.Exp(-4 * dt));
-                if (ModeSeconds >= duration && runner.State != RunnerState.Dead)
-                    runner.FloorIsLive = true;
-                break;
-
             case BossId.DocOck when Phase >= 3:
             {
                 // the launch: as the alarm goes he walks back to the missile in the bay and climbs
@@ -1691,7 +2023,7 @@ public sealed class BossFight
             _lastBlocked = runner.AttackStartTick;
             events.Raise(new BossBlocked(tick, Id, hurt.Left, middleY));
         }
-        if (BodyIsDeadly && touching && !hazards.IsInvulnerable)
+        if (BodyIsDeadly && !hazards.IsInvulnerable && lethal.Overlaps(DeadlyBoxOn(track)))
             hazards.KillBy(track, runner, RunEndReason.Boss, middleX, middleY);
     }
 
@@ -1712,7 +2044,7 @@ public sealed class BossFight
 
         if (HitsLeft <= 0)
         {
-            Defeat(track, runner, hazards, essence, events, tick);
+            StartFinisher(track, runner, hazards, events, tick);
             return;
         }
 
@@ -1728,6 +2060,140 @@ public sealed class BossFight
         SetMode(BossMode.Hurt);
     }
 
+    // ================================================================================
+    // the finisher
+    // ================================================================================
+
+    /// <summary>How long Spider-Man's leap up to him takes</summary>
+    public const float FinisherLeapSeconds = 0.55f;
+
+    /// <summary>How long Spider-Man gets to hit him, once he's up there</summary>
+    public const float FinisherSeconds = 4.0f;
+
+    /// <summary>Where he hangs, stunned (screen: the middle of the screen, a bit up)</summary>
+    public const float FinisherX = 450f;
+    public const float FinisherMidY = 190f;
+
+    /// <summary>
+    /// Essence each finisher hit knocks out of him (times the combo multiplier), saved up and
+    /// paid once he's down
+    /// </summary>
+    public const int FinisherEssencePerHit = 4;
+
+    /// <summary>Essence the finisher's hits have knocked out of him so far</summary>
+    public int FinisherEssence { get; private set; }
+
+    /// <summary>How long after "defeated" his essence starts counting in</summary>
+    public const float PayoutDelaySeconds = 0.5f;
+
+    /// <summary>Presses closer together than this count as one</summary>
+    public const float FinisherMinGap = 0.06f;
+
+    /// <summary>How long Spider-Man takes to get back to his spot after the last hit</summary>
+    public const float FinisherReturnSeconds = 0.6f;
+
+    /// <summary>How far right Spider-Man goes to get to him (from his usual spot on screen)</summary>
+    public const float FinisherReach = FinisherX - 50 - RooftopTrack.RunnerX;
+
+    /// <summary>Hits landed in the finisher</summary>
+    public int FinisherHits { get; private set; }
+
+    public bool InFinisher => Mode == BossMode.Finisher;
+
+    /// <summary>True once he's been beaten with a finisher (he goes flying, rather than going down)</summary>
+    public bool WasFinished => _finished;
+
+    /// <summary>True once Spider-Man's up there and every press is a hit</summary>
+    public bool FinisherHitting => InFinisher && ModeSeconds >= FinisherLeapSeconds;
+
+    /// <summary>Seconds of hitting left</summary>
+    public float FinisherSecondsLeft
+        => InFinisher ? Math.Clamp(FinisherLeapSeconds + FinisherSeconds - ModeSeconds, 0f, FinisherSeconds) : 0;
+
+    /// <summary>
+    /// How far right of his usual spot on screen Spider-Man is (he's leapt up to the boss in the
+    /// middle of the screen; the view draws him there, and essence flies to him there)
+    /// </summary>
+    public float RunnerShiftX => Mode switch
+    {
+        BossMode.Finisher => FinisherReach * Smooth(ModeSeconds / FinisherLeapSeconds),
+        BossMode.Defeated when _finished => FinisherReach * (1 - Smooth(ModeSeconds / FinisherReturnSeconds)),
+        _ => 0,
+    };
+
+    /// <summary>Where Spider-Man's feet are in the finisher: leaping up to him, then hanging there</summary>
+    internal float FinisherRunnerFeet
+    {
+        get
+        {
+            float target = FinisherMidY + HazardField.RunnerHeight / 2;
+            float k = Math.Clamp(ModeSeconds / FinisherLeapSeconds, 0f, 1f);
+            return _finisherFrom + (target - _finisherFrom) * Smooth(k) - 70 * MathF.Sin(k * MathF.PI);
+        }
+    }
+
+    private bool _finished;
+    private bool _finisherPress;
+    private float _finisherFrom;
+    private float _lastFinisherHit;
+
+    /// <summary>Attack (or jump) was pressed this tick: in the finisher that's a hit</summary>
+    internal void PressFinisher() => _finisherPress = true;
+
+    private void StartFinisher(RooftopTrack track, Runner runner, HazardField hazards, EventQueue<GameEvent> events, long tick)
+    {
+        SetMode(BossMode.Finisher);
+        _shots.Clear();
+        _strikes.Clear();
+        _walls.Clear();
+        _telegraphs.Clear();
+        hazards.ClearForBoss(events, tick);
+        runner.EndFlappy();
+        _finished = true;
+        _finisherPress = false;
+        _finisherFrom = runner.FeetY;
+        _lastFinisherHit = -1;
+        FinisherHits = 0;
+        FinisherEssence = 0;
+        MarkFrom();
+        // flat roofs under him for when he drops back down
+        track.FlatArena = true;
+        track.RebuildAhead();
+        hazards.GrantInvulnerability(FinisherLeapSeconds + FinisherSeconds + FinisherReturnSeconds + 1f);
+        events.Raise(new BossFinisherStarted(tick, Id, track.ScrollX + X, Y - StiltLift - Info.Height / 2));
+    }
+
+    private void UpdateFinisher(RooftopTrack track, Runner runner, HazardField hazards, EssenceField essence,
+        EventQueue<GameEvent> events, long tick)
+    {
+        // knocked up into the middle of the screen, and hanging there, stunned
+        Pose = BossPose.Hurt;
+        float k = Smooth(ModeSeconds / FinisherLeapSeconds);
+        float shake = SinceHit < 0.1f ? 4 * (1 - SinceHit / 0.1f) : 0;
+        X = _fromX + (FinisherX - _fromX) * k + shake;
+        Y = _fromY + (FinisherMidY + Info.Height / 2 - _fromY) * k + 3 * MathF.Sin(ModeSeconds * 5);
+
+        bool press = _finisherPress;
+        _finisherPress = false;
+        if (press && FinisherHitting && runner.State != RunnerState.Dead
+            && (_lastFinisherHit < 0 || ModeSeconds - _lastFinisherHit >= FinisherMinGap))
+        {
+            _lastFinisherHit = ModeSeconds;
+            FinisherHits++;
+            SinceHit = 0;
+            int combo = hazards.AddFinisherHit();
+            double x = track.ScrollX + X - Info.HalfWidth * 0.5f;
+            float y = Y - Info.Height / 2 + _random.NextFloat(-Info.Height * 0.3f, Info.Height * 0.25f);
+            // (saved up: he gets it all once the boss is down)
+            FinisherEssence += FinisherEssencePerHit * hazards.ComboMultiplier;
+            runner.FinisherStrike(FinisherHits);
+            events.Raise(new BossFinisherHit(tick, Id, x, y, FinisherHits, combo));
+        }
+
+        if (ModeSeconds >= FinisherLeapSeconds + FinisherSeconds)
+            Defeat(track, runner, hazards, essence, events, tick);
+    }
+
     private void Defeat(RooftopTrack track, Runner runner, HazardField hazards, EssenceField essence,
         EventQueue<GameEvent> events, long tick)
     {
@@ -1738,10 +2204,11 @@ public sealed class BossFight
         _telegraphs.Clear();
         hazards.ClearForBoss(events, tick);
         runner.EndFlappy();
-        int value = BaseEssence + EssencePerHit * MaxHits;
+        // his reward, and everything the last hits knocked out of him, counted in once he's down
+        int value = BaseEssence + EssencePerHit * MaxHits + FinisherEssence;
         double x = track.ScrollX + X;
         float y = Y - StiltLift - Info.Height / 2;
-        essence.SpawnBurst(x, y, value, _random);
+        essence.StartPayout(value, PayoutDelaySeconds);
         events.Raise(new BossDefeated(tick, Id, x, y, value));
     }
 
@@ -1921,10 +2388,5 @@ public sealed class BossFight
         X = HomeX + 40;
         Y = HomeY;
         _cooldown = 2.0f;
-        if (Id == BossId.Electro && Phase >= 2)
-        {
-            runner.StartFlappy(track);
-            SetMode(BossMode.PhaseChange);
-        }
     }
 }

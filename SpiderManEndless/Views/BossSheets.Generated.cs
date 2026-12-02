@@ -60,7 +60,7 @@ public static partial class BossSheets
         ["down"] = new[] { 29, 30, 31 },
     };
 
-    public static readonly SheetLayout DoctorOctopus = new("Textures/Bosses/doctor_octopus", 179, 163, 8, 90, 162, 1f, new(85, 110), new(83, 115), 20)
+    public static readonly SheetLayout DoctorOctopus = new("Textures/Bosses/doctor_octopus", 250, 227, 8, 126, 226, 1f, new(119, 153), new(117, 160), 28)
     {
         ["idle"] = new[] { 0, 1, 2 },
         ["reach_up"] = new[] { 3, 4 },
@@ -76,22 +76,22 @@ public static partial class BossSheets
         ["taunt"] = new[] { 32, 33 },
     };
 
-    public static readonly SheetLayout Venom = new("Textures/Bosses/venom", 130, 136, 8, 71, 135, 1f, new(83, 24), new(56, 36), 24)
+    public static readonly SheetLayout Venom = new("Textures/Bosses/venom", 151, 159, 8, 79, 158, 1f, new(61, 58), new(65, 79), 26)
     {
-        ["idle"] = new[] { 0, 1 },
-        ["walk"] = new[] { 2, 3, 4, 5, 6, 7, 8 },
-        ["hang"] = new[] { 9, 10 },
-        ["swing"] = new[] { 11 },
-        ["leap"] = new[] { 12 },
-        ["crouch"] = new[] { 13 },
-        ["lunge"] = new[] { 14, 15 },
-        ["punch"] = new[] { 16 },
-        ["fling"] = new[] { 17 },
-        ["spread"] = new[] { 18 },
-        ["hurt"] = new[] { 19, 20 },
-        ["down"] = new[] { 21 },
-        ["taunt"] = new[] { 22, 23 },
-        ["curl"] = new[] { 24 },
-        ["front"] = new[] { 25 },
+        ["idle"] = new[] { 0, 1, 2, 3 },
+        ["walk"] = new[] { 4, 5, 6, 7, 8, 9, 10 },
+        ["hang"] = new[] { 11, 12 },
+        ["swing"] = new[] { 13, 14, 15, 16 },
+        ["leap"] = new[] { 17, 18 },
+        ["crouch"] = new[] { 19 },
+        ["lunge"] = new[] { 20, 21 },
+        ["punch"] = new[] { 22, 23 },
+        ["fling"] = new[] { 24, 25, 26, 27 },
+        ["spread"] = new[] { 28 },
+        ["hurt"] = new[] { 29, 30 },
+        ["down"] = new[] { 31 },
+        ["taunt"] = new[] { 32, 33, 34, 35 },
+        ["curl"] = new[] { 36, 37, 38 },
+        ["front"] = new[] { 39 },
     };
 }

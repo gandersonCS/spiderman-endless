@@ -846,6 +846,37 @@ public sealed class Runner
         VelocityY = 0;
     }
 
+    /// <summary>
+    /// A boss's finisher (scripted): he's leapt up to the boss and hangs there at this height, no
+    /// web out, while every press is a hit. Call it every tick instead of updating him
+    /// </summary>
+    internal void Suspend(RooftopTrack track, float dt, float feetY)
+    {
+        if (State == RunnerState.Dead)
+            return;
+        if (State == RunnerState.Swinging)
+            ReleaseWeb(track);
+        track.ScrollDrivenByRunner = false;
+        State = RunnerState.Airborne;
+        Anchor = null;
+        VelocityY = dt > 0 ? (feetY - FeetY) / dt : 0;
+        FeetY = feetY;
+        AirSeconds += dt;
+        _jumpHeld = false;
+        _canCoyote = false;
+        _attackBuffer = 0;
+        if (Attack != AttackKind.None)
+        {
+            AttackSeconds += dt;
+            if (AttackSeconds >= DurationOf(Attack))
+                Attack = AttackKind.None;
+        }
+    }
+
+    /// <summary>A hit in a boss's finisher: a kick or a punch (they take turns), started over each hit</summary>
+    internal void FinisherStrike(int hit)
+        => AutoAttack((hit % 3) switch { 0 => AttackKind.Uppercut, 1 => AttackKind.AirKick, _ => AttackKind.UpwardKick });
+
     /// <summary>Puts him in the air at a height, about to drop (landing on Doc Ock's missile)</summary>
     internal void DropOnto(float feetY)
     {

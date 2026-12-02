@@ -124,6 +124,11 @@ public enum TransitionKind
     Portal,
     /// <summary>He smashes through a wall (out of Oscorp)</summary>
     BreakWall,
+    /// <summary>
+    /// Doc Ock beaten up in the sky: he leaps off the missile and dives back down through the
+    /// clouds, into the next stage's rooftops
+    /// </summary>
+    SkyDive,
     /// <summary>He keeps running while the tiles and the backdrop change around him (the subway sinking under the bay)</summary>
     TileBlend,
 }
@@ -410,7 +415,19 @@ public sealed class StageDirector
     private double NextLength() => Math.Round(_random.NextFloat((float)MinStageMeters, (float)MaxStageMeters));
 
     /// <summary>How the next change will play out</summary>
-    public TransitionKind NextTransition => TransitionBetween(Current.Stage, NextStage);
+    public TransitionKind NextTransition => _diveOut ? TransitionKind.SkyDive : TransitionBetween(Current.Stage, NextStage);
+
+    private bool _diveOut;
+
+    /// <summary>
+    /// Doc Ock's beaten up on the missile: the next stage starts right away (at
+    /// <paramref name="meters"/>), and he gets there by diving off it
+    /// </summary>
+    internal void DiveOut(double meters)
+    {
+        _diveOut = true;
+        NextBoundaryMeters = meters;
+    }
 
     /// <summary>Every stage this run has been to, in order (the last one is the one he's in)</summary>
     public IReadOnlyList<StageVisit> Visits => _visits;
@@ -481,6 +498,7 @@ public sealed class StageDirector
             var from = Current.Stage;
             var visit = new StageVisit(NextStage, Current.Number + 1, NextBoundaryMeters);
             _visits.Add(visit);
+            _diveOut = false;
             NextBoundaryMeters = visit.StartMeters + NextLength();
             bool bossHere = _bossComing;
             NextStage = DrawNext(visit.Stage);

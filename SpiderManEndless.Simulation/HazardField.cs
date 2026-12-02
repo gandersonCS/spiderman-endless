@@ -832,6 +832,14 @@ public sealed class HazardField
         if (Profile.RooftopSoldierWeight <= 0 && Profile.FlyerWeight <= 0)
             return;
 
+        // a boss fight: the task force stays out of it (no adapting, nothing announced), and the
+        // count toward doubling down starts over once it's done
+        if (Boss != null)
+        {
+            _focusAnnouncedMeters = track.DistanceMeters;
+            return;
+        }
+
         // only a clear preference counts. In between, the task force stays as it is
         TaskForceFocus favored;
         if (AirShare >= AirFocusShare)
@@ -1995,6 +2003,13 @@ public sealed class HazardField
         var center = enemy.Body;
         events.Raise(new EnemyDefeated(tick, enemy.X, (center.Top + center.Bottom) / 2, enemy.Kind, enemy.IsShooter,
             Combo, ComboMultiplier, shieldBroken));
+    }
+
+    /// <summary>A hit in a boss's finisher: it counts toward the combo like beating a soldier. Returns the combo</summary>
+    internal int AddFinisherHit()
+    {
+        AddToCombo();
+        return Combo;
     }
 
     /// <summary>Another hit (a soldier beaten or a close call): the combo goes up and its timer restarts</summary>

@@ -125,6 +125,9 @@ public partial class WorldView
             case TransitionKind.BreakWall:
                 DrawWallScene(track, cutscene, ground, t);
                 break;
+            case TransitionKind.SkyDive:
+                DrawSkyDive(track, cutscene, ground, t);
+                break;
             default:
                 // he just keeps running while it all changes around him
                 DrawPose(RunFrame(track), ground);
@@ -656,6 +659,62 @@ public partial class WorldView
             Fill(new RectangleF(width - 44, holeY, 40, 70), new Color(10, 14, 20) * alpha);
     }
 
+    // ================================================================================
+    // the dive off Doc Ock's missile
+    // ================================================================================
+
+    /// <summary>How long his leap up off the missile takes, before he turns head down and drops</summary>
+    private const float DiveLeapEnd = 0.45f;
+
+    /// <summary>
+    /// Doc Ock beaten up in the sky: Spider-Man leaps up off the missile, flips over head first, and
+    /// dives down through the clouds (the missile roaring off above him); then he drops in from the
+    /// top of the screen onto the new stage's roofs
+    /// </summary>
+    private void DrawSkyDive(RooftopTrack track, Cutscene cutscene, Vector2 ground, float t)
+    {
+        float S = cutscene.SwitchSeconds, D = cutscene.Duration;
+        if (t < S)
+        {
+            Vector2 at;
+            if (t < DiveLeapEnd)
+            {
+                // up off the hull, flipping
+                float k = t / DiveLeapEnd;
+                at = ground + new Vector2(60 * k, -120 * MathF.Sin(MathF.PI * 0.5f * k));
+                DrawPose(FlipFrame(t), at);
+            }
+            else
+            {
+                // head first, out to the middle of the screen, falling (the sky rushes up past him)
+                float k = Smooth(Phase(t, DiveLeapEnd, DiveLeapEnd + 0.5f));
+                var peak = ground + new Vector2(60, -120);
+                at = Vector2.Lerp(peak, new Vector2(World.Width / 2f - 40, 230), k)
+                    + new Vector2(6 * MathF.Sin(t * 9), 4 * MathF.Sin(t * 13));
+                float turn = MathF.PI * 0.85f * k;
+                DrawFallWind(at + new Vector2(0, -30), t);
+                DrawPose(SpiderFrames.Falling, at + new Vector2(0, -60 * k), 1, turn);
+            }
+            _cutsceneSpidey = at;
+            return;
+        }
+
+        // ---- arriving: he drops in from the top onto the new stage's roofs ----
+        float land = D - 0.35f;
+        if (t >= land)
+        {
+            DrawPose(t < land + 0.16f ? CrouchPose : RunFrame(track), ground);
+            _cutsceneSpidey = ground;
+            return;
+        }
+        float a = Phase(t, S, land);
+        var pos = new Vector2(ground.X + 40 * (1 - a), MathHelper.Lerp(-90, ground.Y, a * a));
+        if (a < 0.45f)
+            DrawFallWind(pos + new Vector2(0, -30), t);
+        DrawPose(a < 0.5f ? FlipFrame(t) : SpiderFrames.Falling, pos);
+        _cutsceneSpidey = pos;
+    }
+
     /// <summary>Wind streaking up past him as he falls</summary>
     private void DrawFallWind(Vector2 at, float since)
     {
@@ -685,6 +744,7 @@ public partial class WorldView
         {
             case TransitionKind.ZipUp:
             case TransitionKind.ZipDown:
+            case TransitionKind.SkyDive:
             {
                 // a whip of motion streaks, up or down after him
                 float a = 1 - Math.Abs(t - S) / 0.22f;

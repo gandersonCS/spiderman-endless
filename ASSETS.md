@@ -96,8 +96,8 @@ only for this class project. It isn't for sale and isn't meant to be published o
   Doctor Octopus, Venom). Cut out of sprite rips from [The Spriters Resource](https://www.spriters-resource.com),
   kept unedited in `Textures/Originals/Bosses/`:
   - `rhino_snes.png`, `green_goblin_snes.png`, `doctor_octopus_snes.png` - SNES rips
-  - `venom_lethal_foes_snes.png` - Venom from *Spider-Man: Lethal Foes* (SNES), ripped by Neon Streak
-    ("feel free to use, but please give credit")
+  - `venom_separation_anxiety_snes.png` - Venom (Eddie Brock) from *Venom/Spider-Man: Separation
+    Anxiety* (SNES), Playable Characters sheet
   - `electro_custom.png` - Custom / Edited, Marvel Comics Customs, Spider-Man Characters: Electro
   - `sandman_arcade.png` - arcade rip
 
@@ -105,8 +105,9 @@ only for this class project. It isn't for sale and isn't meant to be published o
   is about Spider-Man's size, and packed into even cells by `Textures/Originals/build_boss_art.py`,
   which also writes the frame list and face spots `SpiderManEndless/Views/BossSheets.Generated.cs`.
   The other rips in that folder (Hobgoblin, the GBA Sandman, the arcade Electro and Venom,
-  *Separation Anxiety* Venom) are alternates and aren't used. Marvel property, used without
+  *Lethal Foes* Venom, ripped by Neon Streak) are alternates and aren't used. Marvel property, used without
   permission for this class project only.
+- `Textures/Bosses/rock_pile.png` - the rubble Rhino throws ("Rock_Pile.png"). SOURCE NEEDED.
 - `Textures/Bosses/boss_bar_frame.png` and `boss_bar_fill.png` - the boss health bar. **Made by me**
   (the originals and Aseprite files are in `Textures/Originals/HealthBar/`). `build_boss_art.py`
   recolors the fill from blue to red and blanks the "HP" box, where the game draws the boss's face.
@@ -134,6 +135,8 @@ it's used here without permission for this class project only.
 | `Audio/Loops/Action B.wav` | "Action B" | Run music (random pick) |
 | `Audio/Loops/Tutorial.wav` | "Tutorial" | Run music (random pick) |
 | `Audio/Loops/Boss A.wav` | "Boss A" | Every boss fight (loops from 20.132 s) |
+| `Audio/Music/Super Attack Preparation.mp3` | "Super Attack Preparation" | A beaten boss's last hits (mash attack) |
+| `Audio/Music/Super Attack 01.mp3`, `Super Attack 02.mp3` | "Super Attack 01/02" | A boss defeated (one or the other) |
 
 The `Loops/` files are the same songs converted to 16-bit .wav so the game can loop them past the
 intro (loop points are in `Audio/GameAudio.cs`).
@@ -188,6 +191,9 @@ loops (procedurally generated, public domain). They still get built but the game
   Marvel property, used without permission for this class project only.
   `Audio/Sfx/ScreamFall.wav` is that clip processed by `build_sfx.py` (pitch glide, muffling, fade and
   a synthetic echo tail).
+- `Audio/Sfx/Missile Takeoff.wav` - Doc Ock's missile lifting off: 15.5 s to 26 s of
+  `295080-07-airplane_take_off-ground_woosh.wav` (the takeoff roar), faded and normalized. SOURCE NEEDED.
+- `Audio/Sfx/Missile Rumble.wav` - under it: 4 s to 11 s of `deep_rumble.mp3`, faded. SOURCE NEEDED.
 - The unedited downloads are kept in `Audio/Sfx_Originals/`.
 
 ### From the starter project

@@ -85,20 +85,20 @@ BOSSES = {
             hurt=[48], shocked=[51, 52], thrown=[61, 62], down=[63, 64], taunt=[49, 50],
         )),
     "venom": dict(
-        file="venom_lethal_foes_snes", background=[(0, 128, 0), (0, 255, 0)], faces_right=False,
-        crop=(0, 0, 336, 600),      # leaves out the credit box at the bottom
-        face=dict(idle=(30, 14), hurt=(10, 9), size=16),
+        file="venom_separation_anxiety_snes", background=[(0, 38, 255)], faces_right=True,
+        face=dict(idle=(35, 9), hurt=(31, 12), size=16),
         frames=dict(
-            idle=[15, 16], walk=[0, 1, 2, 3, 4, 5, 6], hang=[15, 16], swing=[13], leap=[7], crouch=[22],
-            lunge=[19, 20], punch=[14], fling=[11], spread=[17], hurt=[18, 12], down=[25], taunt=[10, 24],
-            curl=[8], front=[9],
+            idle=[0, 1, 2, 3], walk=[7, 8, 9, 10, 11, 12, 13], hang=[33, 34], swing=[31, 32, 25, 26],
+            leap=[16, 17], crouch=[85], lunge=[124, 125], punch=[21, 22], fling=[52, 53, 54, 55],
+            spread=[87], hurt=[19, 99], down=[40], taunt=[109, 110, 111, 112], curl=[46, 47, 48],
+            front=[144],
         )),
 }
 
 # How big each boss is drawn, as a multiple of the rip's pixels. Everyone's about Spider-Man's size
 # (he's about 62 tall standing) except Rhino and Venom, who are meant to be big. Rhino stays a
 # clean 2x; the rest are resampled to their size here, and drawn 1:1
-RESIZE = {"rhino": 1, "green_goblin": 1.1, "electro": 1.0, "sandman": 0.8, "doctor_octopus": 1.0, "venom": 1.5}
+RESIZE = {"rhino": 1, "green_goblin": 1.1, "electro": 1.0, "sandman": 0.8, "doctor_octopus": 1.4, "venom": 1.6}
 
 # How the game draws each (world units per sheet pixel, after RESIZE)
 SCALES = {"rhino": 2, "green_goblin": 1, "electro": 1, "sandman": 1, "doctor_octopus": 1, "venom": 1}

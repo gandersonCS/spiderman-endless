@@ -72,6 +72,10 @@ public sealed class Cutscene
                 (switchAt, CutsceneBeat.Switch), (duration - 0.35f, CutsceneBeat.Land),
             },
             TransitionKind.TileBlend => new[] { (switchAt, CutsceneBeat.Switch) },
+            TransitionKind.SkyDive => new[]
+            {
+                (0.05f, CutsceneBeat.Launch), (switchAt, CutsceneBeat.Switch), (duration - 0.35f, CutsceneBeat.Land),
+            },
             _ => new[]
             {
                 (0.12f, CutsceneBeat.Webs), (0.3f, CutsceneBeat.Tension), (0.85f, CutsceneBeat.Launch),
@@ -85,6 +89,7 @@ public sealed class Cutscene
         TransitionKind.Portal => (3.2f, 1.6f),
         TransitionKind.BreakWall => (3.0f, 1.05f),
         TransitionKind.TileBlend => (2.4f, 1.2f),
+        TransitionKind.SkyDive => (3.4f, 1.9f),
         TransitionKind.ZipAcross or TransitionKind.ZipIntoBuilding => (3.0f, 1.5f),
         _ => (2.7f, 1.35f),
     };

@@ -178,7 +178,8 @@ public partial class WorldView : WorldLayer
     /// </summary>
     public void OnGameEvent(GameEvent gameEvent)
     {
-        if (gameEvent is EssenceCollected collected)
+        if (gameEvent is EssenceCollected collected
+            && (collected.Pack != EssenceField.PayoutPack || collected.CollectedThisRun % 6 == 0))
             _bursts.Add(new Burst(collected.X, collected.Y, _clock));
         OnHazardEvent(gameEvent);
         OnStageEvent(gameEvent);
@@ -240,6 +241,7 @@ public partial class WorldView : WorldLayer
 
     protected override void DrawWorld(Camera2D camera, GameTime gameTime)
     {
+        _camera = camera;
         // pixel art can't be smoothed, so restart the batch with point sampling
         SpriteBatch.End();
         SpriteBatch.Begin(samplerState: SamplerState.PointClamp, transformMatrix: camera.Transform);
@@ -265,10 +267,22 @@ public partial class WorldView : WorldLayer
         if (!sky && _session.World.Boss == null)     // not over a boss fight (they'd hide what he's doing)
             DrawNewsBoards(camera, track, runner, left, right, bottom);     // behind the roofs
         if (sky)
-            DrawMissileHull(track, left, right);
+        {
+            // diving off it: the missile roars off up out of the top of the screen
+            float lift = cutscene?.Kind == TransitionKind.SkyDive ? 520 * MathF.Pow(cutscene.Seconds / 0.8f, 2) : 0;
+            if (lift > 0)
+            {
+                SpriteBatch.End();
+                SpriteBatch.Begin(samplerState: SamplerState.PointClamp,
+                    transformMatrix: Matrix.CreateTranslation(0, -lift, 0) * camera.Transform);
+            }
+            if (lift < 500)
+                DrawMissileHull(track, left, right);
+            if (lift > 0)
+                Rebegin(camera, BlendState.AlphaBlend, SamplerState.PointClamp);
+        }
         else
             DrawStageBuildings(track, left, right, bottom);
-        DrawLiveFloor(track, runner, left, right);
         DrawDropShadows(hazards, track);
         DrawTrains(hazards, track, left, right);
         DrawBossBehind(track);
@@ -314,6 +328,9 @@ public partial class WorldView : WorldLayer
     /// Ends the batch and starts a new one with the camera transform. Used to switch between
     /// pixel art (point sampling) and the smooth glowy orbs (linear sampling)
     /// </summary>
+    // this frame's camera (for drawing that switches blending part way through)
+    private Camera2D _camera;
+
     private void Rebegin(Camera2D camera, BlendState blend, SamplerState sampler)
     {
         SpriteBatch.End();
@@ -437,7 +454,9 @@ public partial class WorldView : WorldLayer
     {
         _spideyTint = SpideyTint(_session.World.Hazards);
         _drawnSpidey.Clear();
-        var feet = new Vector2(RooftopTrack.RunnerX, MathF.Round(runner.FeetY));
+        // (in a boss's finisher he's leapt up to the boss in the middle of the screen)
+        float shift = MathF.Round(_session.World.Boss?.RunnerShiftX ?? 0);
+        var feet = new Vector2(RooftopTrack.RunnerX + shift, MathF.Round(runner.FeetY));
 
         // attacking on a roof or in the air replaces the normal pose (swinging is handled below,
         // since the web still gets drawn)
@@ -528,9 +547,18 @@ public partial class WorldView : WorldLayer
         int essence = _session.World.Essence.CollectedThisRun;
         var countPosition = new Vector2(EssenceIconCenter.X + EssenceIconRadius + 10, EssenceIconCenter.Y);
         DrawOutlined(essence.ToString(), countPosition, new Vector2(0, _font.LineSpacing / 2f), Color.White, 0.65f);
+        // a reward still counting in: what's left of it, next to the count
+        int payout = _session.World.Essence.PayoutLeft;
+        if (payout > 0)
+        {
+            float width = _font.MeasureString(essence.ToString()).X * 0.65f;
+            DrawOutlined($"+{payout}", countPosition + new Vector2(width + 10, 0), new Vector2(0, _font.LineSpacing / 2f),
+                new Color(255, 225, 60), 0.65f);
+        }
         DrawEssenceIcon(camera, EssenceIconCenter, EssenceIconRadius);
         DrawCombo(_session.World.Hazards);
         DrawPopups(track);
+        DrawFinisherHud(track);
         DrawAdaptCallout();
         DrawBossBanner();
         DrawClimbPrompt(runner);

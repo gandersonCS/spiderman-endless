@@ -242,6 +242,17 @@ public sealed record BossWallBroken(long Tick, double X, float Y) : GameEvent(Ti
 /// </summary>
 public sealed record BossDefeated(long Tick, BossId Boss, double X, float Y, int Essence) : GameEvent(Tick);
 
+/// <summary>
+/// The boss's last hit: he's knocked up into the middle of the screen, stunned, and Spider-Man
+/// leaps up to him to finish him off (every press is a hit until time's up)
+/// </summary>
+public sealed record BossFinisherStarted(long Tick, BossId Boss, double X, float Y) : GameEvent(Tick);
+
+/// <summary>A hit in the finisher</summary>
+/// <param name="Hits">Hits landed in the finisher so far, this one included</param>
+/// <param name="Combo">The combo, this hit included</param>
+public sealed record BossFinisherHit(long Tick, BossId Boss, double X, float Y, int Hits, int Combo) : GameEvent(Tick);
+
 /// <summary>The fight's over (he's gone): the stage goes back to normal</summary>
 public sealed record BossFightEnded(long Tick, BossId Boss) : GameEvent(Tick);
 
