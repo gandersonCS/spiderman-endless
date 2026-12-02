@@ -39,21 +39,34 @@ without one, up to 75%) that its boss flies past in the background. Shortly afte
 stage clears out into a flat arena and the fight starts: the boss's attacks are the only obstacles,
 one hit still ends the run, and his health bar runs along the bottom of the screen.
 
-| Stage | Boss | How to hit him |
-|---|---|---|
-| New York | Rhino | Only from above (stomp or dive kick), and not while he's charging hard |
-| Oscorp Labs | Green Goblin | Jump-kick him when he swoops in close |
-| Subway | Sandman | Jab him when he comes close; punch through his sand walls |
-| The Grid | Electro | Kick him in the air. Phase 2: the floor is live, hold to web up |
-| VenomWorld | Venom | Hit him when he lunges in; jump his goo dash |
-| Underwater | Doctor Octopus | Hit him up close; in phase 3 the fight moves onto his missile |
+| Stage | Boss |
+|---|---|
+| New York | Rhino |
+| Oscorp Labs | Green Goblin |
+| Subway | Sandman |
+| The Grid | Electro |
+| VenomWorld | Venom |
+| Underwater | Doctor Octopus |
+
+Nobody tells you how to beat them, but they all fight to the same rhythm:
+
+- A run of 3 to 5 attacks. Each one winds up first, with a warning of exactly where it'll go: a red
+  line along the height something will come at (low: jump it; high: stay down), or a red target on
+  the roof where something will land (it sits there: jump it). While he's dangerous he's outlined
+  **red**. The warnings get shorter the further you've run.
+- Then he comes right up to you, worn out, outlined **white**: any hit lands (punch, kick, come down
+  on him, or just run into him). Hit him and he backs off and starts again.
+
+Touching a boss is only deadly while he's red and coming at you himself (the Goblin's glider dive).
 
 Bosses take 3 to 12 hits depending on distance and difficulty, and change phase as their health
 drops. Beating one pays Spider-Essence and adds his file to the **Codex** in The Closet (stages are
 added when you first visit them).
 
-Debug keys while running: **F9** brings in the current stage's boss, **Shift+F1-F7** jumps to a
-stage with its boss waiting.
+Debug keys while running (number row or numpad): **1-7** jump to a stage (New York, VenomWorld,
+Subway, Oscorp, Grid, Underwater, 2099), **Shift+1-7** the same with its boss waiting there, **8**
+skips to the next stage, **9** brings in the current stage's boss right now, **0** continues after
+a death for free (whatever your essence or continues left).
 
 ## Building and running
 

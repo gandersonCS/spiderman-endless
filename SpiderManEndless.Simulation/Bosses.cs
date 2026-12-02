@@ -48,13 +48,13 @@ public sealed record BossInfo(BossId Id, string Name, StageId Stage, int Phases,
 public static class Bosses
 {
     /// <summary>Chance the first stage after New York has its boss in it</summary>
-    public const float StartChance = 0.14f;
+    public const float StartChance = 0.40f;
 
     /// <summary>The chance goes up this much for every stage without a boss...</summary>
     public const float ChanceStep = 0.08f;
 
     /// <summary>...up to this</summary>
-    public const float MaxChance = 0.75f;
+    public const float MaxChance = 0.90f;
 
     /// <summary>The fewest hits a boss takes (the start of a run)</summary>
     public const int MinHits = 3;
@@ -67,18 +67,18 @@ public static class Bosses
 
     public static readonly IReadOnlyDictionary<BossId, BossInfo> All = new Dictionary<BossId, BossInfo>
     {
-        [BossId.GreenGoblin] = new(BossId.GreenGoblin, "GREEN GOBLIN", StageId.Oscorp, 2, Flies: true, 34, 104, ArenaGaps: true),
+        [BossId.GreenGoblin] = new(BossId.GreenGoblin, "GREEN GOBLIN", StageId.Oscorp, 2, Flies: true, 26, 64, ArenaGaps: true),
         [BossId.Rhino] = new(BossId.Rhino, "RHINO", StageId.NewYork, 1, Flies: false, 40, 112, ArenaGaps: true),
-        [BossId.Sandman] = new(BossId.Sandman, "SANDMAN", StageId.Subway, 1, Flies: false, 30, 108, ArenaGaps: true),
-        [BossId.Electro] = new(BossId.Electro, "ELECTRO", StageId.Grid, 2, Flies: true, 22, 110, ArenaGaps: false),
-        [BossId.Venom] = new(BossId.Venom, "VENOM", StageId.VenomWorld, 3, Flies: true, 34, 108, ArenaGaps: true),
-        [BossId.DocOck] = new(BossId.DocOck, "DOCTOR OCTOPUS", StageId.Underwater, 3, Flies: false, 30, 140, ArenaGaps: false),
+        [BossId.Sandman] = new(BossId.Sandman, "SANDMAN", StageId.Subway, 1, Flies: false, 20, 80, ArenaGaps: true),
+        [BossId.Electro] = new(BossId.Electro, "ELECTRO", StageId.Grid, 2, Flies: true, 16, 76, ArenaGaps: false),
+        [BossId.Venom] = new(BossId.Venom, "VENOM", StageId.VenomWorld, 3, Flies: true, 24, 122, ArenaGaps: true),
+        [BossId.DocOck] = new(BossId.DocOck, "DOCTOR OCTOPUS", StageId.Underwater, 3, Flies: false, 18, 66, ArenaGaps: false),
     };
 
     /// <summary>The bosses that can turn up in a run, in codex order</summary>
     public static readonly BossId[] SinisterSix =
     {
-        BossId.GreenGoblin, BossId.Rhino, BossId.Sandman, BossId.Electro, BossId.Venom, BossId.DocOck,
+         BossId.Rhino, BossId.Sandman, BossId.GreenGoblin, BossId.Electro, BossId.Venom, BossId.DocOck,
     };
 
     public static BossInfo InfoFor(BossId id) => All[id];

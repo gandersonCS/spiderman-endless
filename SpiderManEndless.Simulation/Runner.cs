@@ -806,6 +806,60 @@ public sealed class Runner
         track.ScrollDrivenByRunner = false;
     }
 
+    /// <summary>
+    /// During a boss's cutscene (Doc Ock's launch) he runs along by himself: kept on the roof under
+    /// him, whatever it does, with no web out. Call it every tick instead of updating him
+    /// </summary>
+    internal void Ride(RooftopTrack track)
+    {
+        if (State == RunnerState.Dead)
+            return;
+        if (State == RunnerState.Swinging)
+            ReleaseWeb(track);
+        track.ScrollDrivenByRunner = false;
+        Anchor = null;
+        State = RunnerState.Running;
+        Attack = AttackKind.None;
+        VelocityY = 0;
+        if (track.RoofAt(track.RunnerTrackX) is float roof)
+            FeetY = roof;
+    }
+
+    /// <summary>
+    /// The web zip up after Doc Ock's missile (scripted): a web to the top of the screen, and he's
+    /// pulled up it, faster and faster. <paramref name="progress"/> goes 0 to 1
+    /// </summary>
+    internal void ZipUp(RooftopTrack track, float dt, float progress, float fromFeetY)
+    {
+        if (State == RunnerState.Dead)
+            return;
+        if (State != RunnerState.Swinging)
+            SwingSeconds = 0;
+        State = RunnerState.Swinging;
+        track.ScrollDrivenByRunner = false;
+        Attack = AttackKind.None;
+        Anchor = new WebAnchor(track.RunnerTrackX + 70, -60);
+        SwingSeconds += dt;
+        float pull = MathF.Max(0, progress - 0.15f) / 0.85f;
+        float ground = track.RoofAt(track.RunnerTrackX) ?? fromFeetY;
+        FeetY = ground - 520 * pull * pull;
+        VelocityY = 0;
+    }
+
+    /// <summary>Puts him in the air at a height, about to drop (landing on Doc Ock's missile)</summary>
+    internal void DropOnto(float feetY)
+    {
+        if (State == RunnerState.Dead)
+            return;
+        State = RunnerState.Airborne;
+        Anchor = null;
+        FeetY = feetY;
+        VelocityY = 0;
+        AirSeconds = 0;
+        _jumpHeld = false;
+        _canCoyote = false;
+    }
+
     /// <summary>The floor's safe again (Electro's beaten): he drops back down to it</summary>
     internal void EndFlappy()
     {

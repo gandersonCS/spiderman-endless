@@ -262,7 +262,8 @@ public partial class WorldView : WorldLayer
         if (!sky)
             DrawStageBackdrop(track, left, right);
         DrawBossFlyby(track);                                           // the boss waiting in the next stage
-        DrawNewsBoards(camera, track, runner, left, right, bottom);     // behind the roofs
+        if (!sky && _session.World.Boss == null)     // not over a boss fight (they'd hide what he's doing)
+            DrawNewsBoards(camera, track, runner, left, right, bottom);     // behind the roofs
         if (sky)
             DrawMissileHull(track, left, right);
         else
@@ -532,6 +533,7 @@ public partial class WorldView : WorldLayer
         DrawPopups(track);
         DrawAdaptCallout();
         DrawBossBanner();
+        DrawClimbPrompt(runner);
         DrawBossBar(camera);
         Rebegin(camera, BlendState.AlphaBlend, SamplerState.LinearClamp);
 

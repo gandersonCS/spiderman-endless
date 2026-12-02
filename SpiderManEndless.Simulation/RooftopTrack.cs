@@ -408,7 +408,7 @@ public sealed class RooftopTrack
         if (highest > lowest)
             highest = lowest = Math.Clamp(previous, ArenaHighestRow, ArenaLowestRow);
         int top = Math.Clamp(previous, highest, lowest);
-        if (stepRoll)
+        if (stepRoll && !FlatArena)
             top = Math.Clamp(top + (up ? -1 : 1), highest, lowest);
         int gap = gaps && gapRoll ? SmallGapMin : 0;
         return (gap, width, top);
@@ -418,6 +418,9 @@ public sealed class RooftopTrack
     /// Throws away the buildings that haven't come on screen yet and makes them again, so a change
     /// to the layout ahead (a boss arena starting right now, from the debug key) shows up at once
     /// </summary>
+    /// <summary>While set, a boss arena's roofs don't step up or down (during Doc Ock's launch)</summary>
+    internal bool FlatArena { get; set; }
+
     internal void RebuildAhead()
     {
         double keepTo = ScrollX + World.Width + TileSize;

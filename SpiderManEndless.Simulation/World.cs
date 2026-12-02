@@ -152,13 +152,15 @@ public sealed class World
     /// which has their saved essence) - it just counts the continue and raises
     /// <see cref="RunContinued"/> so the game can charge for it.
     /// </summary>
-    internal bool Continue(EventQueue<GameEvent> events, long tick)
+    internal bool Continue(EventQueue<GameEvent> events, long tick, bool free = false)
     {
-        if (!CanContinue)
+        if (Runner.State != RunnerState.Dead || (!free && !CanContinue))
             return false;
 
-        int cost = NextContinueCost;
-        ContinuesUsed++;
+        // a free one (the debug key) costs nothing and doesn't count against the limit
+        int cost = free ? 0 : NextContinueCost;
+        if (!free)
+            ContinuesUsed++;
         Track.Resume();
         Runner.Revive(Track);
         Essence.Resume();
@@ -221,6 +223,8 @@ public sealed class World
             return;
         }
 
+        Boss.BayMissileX = BossFight.BayMissileScreenX(
+            Stages.Current.Stage == StageId.Underwater ? meters - Stages.Current.StartMeters : 0);
         Boss.Update(Track, Runner, Hazards, Essence, events, tick, dt);
         if (Boss.IsOver)
         {

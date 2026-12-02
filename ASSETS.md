@@ -93,14 +93,20 @@ only for this class project. It isn't for sale and isn't meant to be published o
   <https://opengameart.org/content/mini-pumpkin-16x-minecraft-style>. License: **CC0** (public domain).
 
 - `Textures/Bosses/*.png` - the six boss sprite sheets (Rhino, Green Goblin, Electro, Sandman,
-  Doctor Octopus, Venom). Cut out of sprite rips I supplied, kept unedited in
-  `Textures/Originals/Bosses/`: `rhino_snes.png`, `green_goblin_snes.png` and
-  `doctor_octopus_snes.png` (SNES), `electro_arcade.png`, `sandman_arcade.png` and
-  `venom_arcade.png` (arcade). Source pages: TODO. Sliced, cleaned of their backgrounds, flipped to
-  face left and packed into even cells by `Textures/Originals/build_boss_art.py`, which also writes
-  the frame list `SpiderManEndless/Views/BossSheets.Generated.cs`. The other rips in that folder
-  (Hobgoblin, the GBA Sandman, *Separation Anxiety* Venom) are alternates and aren't used.
-  Marvel property, used without permission for this class project only.
+  Doctor Octopus, Venom). Cut out of sprite rips from [The Spriters Resource](https://www.spriters-resource.com),
+  kept unedited in `Textures/Originals/Bosses/`:
+  - `rhino_snes.png`, `green_goblin_snes.png`, `doctor_octopus_snes.png` - SNES rips
+  - `venom_lethal_foes_snes.png` - Venom from *Spider-Man: Lethal Foes* (SNES), ripped by Neon Streak
+    ("feel free to use, but please give credit")
+  - `electro_custom.png` - Custom / Edited, Marvel Comics Customs, Spider-Man Characters: Electro
+  - `sandman_arcade.png` - arcade rip
+
+  Sliced, cleaned of their backgrounds, flipped to face left, resized so everyone but Rhino and Venom
+  is about Spider-Man's size, and packed into even cells by `Textures/Originals/build_boss_art.py`,
+  which also writes the frame list and face spots `SpiderManEndless/Views/BossSheets.Generated.cs`.
+  The other rips in that folder (Hobgoblin, the GBA Sandman, the arcade Electro and Venom,
+  *Separation Anxiety* Venom) are alternates and aren't used. Marvel property, used without
+  permission for this class project only.
 - `Textures/Bosses/boss_bar_frame.png` and `boss_bar_fill.png` - the boss health bar. **Made by me**
   (the originals and Aseprite files are in `Textures/Originals/HealthBar/`). `build_boss_art.py`
   recolors the fill from blue to red and blanks the "HP" box, where the game draws the boss's face.

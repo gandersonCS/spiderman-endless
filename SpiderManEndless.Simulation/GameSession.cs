@@ -52,6 +52,10 @@ public sealed class GameSession : ISimulation
     private StageId? _skipTo;
     private bool _skipWithBoss;
     private bool _bossRequested;
+    private bool _freeContinueRequested;
+
+    /// <summary>Debug: picks the run back up after a death, free, however many continues are left</summary>
+    public void RequestFreeContinue() => _freeContinueRequested = true;
     private BossId? _bossWanted;
 
     /// <summary>
@@ -135,6 +139,11 @@ public sealed class GameSession : ISimulation
             _skipTo = null;
             _skipWithBoss = false;
         }
+        if (_freeContinueRequested)
+        {
+            _freeContinueRequested = false;
+            World.Continue(Events, context.Tick, free: true);
+        }
         if (_bossRequested)
         {
             _bossRequested = false;
@@ -145,8 +154,16 @@ public sealed class GameSession : ISimulation
 
         // a cutscene plays itself: the controls do nothing until it's over
         bool cutscene = World.Cutscene != null;
-        var runnerInput = cutscene ? default : new RunnerInput(jumpPressed, jumpDown, attackPressed);
-        bool wantsContinue = World.Runner.Update(runnerInput, World.Track, dt, Events, context.Tick);
+        // Doc Ock's launch plays itself too: he runs along on his own, then drops onto the missile
+        bool bossScene = World.Boss?.LaunchCinematic == true;
+        var runnerInput = cutscene || bossScene ? default : new RunnerInput(jumpPressed, jumpDown, attackPressed);
+        bool wantsContinue = false;
+        if (World.Boss?.LaunchZip is float zip)
+            World.Runner.ZipUp(World.Track, dt, zip, World.Boss.Floor);
+        else if (World.Boss?.LaunchScripted == true)
+            World.Runner.Ride(World.Track);
+        else
+            wantsContinue = World.Runner.Update(runnerInput, World.Track, dt, Events, context.Tick);
 
         // soldiers, bullets, pylons and bombs: after the runner moves (so attacks and hits use
         // where he actually is), before the essence (so a soldier beaten this tick starts paying out)

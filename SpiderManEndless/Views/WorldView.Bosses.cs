@@ -40,6 +40,12 @@ public partial class WorldView
     private Color _bannerColor = Color.White;
 
     private float _flashStart = -10;
+    private float _launchStart = -100;
+    private float _climbPromptStart = -100;
+
+    /// <summary>The twinkle that marks where he can be hit</summary>
+    private static readonly Color GlintColor = new(255, 250, 210);
+    private static readonly Color GlintWebColor = new(170, 235, 255);
 
     private static readonly Color SandLight = new(236, 204, 128);
     private static readonly Color SandDark = new(176, 132, 64);
@@ -92,7 +98,7 @@ public partial class WorldView
                 _barPhase = 1;
                 _barShown = 0;
                 _barTrail = 0;
-                ShowBanner(info.Name, HintFor(started.Boss, 1), BossNameColor, 3.2f);
+                ShowBanner(info.Name, null, BossNameColor, 3.2f);
                 break;
             }
             case BossHit hit:
@@ -106,9 +112,16 @@ public partial class WorldView
                 break;
             case BossPhaseChanged changed:
                 _barPhase = changed.Phase;
-                ShowBanner(PhaseTitle(changed.Boss, changed.Phase), HintFor(changed.Boss, changed.Phase), ArmorRed, 2.6f);
                 if (changed.Boss == BossId.DocOck && changed.Phase >= 3)
-                    _flashStart = _clock + BossFight.LaunchSeconds / 2 - 0.15f;
+                {
+                    // the launch has its own warning (the alarm); the flash hides the cut to the sky
+                    _launchStart = _clock;
+                    _flashStart = _clock + BossFight.LaunchSkyAt - 0.15f;
+                }
+                else
+                    ShowBanner(PhaseTitle(changed.Boss, changed.Phase), null, ArmorRed, 2.6f);
+                if (changed.Boss == BossId.Electro && changed.Phase >= 2)
+                    _climbPromptStart = _clock + BossFight.FloorWarnSeconds;
                 break;
             case BossWallBroken broken:
                 _effects.Add(new HazardEffect(EffectKind.RockShatter, broken.X + BossWall.Thickness / 2, broken.Y, _clock, 0.8f));
@@ -146,24 +159,6 @@ public partial class WorldView
         _ => "PHASE " + phase,
     };
 
-    /// <summary>A line on how to beat what he's doing now (shown under his name and phase changes)</summary>
-    private static string HintFor(BossId boss, int phase) => (boss, phase) switch
-    {
-        (BossId.Rhino, _) => "Land on him when he dashes. Jump clear of his rush!",
-        (BossId.GreenGoblin, 1) => "Jump-kick him when he swoops in close",
-        (BossId.GreenGoblin, _) => "Hit him as he dives, or jump over",
-        (BossId.Sandman, _) => "Punch through his walls. Hit him when he comes close",
-        (BossId.Electro, 1) => "Kick him when he comes in close",
-        (BossId.Electro, _) => "The floor is live! Hold to climb your web, let go to drop",
-        (BossId.Venom, 1) => "Hit him when he lands, or jump his punch",
-        (BossId.Venom, 2) => "Hop between his goo blasts",
-        (BossId.Venom, _) => "Jump his goo dash, punch through his walls",
-        (BossId.DocOck, 1) => "Jump low tentacles, stay down for high ones",
-        (BossId.DocOck, 2) => "Take out his guards. Hit him when he steps in",
-        (BossId.DocOck, _) => "Low, high, low... read the warnings!",
-        _ => "",
-    };
-
     // ================================================================================
     // the boss going by before his stage
     // ================================================================================
@@ -194,12 +189,12 @@ public partial class WorldView
                 y = 150 + 30 * MathF.Sin(p * 9);
                 break;
             case BossId.Electro:
-                animation = "flash";
+                animation = "fly";
                 y = 130 + 14 * MathF.Sin(p * 23);
                 break;
             case BossId.Venom:
                 // swinging from building to building
-                animation = "uppercut";
+                animation = "swing";
                 float swing = (p * 4) % 1;
                 y = 150 + 70 * MathF.Sin(swing * MathF.PI);
                 DrawLine(new Vector2(x + 10, y - 70), new Vector2(x + 60 - 120 * swing, -10), Color.White * 0.25f, 1.5f);
@@ -221,14 +216,22 @@ public partial class WorldView
         int frame = frames[(int)(_clock * BossArt.FramesPerSecond(animation)) % frames.Length];
         var haze = Color.Lerp(Color.White, StageFillColor(track.DistanceMeters), 0.55f) * 0.85f;
         SpriteBatch.Draw(_bossArt.Sheet(boss), new Vector2(MathF.Round(x), MathF.Round(y)), layout.Cell(frame), haze, 0,
-            layout.Anchor, layout.Scale * 0.45f, SpriteEffects.None, 0);
+            layout.Anchor, layout.Scale * FlybyScale(boss), SpriteEffects.None, 0);
     }
+
+    /// <summary>How small he's drawn going by in the distance (about half Spider-Man's height)</summary>
+    private static float FlybyScale(BossId boss) => boss switch
+    {
+        BossId.Rhino => 0.45f,
+        BossId.Venom => 0.5f,
+        _ => 0.75f,
+    };
 
     // ================================================================================
     // the fight
     // ================================================================================
 
-    /// <summary>Things that go behind him: his walls, the warning lines for his strikes</summary>
+    /// <summary>Things that go behind him: his walls, the warnings of what he's about to do</summary>
     private void DrawBossBehind(RooftopTrack track)
     {
         var boss = _session.World.Boss;
@@ -238,20 +241,64 @@ public partial class WorldView
         foreach (var wall in boss.Walls)
             DrawWall(track, wall);
 
+        // a strike's line: a red band along it, flashing faster as it's about to come
         foreach (var strike in boss.Strikes)
         {
             if (!strike.IsWarning)
                 continue;
-            // where it's going to go: a red band along its line, flashing faster as it's about to come
             float ready = Math.Clamp(strike.Age / strike.WarnSeconds, 0f, 1f);
-            float flicker = 0.6f + 0.4f * MathF.Sin(_clock * (14 + 30 * ready));
-            float left = strike.ToX, width = strike.FromX - strike.ToX;
-            Fill(new RectangleF(left, strike.Y - strike.HalfHeight, width, strike.HalfHeight * 2),
-                WarnColor * ((0.14f + 0.22f * ready) * flicker));
-            float scroll = _clock * 160 % 24;
-            for (float x = left + scroll; x < strike.FromX - 12; x += 24)
-                Fill(new RectangleF(MathF.Round(x), strike.Y - 1.5f, 12, 3), WarnColor * flicker);
+            DrawWarningLane(strike.FromX, strike.Y, strike.HalfHeight, ready);
         }
+
+        foreach (var telegraph in boss.Telegraphs)
+        {
+            float x = (float)(telegraph.X - track.ScrollX);
+            if (telegraph.Kind == BossTelegraphKind.Lane)
+                DrawWarningLane(x, telegraph.Y, 8, telegraph.Progress);
+            else
+                DrawWarningSpot(x, telegraph.Y, telegraph.Progress);
+        }
+    }
+
+    /// <summary>
+    /// "Something's coming along here": a red band from him to the left edge, with arrows
+    /// running along it, flashing faster as it's about to come
+    /// </summary>
+    private void DrawWarningLane(float fromX, float y, float halfHeight, float ready)
+    {
+        float flicker = 0.65f + 0.35f * MathF.Sin(_clock * (12 + 30 * ready));
+        Fill(new RectangleF(0, y - halfHeight, fromX, halfHeight * 2), WarnColor * ((0.12f + 0.22f * ready) * flicker));
+        Fill(new RectangleF(0, y - halfHeight, fromX, 1), WarnColor * (0.5f * flicker));
+        Fill(new RectangleF(0, y + halfHeight - 1, fromX, 1), WarnColor * (0.5f * flicker));
+        float scroll = _clock * 180 % 30;
+        for (float x = fromX - 14 - scroll; x > 4; x -= 30)
+        {
+            DrawLine(new Vector2(x, y), new Vector2(x + 7, y - 5), WarnColor * flicker, 2);
+            DrawLine(new Vector2(x, y), new Vector2(x + 7, y + 5), WarnColor * flicker, 2);
+        }
+    }
+
+    /// <summary>"Something's landing here": a red target on the roof, closing in as it's about to land</summary>
+    private void DrawWarningSpot(float x, float roof, float ready)
+    {
+        if (x < -30 || x > World.Width + 30)
+            return;
+        float flicker = 0.65f + 0.35f * MathF.Sin(_clock * (12 + 30 * ready));
+        float radius = 26 - 12 * ready;
+        var center = new Vector2(x, roof - 3);
+        // a flat ring on the roof (squashed: it's lying on it) and a cross in the middle
+        const int segments = 20;
+        for (int i = 0; i < segments; i++)
+        {
+            float a0 = i * MathF.Tau / segments, a1 = (i + 1) * MathF.Tau / segments;
+            DrawLine(center + new Vector2(MathF.Cos(a0) * radius, MathF.Sin(a0) * radius * 0.35f),
+                center + new Vector2(MathF.Cos(a1) * radius, MathF.Sin(a1) * radius * 0.35f), WarnColor * flicker, 2);
+        }
+        DrawLine(center - new Vector2(7, 0), center + new Vector2(7, 0), WarnColor * flicker, 2);
+        DrawLine(center - new Vector2(0, 3), center + new Vector2(0, 3), WarnColor * flicker, 2);
+        // and a dashed line up from it: it's coming down from above
+        for (float y = roof - 16; y > roof - 90; y -= 12)
+            Fill(new RectangleF(x - 1, y - 5, 2, 6), WarnColor * (flicker * (0.3f + 0.5f * ready) * (1 - (roof - y) / 100f)));
     }
 
     private void DrawBoss(RooftopTrack track)
@@ -263,7 +310,8 @@ public partial class WorldView
         var layout = BossSheets.For(boss.Id);
         var sheet = _bossArt.Sheet(boss.Id);
         string animation = BossArt.AnimationFor(boss.Id, boss.Pose, boss.Move);
-        if (boss.Id == BossId.DocOck && boss.SkyArena && animation == "idle")
+        // Doc Ock's always up on his tentacles (unless he's reeling or down)
+        if (boss.Id == BossId.DocOck && animation is not ("hurt" or "down"))
             animation = "stilts";
         if (animation != _bossAnimation)
         {
@@ -275,15 +323,7 @@ public partial class WorldView
         int frame = frames[BossArt.Holds(animation) ? Math.Min(step, frames.Length - 1) : step % frames.Length];
 
         float scale = layout.Scale;
-        var color = Color.White;
-        var at = new Vector2(MathF.Round(boss.X), MathF.Round(boss.Y));
-        if (boss.InBackground)
-        {
-            // off in the background: smaller, hazy, behind the action
-            scale *= 0.62f;
-            color = Color.Lerp(Color.White, StageFillColor(track.DistanceMeters), 0.45f);
-            at.Y -= 70;
-        }
+        var at = new Vector2(MathF.Round(boss.X), MathF.Round(boss.Y - boss.StiltLift));
 
         // going down: he flickers out at the end
         if (boss.Mode == BossMode.Defeated && boss.ModeSeconds > BossFight.DefeatSeconds - 0.8f
@@ -291,43 +331,90 @@ public partial class WorldView
             return;
 
         // his shadow on the roof
-        if (!boss.InBackground && boss.Y < boss.Floor - 4)
+        if (boss.Y < boss.Floor - 4 && !boss.LaunchCinematic)
         {
             float lift = Math.Clamp((boss.Floor - boss.Y) / 260f, 0f, 1f);
             Fill(new RectangleF(at.X - 30 * (1 - lift * 0.5f), boss.Floor - 3, 60 * (1 - lift * 0.5f), 4),
                 Color.Black * (0.35f * (1 - lift)));
         }
 
-        // Venom hangs off a web when he's up in the air (and swings in on one)
-        if (boss.Id == BossId.Venom && boss.Pose is BossPose.Idle or BossPose.Swing or BossPose.Move or BossPose.Taunt
-            && boss.Y < boss.Floor - 20)
+        // Venom's always hanging off a web when he's up in the air (unless he's mid-leap)
+        if (boss.Id == BossId.Venom && boss.Y < boss.Floor - 20 && animation is not ("leap" or "curl" or "down"))
         {
-            var hand = at + new Vector2(-6, -boss.Info.Height + 6);
+            var hand = at + new Vector2(4, -boss.Info.Height + 2);
             DrawLine(hand, new Vector2(hand.X + 60, -10), Color.Black * 0.35f, 4);
             DrawLine(hand, new Vector2(hand.X + 60, -10), RopeColor, 2);
         }
+
+        // Doc Ock's tentacles, holding him up off the roof
+        if (boss.Id == BossId.DocOck && boss.StiltLift > 2)
+            DrawStiltLegs(boss, at);
 
         // Sandman up on his column of sand
         if (boss.Id == BossId.Sandman && boss.Pose == BossPose.Extended && boss.Y < boss.Floor - 6)
             DrawSandColumn(at.X, boss.Y, boss.Floor);
 
-        // armored (Rhino rushing, Venom's blob): a pulsing red outline. Electro's energy form glows
         var silhouette = _bossArt.Silhouette(boss.Id);
         var cell = layout.Cell(frame);
-        if (boss.Armored)
-            DrawSpriteOutline(silhouette, at, cell, 0, layout.Anchor, scale, SpriteEffects.None,
-                ArmorRed * (0.8f + 0.2f * MathF.Sin(_clock * 18)), 2.2f);
-        else if (!boss.InBackground && boss.Mode == BossMode.Fighting)
-            DrawSpriteOutline(silhouette, at, cell, 0, layout.Anchor, scale, SpriteEffects.None, PunchableOutline * 0.8f, 1.2f);
+
+        // a dark edge so he stands out against any background
+        DrawSpriteOutline(silhouette, at, cell, 0, layout.Anchor, scale, SpriteEffects.None, Color.Black * 0.75f, 1f);
         if (boss.Id == BossId.Electro && (boss.Phase >= 2 || boss.Pose is BossPose.Charge or BossPose.Energy))
             DrawSpriteOutline(silhouette, at, cell, 0, layout.Anchor, scale, SpriteEffects.None,
-                ElectricYellow * (0.6f + 0.4f * MathF.Sin(_clock * 30)), 2.5f);
+                ElectricYellow * (0.5f + 0.3f * MathF.Sin(_clock * 30)), 2.5f);
+        // red: he's dangerous, dodge. White: he's open, hit him
+        // (thick and bright: it has to read at a glance, on any background)
+        if (boss.IsOpen)
+        {
+            DrawThickOutline(silhouette, at, cell, layout.Anchor, scale, Color.Black * 0.85f, 4);
+            DrawThickOutline(silhouette, at, cell, layout.Anchor, scale, Color.White * (0.85f + 0.15f * MathF.Sin(_clock * 10)), 3);
+        }
+        else if (boss.IsThreatening)
+        {
+            DrawThickOutline(silhouette, at, cell, layout.Anchor, scale, Color.Black * 0.85f, 4);
+            DrawThickOutline(silhouette, at, cell, layout.Anchor, scale, new Color(255, 40, 40) * (0.85f + 0.15f * MathF.Sin(_clock * 16)), 3);
+        }
 
-        SpriteBatch.Draw(sheet, at, cell, color, 0, layout.Anchor, scale, SpriteEffects.None, 0);
+        SpriteBatch.Draw(sheet, at, cell, Color.White, 0, layout.Anchor, scale, SpriteEffects.None, 0);
 
         // just hit: a white flash over him
         if (boss.SinceHit < 0.14f)
             SpriteBatch.Draw(silhouette, at, cell, Color.White * 0.85f, 0, layout.Anchor, scale, SpriteEffects.None, 0);
+    }
+
+    /// <summary>A solid outline <paramref name="width"/> pixels thick around a sprite (its silhouette, stamped all round)</summary>
+    private void DrawThickOutline(Texture2D silhouette, Vector2 at, Rectangle cell, Vector2 origin, float scale, Color color, int width)
+    {
+        for (int r = 1; r <= width; r++)
+            for (int i = 0; i < 8; i++)
+            {
+                float a = i * MathF.PI / 4;
+                var offset = new Vector2(MathF.Round(MathF.Cos(a) * r), MathF.Round(MathF.Sin(a) * r));
+                SpriteBatch.Draw(silhouette, at + offset, cell, color, 0, origin, scale, SpriteEffects.None, 0);
+            }
+    }
+
+    /// <summary>Doc Ock's two lower tentacles, from under him down to the roof (or the missile's nose), swaying</summary>
+    private void DrawStiltLegs(BossFight boss, Vector2 body)
+    {
+        float ground = boss.Y;
+        for (int leg = 0; leg < 2; leg++)
+        {
+            float side = leg == 0 ? -1 : 1;
+            var top = body + new Vector2(side * 6, -4);
+            var foot = new Vector2(body.X + side * 18 + 4 * MathF.Sin(_clock * 2.2f + leg * 2), ground);
+            float length = Vector2.Distance(top, foot);
+            int links = Math.Max(2, (int)(length / 6));
+            for (int i = 0; i <= links; i++)
+            {
+                float k = i / (float)links;
+                var at = Vector2.Lerp(top, foot, k) + new Vector2(5 * MathF.Sin(k * MathF.PI) * side * MathF.Sin(_clock * 1.7f + leg), 0);
+                SpriteBatch.Draw(Disk, at, null, SteelDark, 0, new Vector2(16, 16), 9f / 32f, SpriteEffects.None, 0);
+                SpriteBatch.Draw(Disk, at - new Vector2(1, 1), null, Steel, 0, new Vector2(16, 16), 6f / 32f, SpriteEffects.None, 0);
+            }
+            // a claw at the foot
+            DrawLine(foot + new Vector2(-6, 0), foot + new Vector2(6, 0), SteelDark, 3);
+        }
     }
 
     /// <summary>Sandman's column of sand, from under his feet down to the roof</summary>
@@ -444,7 +531,7 @@ public partial class WorldView
         }
     }
 
-    /// <summary>What he throws and shoots</summary>
+    /// <summary>What he throws and shoots (in the air, then sitting on the roof once it's landed)</summary>
     private void DrawBossShots(RooftopTrack track)
     {
         var boss = _session.World.Boss;
@@ -458,16 +545,21 @@ public partial class WorldView
             float angle = MathF.Atan2(direction.Y, direction.X);
             if (direction.LengthSquared() > 1)
                 direction.Normalize();
+            else
+                direction = new Vector2(-1, 0);
             float size = shot.Radius * 2 / 32f;
+            float blink = 0.6f + 0.4f * MathF.Sin(_clock * 14 + (float)shot.X * 0.05f);
             // a red ring: it's deadly (like every other hazard)
-            SpriteBatch.Draw(Disk, at, null, DangerOutline * 0.6f, 0, center, size * 1.35f, SpriteEffects.None, 0);
+            SpriteBatch.Draw(Disk, at, null, DangerOutline * (shot.IsLanded ? 0.45f * blink : 0.6f), 0, center, size * 1.4f,
+                SpriteEffects.None, 0);
             switch (shot.Kind)
             {
                 case BossShotKind.Zap:
-                    DrawLine(at - direction * 22, at, new Color(150, 255, 120) * 0.8f, 3);
+                    DrawLine(at - direction * 26, at, new Color(150, 255, 120) * 0.8f, 3);
                     SpriteBatch.Draw(Disk, at, null, new Color(190, 255, 140), 0, center, size, SpriteEffects.None, 0);
                     SpriteBatch.Draw(Disk, at, null, Color.White, 0, center, size * 0.5f, SpriteEffects.None, 0);
                     break;
+
                 case BossShotKind.Bolt:
                 {
                     var layout = BossSheets.Electro;
@@ -478,41 +570,140 @@ public partial class WorldView
                     SpriteBatch.Draw(Disk, at, null, ElectricYellow, 0, center, size, SpriteEffects.None, 0);
                     break;
                 }
+
                 case BossShotKind.Sandball:
+                    if (shot.IsLanded)
+                    {
+                        // a lump of sand on the roof
+                        SpriteBatch.Draw(Disk, at + new Vector2(0, 3), null, SandDark, 0, center, new Vector2(size * 1.3f, size * 0.8f),
+                            SpriteEffects.None, 0);
+                        SpriteBatch.Draw(Disk, at + new Vector2(-2, 1), null, SandLight, 0, center, new Vector2(size, size * 0.6f),
+                            SpriteEffects.None, 0);
+                        break;
+                    }
                     SpriteBatch.Draw(Disk, at, null, SandDark, 0, center, size, SpriteEffects.None, 0);
                     SpriteBatch.Draw(Disk, at - new Vector2(2, 2), null, SandLight, 0, center, size * 0.78f, SpriteEffects.None, 0);
-                    // a trail of grains
                     for (int i = 1; i <= 4; i++)
                         Fill(new RectangleF(at.X - direction.X * i * 7, at.Y - direction.Y * i * 7, 3, 3), SandLight * (1 - i / 5f));
                     break;
-                case BossShotKind.Goo:
-                    DrawLine(at - direction * 34, at, GooBlack * 0.6f, 6);
-                    SpriteBatch.Draw(Disk, at, null, GooBlack, 0, center, new Vector2(size * 1.3f, size), SpriteEffects.None, 0);
-                    SpriteBatch.Draw(Disk, at - new Vector2(3, 3), null, GooBlue, 0, center, size * 0.35f, SpriteEffects.None, 0);
+
+                case BossShotKind.Web:
+                {
+                    // black symbiote webbing: a spinning glob in the air, a splat stuck to the roof
+                    float spin = shot.IsLanded ? 0 : shot.Age * 6;
+                    float squash = shot.IsLanded ? 0.45f : 1;
+                    var middle = shot.IsLanded ? at + new Vector2(0, shot.Radius * 0.5f) : at;
+                    for (int i = 0; i < 8; i++)
+                    {
+                        float a = spin + i * MathF.PI / 4;
+                        var dir = new Vector2(MathF.Cos(a), MathF.Sin(a) * squash);
+                        DrawLine(middle, middle + dir * (shot.Radius + 8), i % 2 == 0 ? Color.White : GooBlack, 2);
+                    }
+                    for (int i = 0; i < 8; i++)
+                    {
+                        float a0 = spin + i * MathF.PI / 4, a1 = a0 + MathF.PI / 4;
+                        float r = shot.Radius + 1;
+                        DrawLine(middle + new Vector2(MathF.Cos(a0), MathF.Sin(a0) * squash) * r,
+                            middle + new Vector2(MathF.Cos(a1), MathF.Sin(a1) * squash) * r, Color.White * 0.8f, 1.2f);
+                    }
+                    SpriteBatch.Draw(Disk, middle, null, GooBlack, 0, center, new Vector2(size * 0.7f, size * 0.7f * squash),
+                        SpriteEffects.None, 0);
                     break;
+                }
+
                 case BossShotKind.SpikeBall:
                 {
-                    float spin = shot.IsRolling ? -(float)(shot.X * 0.08) : shot.Age * 10;
+                    float spin = shot.IsLanded ? -(float)(shot.X * 0.08) : shot.Age * 10;
                     for (int i = 0; i < 8; i++)
                     {
                         float a = spin + i * MathF.PI / 4;
                         var dir = new Vector2(MathF.Cos(a), MathF.Sin(a));
-                        DrawLine(at, at + dir * (shot.Radius + 6), SteelDark, 3);
+                        DrawLine(at, at + dir * (shot.Radius + 5), SteelDark, 3);
                     }
                     SpriteBatch.Draw(Disk, at, null, SteelDark, 0, center, size, SpriteEffects.None, 0);
                     SpriteBatch.Draw(Disk, at - new Vector2(2, 2), null, Steel, 0, center, size * 0.7f, SpriteEffects.None, 0);
                     break;
                 }
+
                 case BossShotKind.Missile:
                 {
-                    // a little missile pointing where it's going, its engine lit
-                    var side = new Vector2(-direction.Y, direction.X);
-                    DrawLine(at - direction * 26, at - direction * 40, new Color(255, 170, 60) * (0.6f + 0.4f * MathF.Sin(_clock * 40)), 6);
-                    DrawLine(at - direction * 26, at + direction * 4, SteelDark, 9);
-                    DrawLine(at - direction * 24, at + direction * 2, Steel, 5);
-                    DrawLine(at + direction * 2, at + direction * 9, ArmorRed, 5);
-                    DrawLine(at - direction * 24 + side * 6, at - direction * 18, SteelDark, 3);
-                    DrawLine(at - direction * 24 - side * 6, at - direction * 18, SteelDark, 3);
+                    // a little missile nose first; once it's landed it's stuck in the roof, fizzing
+                    var nose = shot.IsLanded ? new Vector2(0.3f, 1) : direction;
+                    nose.Normalize();
+                    var side = new Vector2(-nose.Y, nose.X);
+                    var tip = shot.IsLanded ? at + new Vector2(0, shot.Radius) : at;
+                    var flame = shot.IsLanded ? new Color(255, 220, 90) * blink : new Color(255, 170, 60) * (0.6f + 0.4f * MathF.Sin(_clock * 40));
+                    DrawLine(tip - nose * 26, tip - nose * 38, flame, 6);
+                    DrawLine(tip - nose * 26, tip + nose * 2, SteelDark, 9);
+                    DrawLine(tip - nose * 24, tip, Steel, 5);
+                    DrawLine(tip - nose * 2, tip + nose * 6, ArmorRed, 5);
+                    DrawLine(tip - nose * 24 + side * 6, tip - nose * 18, SteelDark, 3);
+                    DrawLine(tip - nose * 24 - side * 6, tip - nose * 18, SteelDark, 3);
+                    break;
+                }
+
+                case BossShotKind.Pumpkin:
+                {
+                    // the Goblin's pumpkin bomb: orange, a jack-o'-lantern face, a fuse light blinking
+                    SpriteBatch.Draw(Disk, at, null, new Color(190, 90, 20), 0, center, size, SpriteEffects.None, 0);
+                    SpriteBatch.Draw(Disk, at - new Vector2(1, 1), null, new Color(250, 140, 40), 0, center, size * 0.8f, SpriteEffects.None, 0);
+                    Fill(new RectangleF(at.X - 5, at.Y - 3, 3, 3), new Color(255, 230, 90));
+                    Fill(new RectangleF(at.X + 2, at.Y - 3, 3, 3), new Color(255, 230, 90));
+                    Fill(new RectangleF(at.X - 4, at.Y + 2, 8, 2), new Color(255, 230, 90));
+                    Fill(new RectangleF(at.X - 1, at.Y - shot.Radius - 3, 2, 4), new Color(70, 120, 40));
+                    if (shot.IsLanded && blink > 0.8f)
+                        SpriteBatch.Draw(Disk, at - new Vector2(0, shot.Radius + 3), null, ArmorRed, 0, center, 0.18f, SpriteEffects.None, 0);
+                    break;
+                }
+
+                case BossShotKind.Rubble:
+                {
+                    // a chunk of roof: a rough slab of concrete and brick
+                    float spin = shot.IsLanded ? 0.15f : shot.Age * 7;
+                    var half = new Vector2(shot.Radius + 2, shot.Radius * 0.7f);
+                    for (int i = 0; i < 4; i++)
+                    {
+                        float a = spin + i * MathF.PI / 2;
+                        var corner = at + new Vector2(MathF.Cos(a) * half.X - MathF.Sin(a) * half.Y, MathF.Sin(a) * half.X + MathF.Cos(a) * half.Y);
+                        DrawLine(at, corner, new Color(110, 100, 95), 9);
+                    }
+                    SpriteBatch.Draw(Disk, at, null, new Color(140, 128, 118), 0, center, size * 0.8f, SpriteEffects.None, 0);
+                    Fill(new RectangleF(at.X - 4, at.Y - 2, 8, 3), new Color(170, 70, 50));
+                    break;
+                }
+
+                case BossShotKind.Shock:
+                {
+                    // a ball of electricity: arcs crackling off it (along the roof, once it's down)
+                    SpriteBatch.Draw(Disk, at, null, ElectricYellow * 0.5f, 0, center, size * 1.3f, SpriteEffects.None, 0);
+                    SpriteBatch.Draw(Disk, at, null, Color.White, 0, center, size * 0.6f, SpriteEffects.None, 0);
+                    for (int i = 0; i < 5; i++)
+                    {
+                        uint hash = (uint)((i + 1) * 2654435761u + (uint)(_clock * 20));
+                        float a = (hash % 628) / 100f;
+                        if (shot.IsLanded)
+                            a = MathF.PI + (hash % 314) / 100f;     // up from the roof
+                        var end = at + new Vector2(MathF.Cos(a), MathF.Sin(a)) * (shot.Radius + 8 + hash % 6);
+                        var mid = Vector2.Lerp(at, end, 0.5f) + new Vector2((hash >> 4) % 7 - 3, (hash >> 8) % 7 - 3);
+                        DrawLine(at, mid, ElectricYellow, 2);
+                        DrawLine(mid, end, Color.White, 1.5f);
+                    }
+                    break;
+                }
+
+                case BossShotKind.Wave:
+                {
+                    // a shockwave along the roof: a crest of dust and a crack under it
+                    float crest = 14 + 3 * MathF.Sin(_clock * 30);
+                    for (int i = 0; i < 4; i++)
+                    {
+                        float back = i * 9;
+                        float h = crest * (1 - i * 0.22f);
+                        DrawLine(new Vector2(at.X + back, at.Y + shot.Radius), new Vector2(at.X + back + 5, at.Y + shot.Radius - h),
+                            Color.Lerp(new Color(230, 220, 200), DangerOutline, 0.3f) * (1 - i * 0.2f), 3);
+                    }
+                    SpriteBatch.Draw(Disk, at + new Vector2(6, 2), null, new Color(210, 200, 180) * 0.6f, 0, center,
+                        new Vector2(size * 1.4f, size * 0.7f), SpriteEffects.None, 0);
                     break;
                 }
             }
@@ -786,10 +977,66 @@ public partial class WorldView
     /// <summary>The white flash as Doc Ock's missile launches (it hides the change to the sky)</summary>
     private void DrawLaunchFlash(float left, float right, float top, float bottom)
     {
+        DrawLaunchAlarm(left, right, top, bottom);
         float t = _clock - _flashStart;
         if (t < -0.25f || t > 0.6f)
             return;
         float alpha = t < 0 ? 1 + t / 0.25f : 1 - t / 0.6f;
         Fill(new RectangleF(left, top, right - left, bottom - top), Color.White * Math.Clamp(alpha, 0f, 1f));
+    }
+
+    /// <summary>The launch alarm: the screen's edges pulsing red, and a warning across the top</summary>
+    private void DrawLaunchAlarm(float left, float right, float top, float bottom)
+    {
+        var boss = _session.World.Boss;
+        if (boss == null || !boss.LaunchCinematic || boss.SkyArena)
+            return;
+        float t = boss.ModeSeconds;
+        if (t > BossFight.LaunchAlarmSeconds + 0.3f)
+            return;
+        float beat = (t % BossFight.AlarmEvery) / BossFight.AlarmEvery;
+        float pulse = MathF.Max(0, 1 - beat * 2);
+        for (int i = 0; i < 6; i++)
+        {
+            float a = 0.28f * pulse * (1 - i / 6f);
+            Fill(new RectangleF(left, top + i * 8, right - left, 8), ArmorRed * a);
+            Fill(new RectangleF(left, bottom - (i + 1) * 8, right - left, 8), ArmorRed * a);
+            Fill(new RectangleF(left + i * 8, top, 8, bottom - top), ArmorRed * a);
+            Fill(new RectangleF(right - (i + 1) * 8, top, 8, bottom - top), ArmorRed * a);
+        }
+        if (_font == null || beat > 0.6f)
+            return;
+        const string text = "WARNING:  MISSILE LAUNCH";
+        var center = new Vector2(World.Width / 2f, 112);
+        Fill(new RectangleF(left, center.Y - 16, right - left, 32), Color.Black * 0.55f);
+        DrawOutlined(text, center, _font.MeasureString(text) / 2, ArmorRed, 0.6f);
+    }
+
+    /// <summary>
+    /// Over Electro's live floor his web works differently (hold to climb it, let go to drop), so
+    /// while it does a badge says so: big at first, then small up in the corner
+    /// </summary>
+    private void DrawClimbPrompt(Runner runner)
+    {
+        if (_font == null || !runner.IsFlappy)
+            return;
+        float t = _clock - _climbPromptStart;
+        if (t < 0)
+            return;
+        bool big = t < 3.5f;
+        float scale = big ? 0.62f : 0.42f;
+        var center = big ? new Vector2(World.Width / 2f, 96) : new Vector2(World.Width - 120, 24);
+        float pop = big && t < 0.2f ? 1 + 0.6f * (1 - t / 0.2f) : 1;
+        const string text = "WEB CLIMB:  HOLD JUMP";
+        var size = _font.MeasureString(text) * scale * pop;
+        Fill(new RectangleF(center.X - size.X / 2 - 34, center.Y - size.Y / 2 - 4, size.X + 46, size.Y + 8), Color.Black * 0.6f);
+        Fill(new RectangleF(center.X - size.X / 2 - 34, center.Y - size.Y / 2 - 4, 3, size.Y + 8), ElectricYellow);
+        DrawOutlined(text, center + new Vector2(8, 0), _font.MeasureString(text) / 2, Color.White, scale * pop);
+        // an arrow going up a strand of web, bobbing
+        var strand = new Vector2(center.X - size.X / 2 - 18, center.Y);
+        DrawLine(strand + new Vector2(0, 10), strand + new Vector2(0, -12), RopeColor, 1.5f);
+        float bob = 3 * MathF.Sin(_clock * 9);
+        DrawLine(strand + new Vector2(-6, 2 + bob), strand + new Vector2(0, -5 + bob), ElectricYellow, 2.5f);
+        DrawLine(strand + new Vector2(6, 2 + bob), strand + new Vector2(0, -5 + bob), ElectricYellow, 2.5f);
     }
 }

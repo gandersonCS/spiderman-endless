@@ -17,8 +17,12 @@ public sealed class SheetLayout : IEnumerable<KeyValuePair<string, int[]>>
 {
     private readonly Dictionary<string, int[]> _animations = new();
 
-    public SheetLayout(string texture, int cellWidth, int cellHeight, int columns, int anchorX, int anchorY, float scale)
+    public SheetLayout(string texture, int cellWidth, int cellHeight, int columns, int anchorX, int anchorY, float scale,
+        Point idleFace, Point hurtFace, int faceHeight)
     {
+        IdleFace = idleFace;
+        HurtFace = hurtFace;
+        FaceHeight = faceHeight;
         Texture = texture;
         CellWidth = cellWidth;
         CellHeight = cellHeight;
@@ -38,6 +42,13 @@ public sealed class SheetLayout : IEnumerable<KeyValuePair<string, int[]>>
 
     /// <summary>World units per sheet pixel</summary>
     public float Scale { get; }
+
+    /// <summary>The middle of his face in the cell of his first idle frame, and of his first hurt frame</summary>
+    public Point IdleFace { get; }
+    public Point HurtFace { get; }
+
+    /// <summary>How tall a piece of his face the health bar's portrait shows (sheet pixels)</summary>
+    public int FaceHeight { get; }
 
     public int[] this[string animation]
     {
@@ -108,12 +119,18 @@ public sealed class BossArt
     public static string AnimationFor(BossId boss, BossPose pose, BossMove move) => (boss, pose) switch
     {
         (_, BossPose.Hurt) => "hurt",
+
+        // worn out after a run of attacks (open to a hit)
+        (BossId.Rhino or BossId.Sandman or BossId.Venom, BossPose.Tired) => "crouch",
+        (BossId.Electro, BossPose.Tired) => "taunt",
+        (_, BossPose.Tired) => "idle",
         (_, BossPose.Down) => "down",
 
         (BossId.GreenGoblin, BossPose.Throw) => "throw",
         (BossId.GreenGoblin, BossPose.Charge) => "zap",
         (BossId.GreenGoblin, BossPose.Dive) => "dive",
         (BossId.GreenGoblin, BossPose.Windup) => "throw",
+        (BossId.GreenGoblin, BossPose.Attack) => "zap",
 
         (BossId.Rhino, BossPose.Move) => "run",
         (BossId.Rhino, BossPose.Windup) => "windup",
@@ -126,19 +143,22 @@ public sealed class BossArt
         (BossId.Sandman, BossPose.Extended) => "reform",
         (BossId.Sandman, BossPose.Taunt) => "crouch",
 
+        (BossId.Electro, BossPose.Move) => "fly",
         (BossId.Electro, BossPose.Charge) => "charge",
-        (BossId.Electro, BossPose.Attack) => "shoot",
+        (BossId.Electro, BossPose.Windup) => "charge",
+        (BossId.Electro, BossPose.Attack) => move == BossMove.Approach ? "discharge" : "shoot",
         (BossId.Electro, BossPose.ArmsUp) => "arms_up",
         (BossId.Electro, BossPose.Energy) => "energy",
-        (BossId.Electro, BossPose.Taunt) => "flash",
+        (BossId.Electro, BossPose.Taunt) => "taunt",
 
+        (BossId.Venom, BossPose.Move) => "leap",
         (BossId.Venom, BossPose.Crouch) => "crouch",
-        (BossId.Venom, BossPose.Swing) => "uppercut",
+        (BossId.Venom, BossPose.Swing) => "swing",
         (BossId.Venom, BossPose.Windup) => "lunge",
-        (BossId.Venom, BossPose.Attack) => move == BossMove.GooBlast ? "tendrils" : "punch",
-        (BossId.Venom, BossPose.Leap) => "pounce",
-        (BossId.Venom, BossPose.Spread) => "tendrils",
-        (BossId.Venom, BossPose.Blob) => "blob",
+        (BossId.Venom, BossPose.Attack) => move == BossMove.WebBlast ? "fling" : "punch",
+        (BossId.Venom, BossPose.Leap) => "leap",
+        (BossId.Venom, BossPose.Spread) => "spread",
+        (BossId.Venom, BossPose.Blob) => "curl",
         (BossId.Venom, BossPose.Taunt) => "taunt",
 
         (BossId.DocOck, BossPose.Move) => "walk",
@@ -151,32 +171,33 @@ public sealed class BossArt
         _ => "idle",
     };
 
+    /// <summary>
+    /// True when he's hanging from a web in this animation (the view draws the web up from his hand):
+    /// Venom up in the air
+    /// </summary>
+    public static bool OnWeb(BossId boss, string animation) => boss == BossId.Venom && animation is "idle" or "hang" or "swing";
+
     /// <summary>How fast an animation plays (frames per second)</summary>
     public static float FramesPerSecond(string animation) => animation switch
     {
         "run" or "walk" => 11,
         "idle" => 6,
-        "blob" or "tendrils" or "spread" => 10,
+        "blob" or "tendrils" or "spread" or "discharge" => 10,
         "charge" or "flash" or "energy" => 12,
         _ => 8,
     };
 
     /// <summary>True for animations that play once and hold on their last frame</summary>
-    public static bool Holds(string animation) => animation is "down" or "throw" or "punch" or "lunge" or "pounce"
+    public static bool Holds(string animation) => animation is "down" or "throw" or "punch" or "lunge" or "pounce" or "fling"
         or "reform" or "windup" or "hurt" or "reach_up";
 
     /// <summary>
     /// The middle of his face in a cell of his idle frame and his hurt frame (sheet pixels), and how
-    /// tall a piece of his face the portrait shows. Picked by eye from the packed sheets
+    /// tall a piece of his face the portrait shows. Set in build_boss_art.py
     /// </summary>
-    public static (Point Idle, Point Hurt, int Height) FaceFor(BossId boss) => boss switch
+    public static (Point Idle, Point Hurt, int Height) FaceFor(BossId boss)
     {
-        BossId.Rhino => (new Point(32, 15), new Point(39, 12), 22),
-        BossId.GreenGoblin => (new Point(33, 28), new Point(48, 38), 20),
-        BossId.Electro => (new Point(55, 73), new Point(54, 76), 14),
-        BossId.Sandman => (new Point(62, 42), new Point(68, 38), 26),
-        BossId.Venom => (new Point(73, 100), new Point(94, 95), 30),
-        BossId.DocOck => (new Point(85, 110), new Point(83, 115), 20),
-        _ => (Point.Zero, Point.Zero, 16),
-    };
+        var layout = BossSheets.For(boss);
+        return (layout.IdleFace, layout.HurtFace, layout.FaceHeight);
+    }
 }

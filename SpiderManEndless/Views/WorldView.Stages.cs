@@ -111,6 +111,8 @@ public partial class WorldView
     /// boss will one day launch, with a timer on it). It drifts very slowly, like something far
     /// off, but never so far it leaves the screen
     /// </summary>
+    private bool _bayMissileGone;
+
     private void DrawBayMissile(RooftopTrack track, float alpha)
     {
         var sheet = StageArt.Missile;
@@ -118,7 +120,25 @@ public partial class WorldView
             return;
         var visit = _session.World.Stages.Current;
         double into = visit.Stage == StageId.Underwater ? track.DistanceMeters - visit.StartMeters : 0;
-        float x = MathF.Round(500 - (float)Math.Clamp(into, 0, 1600) * MissileDriftPerMeter);
+        float x = BossFight.BayMissileScreenX(into);
+
+        // Doc Ock launches it: it lifts off out of the bay (with him on its nose), engines lit, and
+        // once it's gone it's gone (for the rest of the stage)
+        var boss = _session.World.Boss;
+        float rise = 0;
+        bool firing = false;
+        if (boss?.Id == BossId.DocOck && boss.LaunchCinematic)
+        {
+            float k = boss.LaunchRise;
+            rise = BossFight.BayMissileRise(k);
+            firing = boss.ModeSeconds > BossFight.LaunchAlarmSeconds - 0.5f;
+            if (k >= 1)
+                _bayMissileGone = true;
+        }
+        if (visit.Stage != StageId.Underwater)
+            _bayMissileGone = false;
+        if (_bayMissileGone && !(boss?.LaunchCinematic ?? false))
+            rise = float.MaxValue;
         const float baseY = World.Height - 20;
         float width = MissileFrameWidth * MissileScale, height = MissileFrameHeight * MissileScale;
         float top = baseY - height;
@@ -143,9 +163,27 @@ public partial class WorldView
         }
         Fill(new RectangleF(x - half - 40, baseY - 10, half * 2 + 80, 30), steel);
 
-        // the missile itself (its engine cold)
-        SpriteBatch.Draw(sheet, new Vector2(x, baseY - 6), new Rectangle(0, 0, MissileFrameWidth, MissileFrameHeight), MissileTint * alpha,
-            0, new Vector2(MissileFrameWidth / 2f, MissileFrameHeight - 6), MissileScale, SpriteEffects.None, 0);
+        // the missile itself: its engine cold, or lit and lifting off
+        if (rise < World.Height + 600)
+        {
+            int frame = firing ? 4 + (int)(_clock * 16) % 4 : 0;     // the last frames: the engine at full burn
+            if (firing)
+            {
+                // smoke billowing out of the bay under it
+                var glow = _essenceArt?.Glow;
+                if (glow != null)
+                    for (int i = 0; i < 10; i++)
+                    {
+                        float age = (_clock * 1.5f + i / 10f) % 1;
+                        SpriteBatch.Draw(glow, new Vector2(x + (i - 5) * 18 * age, baseY - rise * 0.2f - 20 * age), null,
+                            new Color(200, 200, 205) * (0.5f * (1 - age) * alpha), 0, new Vector2(glow.Width / 2f, glow.Height / 2f),
+                            (60 + 120 * age) / glow.Width, SpriteEffects.None, 0);
+                    }
+            }
+            SpriteBatch.Draw(sheet, new Vector2(x, baseY - 6 - rise), new Rectangle(frame * MissileFrameWidth, 0, MissileFrameWidth,
+                MissileFrameHeight), (firing ? Color.White : MissileTint) * alpha, 0,
+                new Vector2(MissileFrameWidth / 2f, MissileFrameHeight - 6), MissileScale, SpriteEffects.None, 0);
+        }
 
         // a red warning light blinking on top of each tower
         if ((int)(_clock * 1.5f) % 2 == 0)

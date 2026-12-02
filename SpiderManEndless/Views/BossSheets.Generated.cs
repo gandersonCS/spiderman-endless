@@ -6,7 +6,7 @@ namespace SpiderManEndless.Views;
 /// <summary>Where each boss's frames are on its packed sheet (Textures/Bosses/&lt;boss&gt;.png)</summary>
 public static partial class BossSheets
 {
-    public static readonly SheetLayout Rhino = new("Textures/Bosses/rhino", 93, 67, 8, 44, 66, 2f)
+    public static readonly SheetLayout Rhino = new("Textures/Bosses/rhino", 93, 67, 8, 44, 66, 2f, new(32, 15), new(39, 12), 22)
     {
         ["idle"] = new[] { 0, 1 },
         ["run"] = new[] { 2, 3, 4, 5, 6, 7 },
@@ -16,7 +16,7 @@ public static partial class BossSheets
         ["down"] = new[] { 12, 13 },
     };
 
-    public static readonly SheetLayout GreenGoblin = new("Textures/Bosses/green_goblin", 92, 79, 8, 43, 78, 2f)
+    public static readonly SheetLayout GreenGoblin = new("Textures/Bosses/green_goblin", 102, 87, 8, 48, 86, 1f, new(37, 31), new(54, 42), 22)
     {
         ["idle"] = new[] { 0, 1, 2 },
         ["throw"] = new[] { 3, 4 },
@@ -27,22 +27,25 @@ public static partial class BossSheets
         ["bolt"] = new[] { 12 },
     };
 
-    public static readonly SheetLayout Electro = new("Textures/Bosses/electro", 118, 122, 8, 58, 121, 2f)
+    public static readonly SheetLayout Electro = new("Textures/Bosses/electro", 108, 114, 8, 42, 113, 1f, new(44, 46), new(38, 68), 18)
     {
-        ["idle"] = new[] { 0, 1, 2 },
-        ["charge"] = new[] { 3, 4, 5 },
-        ["shoot"] = new[] { 6, 7 },
-        ["flash"] = new[] { 8, 9 },
-        ["arms_up"] = new[] { 10 },
+        ["idle"] = new[] { 0 },
+        ["fly"] = new[] { 1 },
+        ["charge"] = new[] { 2, 3 },
+        ["shoot"] = new[] { 4, 5 },
+        ["arms_up"] = new[] { 6, 7 },
+        ["burst"] = new[] { 8, 9 },
+        ["energy"] = new[] { 10 },
         ["hurt"] = new[] { 11 },
-        ["down"] = new[] { 12, 13 },
-        ["front"] = new[] { 14 },
-        ["energy"] = new[] { 15 },
-        ["burst"] = new[] { 16, 17 },
-        ["bolt"] = new[] { 18, 19 },
+        ["dive"] = new[] { 12 },
+        ["down"] = new[] { 13, 14 },
+        ["taunt"] = new[] { 15 },
+        ["front"] = new[] { 16 },
+        ["discharge"] = new[] { 17, 18 },
+        ["bolt"] = new[] { 19, 20 },
     };
 
-    public static readonly SheetLayout Sandman = new("Textures/Bosses/sandman", 130, 139, 8, 73, 138, 1f)
+    public static readonly SheetLayout Sandman = new("Textures/Bosses/sandman", 105, 112, 8, 59, 111, 1f, new(50, 34), new(56, 31), 21)
     {
         ["idle"] = new[] { 0, 1, 2, 3 },
         ["windup"] = new[] { 4 },
@@ -57,7 +60,7 @@ public static partial class BossSheets
         ["down"] = new[] { 29, 30, 31 },
     };
 
-    public static readonly SheetLayout DoctorOctopus = new("Textures/Bosses/doctor_octopus", 179, 163, 8, 90, 162, 2f)
+    public static readonly SheetLayout DoctorOctopus = new("Textures/Bosses/doctor_octopus", 179, 163, 8, 90, 162, 1f, new(85, 110), new(83, 115), 20)
     {
         ["idle"] = new[] { 0, 1, 2 },
         ["reach_up"] = new[] { 3, 4 },
@@ -73,22 +76,22 @@ public static partial class BossSheets
         ["taunt"] = new[] { 32, 33 },
     };
 
-    public static readonly SheetLayout Venom = new("Textures/Bosses/venom", 158, 193, 8, 87, 192, 1f)
+    public static readonly SheetLayout Venom = new("Textures/Bosses/venom", 130, 136, 8, 71, 135, 1f, new(83, 24), new(56, 36), 24)
     {
-        ["idle"] = new[] { 0, 1, 2, 3, 4, 5, 6, 7, 8 },
-        ["punch"] = new[] { 9, 10, 11 },
-        ["lunge"] = new[] { 12, 13 },
-        ["uppercut"] = new[] { 14 },
-        ["hurt"] = new[] { 15, 16 },
-        ["down"] = new[] { 17, 18 },
-        ["crouch"] = new[] { 19 },
-        ["pounce"] = new[] { 20, 21, 22 },
-        ["tendrils"] = new[] { 23, 24, 25, 26, 27 },
-        ["goo_rise"] = new[] { 28, 29, 30, 31, 32 },
-        ["blob"] = new[] { 33, 34, 35, 36 },
-        ["reform"] = new[] { 37, 38, 39 },
-        ["drip"] = new[] { 40, 41, 42, 43 },
-        ["spit"] = new[] { 44, 45, 46 },
-        ["taunt"] = new[] { 47 },
+        ["idle"] = new[] { 0, 1 },
+        ["walk"] = new[] { 2, 3, 4, 5, 6, 7, 8 },
+        ["hang"] = new[] { 9, 10 },
+        ["swing"] = new[] { 11 },
+        ["leap"] = new[] { 12 },
+        ["crouch"] = new[] { 13 },
+        ["lunge"] = new[] { 14, 15 },
+        ["punch"] = new[] { 16 },
+        ["fling"] = new[] { 17 },
+        ["spread"] = new[] { 18 },
+        ["hurt"] = new[] { 19, 20 },
+        ["down"] = new[] { 21 },
+        ["taunt"] = new[] { 22, 23 },
+        ["curl"] = new[] { 24 },
+        ["front"] = new[] { 25 },
     };
 }

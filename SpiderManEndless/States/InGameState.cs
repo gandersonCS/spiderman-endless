@@ -56,11 +56,19 @@ public sealed class InGameState : AppState, ILoadable
     private readonly Rumble _rumble = new();
 
     /// <summary>
-    /// Debug keys: F1 New York, F2 VenomWorld, F3 Subway, F4 Oscorp, F5 Grid, F6 Underwater,
-    /// F7 Future (in <see cref="StageId"/> order). Hold Shift for that stage with its boss waiting in it.
-    /// F9 brings this stage's boss in right now (Rhino in 2099)
+    /// Debug keys (number row or numpad): 1 New York, 2 VenomWorld, 3 Subway, 4 Oscorp, 5 Grid,
+    /// 6 Underwater, 7 Future (in <see cref="StageId"/> order). Hold Shift for that stage with its
+    /// boss waiting in it. 8 skips to the next stage, 9 brings this stage's boss in right now (Rhino in 2099),
+    /// 0 continues after a death for free (whatever the essence or continues left)
     /// </summary>
-    private static readonly Keys[] DebugStageKeys = { Keys.F1, Keys.F2, Keys.F3, Keys.F4, Keys.F5, Keys.F6, Keys.F7 };
+    private static readonly Keys[] DebugKeys = { Keys.D0, Keys.D1, Keys.D2, Keys.D3, Keys.D4, Keys.D5, Keys.D6, Keys.D7, Keys.D8, Keys.D9 };
+    private static readonly Keys[] DebugPadKeys =
+    {
+        Keys.NumPad0, Keys.NumPad1, Keys.NumPad2, Keys.NumPad3, Keys.NumPad4, Keys.NumPad5, Keys.NumPad6, Keys.NumPad7, Keys.NumPad8,
+        Keys.NumPad9,
+    };
+
+    private bool DebugPressed(int number) => Input.WasKeyPressed(DebugKeys[number]) || Input.WasKeyPressed(DebugPadKeys[number]);
     private readonly HitStop _hitStop = new();
 
     /// <summary>
@@ -267,21 +275,23 @@ public sealed class InGameState : AppState, ILoadable
         if (!IsTop && _pausePolicy.PausesSimulation)
             return;
 
-        // debug keys for testing stages: F1-F7 head into that stage now (with the normal
-        // transition; hold Shift to have its boss waiting there), F8 into whatever stage was
-        // coming next, F9 brings this stage's boss in right now
+        // debug keys for testing stages: 1-7 head into that stage now (with the normal
+        // transition; hold Shift to have its boss waiting there), 8 into whatever stage was
+        // coming next, 9 brings this stage's boss in right now
         if (IsTop)
         {
             bool shift = Input.IsKeyDown(Keys.LeftShift) || Input.IsKeyDown(Keys.RightShift);
-            for (int i = 0; i < DebugStageKeys.Length; i++)
+            for (int i = 0; i < 7; i++)
             {
-                if (Input.WasKeyPressed(DebugStageKeys[i]))
+                if (DebugPressed(i + 1))
                     Session.RequestStage((StageId)i, withBoss: shift);
             }
-            if (Input.WasKeyPressed(Keys.F8))
+            if (DebugPressed(8))
                 Session.RequestStageSkip();
-            if (Input.WasKeyPressed(Keys.F9))
+            if (DebugPressed(9))
                 Session.RequestBoss();
+            if (DebugPressed(0) && Session.World.Runner.State == RunnerState.Dead && _continuePrompt == null)
+                Session.RequestFreeContinue();
         }
 
         // Read each player's input before running the simulation, so it responds immediately.

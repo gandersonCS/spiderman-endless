@@ -457,6 +457,25 @@ public sealed class GameAudio
                 _pumpkinBlast.Play(pan: PanFor(world, defeated.X));
                 PlayNewBest();
                 break;
+            case MissileLaunchBeat launch:
+                switch (launch.Beat)
+                {
+                    case LaunchBeat.Alarm:
+                        _spiderSense.Play(volume: 0.55f, pitch: 0.6f);
+                        break;
+                    case LaunchBeat.Liftoff:
+                        _pumpkinBlast.Play(volume: 1f, pitch: -0.7f);
+                        _trainArrive.Play(volume: 0.8f, pitch: -0.3f);
+                        break;
+                    case LaunchBeat.WebZip:
+                        _webShoot.Play();
+                        _zipWhoosh.Play(volume: 0.9f);
+                        break;
+                    case LaunchBeat.Touchdown:
+                        _pylonSlam.Play(volume: 0.9f, pitch: -0.4f);
+                        break;
+                }
+                break;
             case BossAttacked attacked:
                 float pan = PanFor(world, attacked.X);
                 switch (attacked.Move)
@@ -464,11 +483,11 @@ public sealed class GameAudio
                     case BossMove.FingerZap or BossMove.BoltShot or BossMove.MiniMissiles:
                         _gunshot.Play(volume: 0.7f, pitch: attacked.Move == BossMove.BoltShot ? -0.3f : 0.2f, pan: pan);
                         break;
-                    case BossMove.GooBlast or BossMove.GooDash or BossMove.SymbioteWall or BossMove.SymbiotePods:
+                    case BossMove.WebBlast or BossMove.GooDash or BossMove.SymbioteWall or BossMove.SymbiotePods:
                         _gooSplat.Play(volume: 0.7f, pan: pan);
                         break;
-                    case BossMove.HeavyRush or BossMove.LightDash:
-                        _pylonSlam.Play(volume: attacked.Move == BossMove.HeavyRush ? 0.9f : 0.6f, pitch: -0.5f, pan: pan);
+                    case BossMove.HornCharge or BossMove.Stomp or BossMove.Debris:
+                        _pylonSlam.Play(volume: attacked.Move == BossMove.HornCharge ? 0.9f : 0.6f, pitch: -0.5f, pan: pan);
                         break;
                     case BossMove.TentacleLunge or BossMove.TentacleGatling or BossMove.SandPunch or BossMove.SwingIn
                         or BossMove.Pounce or BossMove.GliderDive:
@@ -627,7 +646,7 @@ public sealed class GameAudio
                 PlayStageMusic(changed.To, world);
                 break;
             case BossSighted or BossFightStarted or BossFightEnded or BossHit or BossBlocked or BossPhaseChanged
-                or BossWallRaised or BossWallBroken or BossDefeated or BossAttacked:
+                or BossWallRaised or BossWallBroken or BossDefeated or BossAttacked or MissileLaunchBeat:
                 PlayBossEvent(gameEvent, world);
                 break;
             case TrainIncoming:

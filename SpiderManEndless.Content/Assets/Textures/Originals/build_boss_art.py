@@ -48,24 +48,29 @@ COLUMNS = 8     # cells per row in a packed sheet
 BOSSES = {
     "rhino": dict(
         file="rhino_snes", background=[], faces_right=False,
+        face=dict(idle=(15, 14), hurt=(16, 9), size=22),
         frames=dict(
             idle=[0, 1], run=[2, 3, 4, 5, 6, 7], windup=[8], crouch=[9],
             hurt=[10, 11], down=[12, 13],
         )),
     "green_goblin": dict(
         file="green_goblin_snes", background=[], faces_right=True,
+        face=dict(idle=(54, 14), hurt=(38, 14), size=20),
         frames=dict(
             idle=[0, 1, 2], throw=[3, 4], zap=[7, 8, 9], dive=[14],
             hurt=[15], down=[15, 18], bolt=[10],
         )),
     "electro": dict(
-        file="electro_arcade", background=[(0, 128, 128)], faces_right=True,
+        file="electro_custom", background=[(4, 53, 165)], faces_right=True,
+        face=dict(idle=(20, 14), hurt=(27, 15), size=18),
         frames=dict(
-            idle=[0, 1, 2], charge=[3, 4, 5], shoot=[6, 7], flash=[8, 9], arms_up=[10],
-            hurt=[11], down=[12, 13], front=[26], energy=[27], burst=[32, 45], bolt=[55, 57],
+            idle=[0], fly=[6], charge=[5, 9], shoot=[7, 8], arms_up=[13, 12], burst=[14, 15],
+            energy=[16], hurt=[1], dive=[2], down=[3, 4], taunt=[11], front=[24],
+            discharge=[27, 28], bolt=[19, 20],
         )),
     "sandman": dict(
         file="sandman_arcade", background=[(0, 128, 128)], faces_right=True,
+        face=dict(idle=(31, 9), hurt=(28, 8), size=26),
         frames=dict(
             idle=[1, 2, 3, 4], windup=[10], punch=[12], sand_fist=[16], crouch=[14],
             throw=[18, 19, 20, 21, 22], dissolve=[25, 26, 27, 28, 29], wave=[32, 33, 34, 35, 36],
@@ -73,27 +78,53 @@ BOSSES = {
         )),
     "doctor_octopus": dict(
         file="doctor_octopus_snes", background=[], faces_right=True,
+        face=dict(idle=(42, 25), hurt=(45, 27), size=20),
         frames=dict(
             idle=[0, 1, 2], reach_up=[3, 4], lunge=[5, 6, 7], walk=[10, 11, 12, 13, 14],
             stilts=[22, 24, 25, 26, 27], spread=[37, 38, 39, 40, 41, 42], jab=[36],
             hurt=[48], shocked=[51, 52], thrown=[61, 62], down=[63, 64], taunt=[49, 50],
         )),
     "venom": dict(
-        file="venom_arcade", background=[(0, 128, 255), (24, 224, 32)], faces_right=False,
+        file="venom_lethal_foes_snes", background=[(0, 128, 0), (0, 255, 0)], faces_right=False,
+        crop=(0, 0, 336, 600),      # leaves out the credit box at the bottom
+        face=dict(idle=(30, 14), hurt=(10, 9), size=16),
         frames=dict(
-            idle=[0, 1, 2, 3, 4, 5, 6, 7, 8], punch=[9, 10, 15], lunge=[11, 12], uppercut=[13],
-            hurt=[17, 18], down=[20, 22], crouch=[57], pounce=[54, 55, 56],
-            tendrils=[61, 62, 63, 64, 65], goo_rise=[97, 99, 101, 103, 105], blob=[104, 105, 106, 107],
-            reform=[109, 110, 111], drip=[70, 71, 72, 73], spit=[58, 59, 60], taunt=[16],
+            idle=[15, 16], walk=[0, 1, 2, 3, 4, 5, 6], hang=[15, 16], swing=[13], leap=[7], crouch=[22],
+            lunge=[19, 20], punch=[14], fling=[11], spread=[17], hurt=[18, 12], down=[25], taunt=[10, 24],
+            curl=[8], front=[9],
         )),
 }
 
-# How the game draws each boss (world units per sprite pixel). Spider-Man is drawn at 2x
-SCALES = {"rhino": 2, "green_goblin": 2, "electro": 2, "sandman": 1, "doctor_octopus": 2, "venom": 1}
+# How big each boss is drawn, as a multiple of the rip's pixels. Everyone's about Spider-Man's size
+# (he's about 62 tall standing) except Rhino and Venom, who are meant to be big. Rhino stays a
+# clean 2x; the rest are resampled to their size here, and drawn 1:1
+RESIZE = {"rhino": 1, "green_goblin": 1.1, "electro": 1.0, "sandman": 0.8, "doctor_octopus": 1.0, "venom": 1.5}
+
+# How the game draws each (world units per sheet pixel, after RESIZE)
+SCALES = {"rhino": 2, "green_goblin": 1, "electro": 1, "sandman": 1, "doctor_octopus": 1, "venom": 1}
 
 
-def load(name, background):
+def resize(piece, factor):
+    """Pixel art to a new size: blown up blocky to a whole multiple, then averaged down (premultiplied)"""
+    if factor == 1:
+        return piece
+    h, w = piece.shape[:2]
+    nw, nh = max(1, round(w * factor)), max(1, round(h * factor))
+    k = max(1, int(np.ceil(factor)) * 2)
+    big = np.repeat(np.repeat(piece, k, axis=0), k, axis=1).astype(np.float32)
+    big[..., :3] *= big[..., 3:4] / 255
+    image = Image.fromarray(np.clip(big, 0, 255).astype(np.uint8), "RGBA").resize((nw, nh), Image.BOX)
+    out = np.array(image).astype(np.float32)
+    a = out[..., 3:4]
+    out[..., :3] = np.where(a > 0, out[..., :3] * 255 / np.maximum(a, 1), 0)
+    out[..., 3] = np.where(out[..., 3] < 40, 0, np.minimum(255, out[..., 3] * 1.15))
+    return np.clip(out, 0, 255).astype(np.uint8)
+
+
+def load(name, background, crop=None):
     image = np.array(Image.open(os.path.join(SRC, name + ".png")).convert("RGBA"))
+    if crop:
+        image = image[crop[1]:crop[3], crop[0]:crop[2]].copy()
     mask = image[..., 3] > 0
     for color in background:
         mask &= ~np.all(image[..., :3] == color, axis=-1)
@@ -138,7 +169,7 @@ def anchor_x(frame):
 
 
 def build_boss(key, spec, preview):
-    image, mask = load(spec["file"], spec["background"])
+    image, mask = load(spec["file"], spec["background"], spec.get("crop"))
     labels, ordered = blobs(mask)
 
     if preview:
@@ -151,7 +182,8 @@ def build_boss(key, spec, preview):
         pic.save(os.path.join(SRC, spec["file"] + "_labeled.png"))
 
     # cut out each frame used (only its own blob's pixels), facing left
-    frames, names = [], {}
+    frames, names, sizes = [], {}, []
+    factor = RESIZE[key]
     for anim, numbers in spec["frames"].items():
         names[anim] = []
         for n in numbers:
@@ -160,8 +192,9 @@ def build_boss(key, spec, preview):
             piece[labels[y0:y1, x0:x1] != label] = 0
             if spec["faces_right"]:
                 piece = piece[:, ::-1]
+            sizes.append(piece.shape[:2])
             names[anim].append(len(frames))
-            frames.append(piece)
+            frames.append(resize(piece, factor))
 
     # line them all up on (body middle, feet) and find the cell that fits them all
     anchors = [anchor_x(f) for f in frames]
@@ -177,10 +210,23 @@ def build_boss(key, spec, preview):
         sheet.alpha_composite(Image.fromarray(f), (cx + x, cy + y))
 
 
+    # the face for the health bar: from where it is in the rip's idle and hurt frames to the cell
+    faces = []
+    for anim in ("idle", "hurt"):
+        i = names[anim][0]
+        fx, fy = spec["face"][anim]
+        h, w = sizes[i]
+        if spec["faces_right"]:
+            fx = w - 1 - fx
+        f = frames[i]
+        faces += [round(left - anchors[i] + fx * factor), round(up - f.shape[0] + fy * factor)]
+    face_size = round(spec["face"]["size"] * factor)
+
     os.makedirs(OUT, exist_ok=True)
     sheet.save(os.path.join(OUT, key + ".png"))
     print("wrote", key + ".png", sheet.size, "cell", (cell_w, cell_h), len(frames), "frames")
-    return dict(cell_w=cell_w, cell_h=cell_h, anchor=(left, up), names=names, count=len(frames))
+    return dict(cell_w=cell_w, cell_h=cell_h, anchor=(left, up), names=names, count=len(frames), faces=faces,
+                face_size=face_size)
 
 
 def build_bar():
@@ -228,7 +274,8 @@ def write_cs(sheets):
     ]
     for key, s in sheets.items():
         lines.append(f"    public static readonly SheetLayout {pascal(key)} = new(\"Textures/Bosses/{key}\", "
-                     f"{s['cell_w']}, {s['cell_h']}, {COLUMNS}, {s['anchor'][0]}, {s['anchor'][1]}, {SCALES[key]}f)")
+                     f"{s['cell_w']}, {s['cell_h']}, {COLUMNS}, {s['anchor'][0]}, {s['anchor'][1]}, {SCALES[key]}f, "
+                     f"new({s['faces'][0]}, {s['faces'][1]}), new({s['faces'][2]}, {s['faces'][3]}), {s['face_size']})")
         lines.append("    {")
         for anim, frames in s["names"].items():
             lines.append(f"        [\"{anim}\"] = new[] {{ {', '.join(map(str, frames))} }},")

@@ -244,3 +244,19 @@ public sealed record BossDefeated(long Tick, BossId Boss, double X, float Y, int
 
 /// <summary>The fight's over (he's gone): the stage goes back to normal</summary>
 public sealed record BossFightEnded(long Tick, BossId Boss) : GameEvent(Tick);
+
+/// <summary>A moment in Doc Ock's missile launch (for the sound)</summary>
+public enum LaunchBeat
+{
+    /// <summary>One beep of the launch alarm</summary>
+    Alarm,
+    /// <summary>The missile's engines light and it lifts off</summary>
+    Liftoff,
+    /// <summary>Spider-Man shoots a web up after it</summary>
+    WebZip,
+    /// <summary>Doc Ock lands on the missile, up in the sky</summary>
+    Touchdown,
+}
+
+/// <summary>A moment in Doc Ock's missile launch</summary>
+public sealed record MissileLaunchBeat(long Tick, LaunchBeat Beat) : GameEvent(Tick);
