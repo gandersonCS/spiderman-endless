@@ -1,0 +1,279 @@
+using System;
+using System.Linq;
+using CIS580.Simulation;
+using SpiderManEndless.Simulation;
+
+namespace SpiderManEndless.Tests;
+
+/// <summary>Tests for the swing rework, gap fairness and spawn spacing (Dec 2026 polish pass)</summary>
+public class PolishTests
+{
+    private const float Dt = 1f / 60f;
+
+    /// <summary>
+    /// Jumps, shoots a web at the top of the jump and holds it for <paramref name="holdTicks"/>.
+    /// Returns (highest his feet got after letting go, city speed when he let go, feet y when the web stuck)
+    /// </summary>
+    private static (float Apex, float ReleaseSpeed, float AttachY) Swing(int holdTicks)
+    {
+        var track = new RooftopTrack(new DeterministicRandom(7));
+        var runner = new Runner(track);
+        var events = new EventQueue<GameEvent>();
+        bool down = false, released = false;
+        int attachTick = -1;
+        float apex = float.MaxValue, releaseSpeed = 0, attachY = 0;
+        for (long t = 0; t < 400; t++)
+        {
+            bool want = t < 12 || (attachTick < 0 ? t > 14 && runner.VelocityY >= 0 : t - attachTick < holdTicks);
+            bool pressed = want && !down;
+            down = want;
+            var before = runner.State;
+            track.Advance(Dt);
+            runner.Update(new RunnerInput(pressed, want), track, Dt, events, t);
+            if (attachTick < 0 && runner.State == RunnerState.Swinging)
+            {
+                attachTick = (int)t;
+                attachY = runner.FeetY;
+            }
+            if (attachTick >= 0 && !released && before == RunnerState.Swinging && runner.State != RunnerState.Swinging)
+            {
+                released = true;
+                releaseSpeed = track.Speed;
+            }
+            if (released)
+                apex = MathF.Min(apex, runner.FeetY);
+            if (released && runner.State != RunnerState.Airborne)
+                break;
+        }
+        Assert.True(released, "the web never let go");
+        return (apex, releaseSpeed, attachY);
+    }
+
+    [Fact]
+    public void HoldingTheWeb_LetsGoByItself_HigherThanItStarted()
+    {
+        var (apex, _, attachY) = Swing(holdTicks: 999);
+        Assert.True(apex < attachY - 60, $"apex {apex} vs attached at {attachY}");
+    }
+
+    [Fact]
+    public void LettingGoEarly_IsFasterButLower_ThanLettingGoLate()
+    {
+        var early = Swing(holdTicks: 22);
+        var late = Swing(holdTicks: 999);
+        Assert.True(early.ReleaseSpeed > late.ReleaseSpeed + 100, $"early {early.ReleaseSpeed} late {late.ReleaseSpeed}");
+        Assert.True(early.Apex > late.Apex + 60, $"early apex {early.Apex} late apex {late.Apex}");
+    }
+
+    [Fact]
+    public void ChainedWebs_CantCampAtTheTopOfTheScreen()
+    {
+        var track = new RooftopTrack(new DeterministicRandom(7));
+        var runner = new Runner(track);
+        var events = new EventQueue<GameEvent>();
+        bool down = false;
+        float sum = 0;
+        int n = 0;
+        for (long t = 0; t < 60 * 6; t++)
+        {
+            // hold every web to the top, and shoot the next one the moment he can
+            bool want = t < 12 || runner.State == RunnerState.Swinging
+                        || (runner.State == RunnerState.Airborne && runner.VelocityY > 0 && !down)
+                        || (runner.State == RunnerState.Running && !down);
+            bool pressed = want && !down;
+            down = want;
+            track.Advance(Dt);
+            runner.Update(new RunnerInput(pressed, want), track, Dt, events, t);
+            if (t > 120)
+            {
+                sum += runner.FeetY;
+                n++;
+            }
+        }
+        Assert.True(sum / n > 140, $"averaged feet y {sum / n} (too close to the top)");
+    }
+
+    /// <summary>A session where nothing spawns, pressing nothing</summary>
+    private static GameSession Idle(ulong seed)
+    {
+        var session = new GameSession(seed);
+        session.AddPlayer(new PlayerId(1));
+        session.World.Hazards.StartMeters = double.MaxValue;
+        return session;
+    }
+
+    [Fact]
+    public void RunningIntoAGap_WithoutJumping_DropsHimIn_UnlessItsTinyOrTheFarRoofIsLower()
+    {
+        int walkedAcross = 0, gapsMet = 0;
+        for (ulong seed = 1; seed <= 20; seed++)
+        {
+            var session = Idle(seed);
+            var world = session.World;
+            for (long t = 0; t < 60 * 40 && world.Runner.State != RunnerState.Dead; t++)
+            {
+                double before = world.Track.RunnerTrackX;
+                session.Tick(new TickContext(t, Dt, Array.Empty<PlayerInput>()));
+                foreach (var b in world.Track.Buildings.Zip(world.Track.Buildings.Skip(1)))
+                {
+                    double farStart = b.Second.StartColumn * (double)RooftopTrack.TileSize;
+                    if (b.Second.StartColumn > b.First.EndColumn && before < farStart + 30 && world.Track.RunnerTrackX >= farStart + 30
+                        && world.Runner.State != RunnerState.Dead)
+                    {
+                        gapsMet++;
+                        // (a 2-tile gap he just steps over)
+                        if (b.Second.TopRow <= b.First.TopRow && b.Second.StartColumn - b.First.EndColumn > 2)
+                            walkedAcross++;     // made it onto a roof as high as (or higher than) the one he left
+                    }
+                }
+            }
+        }
+        Assert.Equal(0, walkedAcross);
+        Assert.True(gapsMet > 0);
+    }
+
+    [Fact]
+    public void CoyoteTime_StillLetsHimJump_JustAfterTheEdge()
+    {
+        var track = new RooftopTrack(new DeterministicRandom(3));
+        var runner = new Runner(track);
+        var events = new EventQueue<GameEvent>();
+        // run until he's just left the first roof, then press jump
+        long t = 0;
+        for (; t < 600 && runner.State == RunnerState.Running; t++)
+        {
+            track.Advance(Dt);
+            runner.Update(new RunnerInput(false, false), track, Dt, events, t);
+        }
+        Assert.Equal(RunnerState.Airborne, runner.State);
+        Assert.True(runner.WalkedOff);
+        track.Advance(Dt);
+        runner.Update(new RunnerInput(true, true), track, Dt, events, t++);
+        Assert.True(runner.VelocityY < 0, "the late jump should still count");
+        Assert.False(runner.WalkedOff);
+    }
+
+    [Fact]
+    public void Hazards_ReachHimAReactionTimeApart()
+    {
+        // an invulnerable run through the first couple of thousand meters: anything the director
+        // spawns arrives at least the spacing after whatever came before (swarms count as one)
+        var session = new GameSession(11);
+        session.AddPlayer(new PlayerId(1));
+        var world = session.World;
+        var seen = new System.Collections.Generic.HashSet<object>(System.Collections.Generic.ReferenceEqualityComparer.Instance);
+        var arrivals = new System.Collections.Generic.List<double>();
+        double time = 0;
+        bool hold = false;
+        var previous = default(PlayerCommand);
+        for (long t = 0; t < 60 * 200 && world.Track.DistanceMeters < 2200; t++)
+        {
+            world.Hazards.GrantInvulnerability(1);
+            var track = world.Track;
+            // hop the gaps
+            hold = world.Runner.State == RunnerState.Running && track.RoofAt(track.RunnerTrackX + track.Speed * 0.1 + 22) == null ? !hold
+                : world.Runner.State == RunnerState.Airborne && hold && world.Runner.AirSeconds < 0.25f;
+            var command = new PlayerCommand { Actions = hold ? ActionSet.Empty.With(GameAction.Jump) : ActionSet.Empty };
+            session.Tick(new TickContext(t, Dt, new[] { new PlayerInput(new PlayerId(1), command, previous) }));
+            previous = command;
+            time += Dt;
+            if (world.Runner.State == RunnerState.Dead)
+                session.RequestFreeContinue();
+            if (world.Boss != null)
+                continue;
+            foreach (var e in world.Hazards.Enemies)
+                if (seen.Add(e) && e.Kind == EnemyKind.Rooftop && !e.IsRunning)
+                    arrivals.Add(time + (e.X - track.RunnerTrackX) / track.Speed);
+            foreach (var p in world.Hazards.Pylons)
+                if (seen.Add(p) && !p.IsFalling && !p.IsHanging)
+                    arrivals.Add(time + (p.X - track.RunnerTrackX) / track.Speed);
+        }
+        arrivals.Sort();
+        int tight = 0;
+        for (int i = 1; i < arrivals.Count; i++)
+            if (arrivals[i] - arrivals[i - 1] < HazardField.HardArrivalSpacing * 0.8)
+                tight++;
+        Assert.True(arrivals.Count > 10, $"only {arrivals.Count} ground hazards");
+        Assert.True(tight <= arrivals.Count / 10, $"{tight} of {arrivals.Count} came too close together");
+    }
+}
+
+public class RescueWebTests
+{
+    [Fact]
+    public void AWebFromDownInAGap_GetsHimBackOnTheNextRoof()
+    {
+        const float Dt = 1f / 60f;
+        int rescued = 0, tries = 0;
+        for (ulong seed = 1; seed <= 10; seed++)
+        {
+            var track = new RooftopTrack(new DeterministicRandom(seed));
+            Building prev = null, next = null;
+            for (int guard = 0; guard < 200 && next == null; guard++)
+            {
+                var bs = track.Buildings;
+                for (int i = 1; i < bs.Count; i++)
+                    if (bs[i].StartColumn - bs[i - 1].EndColumn >= 6 && bs[i - 1].EndColumn * 32 > track.ScrollX + 300)
+                    {
+                        prev = bs[i - 1];
+                        next = bs[i];
+                        break;
+                    }
+                if (next == null)
+                    track.Advance(0.5f);
+            }
+            if (next == null)
+                continue;
+            // two thirds of the way across, well below the next roof
+            double x = prev.EndColumn * 32.0 + (next.StartColumn - prev.EndColumn) * 32.0 * 0.66;
+            track.DriveScroll(x - RooftopTrack.RunnerX, track.CruiseSpeed);
+            var runner = new Runner(track);
+            var events = new EventQueue<GameEvent>();
+            runner.DropOnto(next.TopRow * 32 + 90);
+            tries++;
+            for (long t = 0; t < 240; t++)
+            {
+                track.Advance(Dt);
+                runner.Update(new RunnerInput(t == 0, t < 90), track, Dt, events, t);
+                if (t == 0)
+                    Assert.True(runner.IsRescueWeb);
+                if (runner.State == RunnerState.Running)
+                {
+                    rescued++;
+                    break;
+                }
+                if (runner.State == RunnerState.Dead)
+                    break;
+            }
+        }
+        Assert.True(tries > 5);
+        Assert.Equal(tries, rescued);
+    }
+
+    [Fact]
+    public void ASwing_CantTakeHimWayAboveTheRoofs()
+    {
+        const float Dt = 1f / 60f;
+        var track = new RooftopTrack(new DeterministicRandom(7));
+        var runner = new Runner(track);
+        var events = new EventQueue<GameEvent>();
+        float roof = runner.FeetY, highest = roof;
+        bool down = false;
+        int attach = -1;
+        for (long t = 0; t < 200 && runner.State != RunnerState.Dead; t++)
+        {
+            bool want = t < 12 || (attach < 0 ? t > 14 && runner.VelocityY >= 0 : true);
+            bool pressed = want && !down;
+            down = want;
+            track.Advance(Dt);
+            runner.Update(new RunnerInput(pressed, want), track, Dt, events, t);
+            if (attach < 0 && runner.State == RunnerState.Swinging)
+                attach = (int)t;
+            if (attach >= 0)
+                highest = MathF.Min(highest, runner.FeetY);
+            if (attach >= 0 && runner.State == RunnerState.Running)
+                break;
+        }
+        Assert.True(roof - highest <= Runner.MaxHeightAboveRoofs + 5, $"{roof - highest} above the roof");
+    }
+}

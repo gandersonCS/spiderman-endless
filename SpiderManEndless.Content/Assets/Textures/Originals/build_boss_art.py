@@ -85,23 +85,27 @@ BOSSES = {
             hurt=[48], shocked=[51, 52], thrown=[61, 62], down=[63, 64], taunt=[49, 50],
         )),
     "venom": dict(
-        file="venom_separation_anxiety_snes", background=[(0, 38, 255)], faces_right=True,
-        face=dict(idle=(35, 9), hurt=(31, 12), size=16),
+        # Sega Genesis "Spider-Man vs. The Kingpin" (ripped by the Frankete): drawn at the same
+        # chunky pixel size as everyone else (a clean 2x, like Rhino), unlike the old SNES rip.
+        # Two backgrounds: the purple sheet and the gray box behind each frame. The "WANTED"
+        # credit card at the bottom is cropped off
+        file="venom_genesis_kingpin", background=[(71, 37, 110), (94, 80, 110)], faces_right=True,
+        crop=(0, 0, 160, 365),
+        face=dict(idle=(32, 5), hurt=(25, 7), size=14),
         frames=dict(
-            idle=[0, 1, 2, 3], walk=[7, 8, 9, 10, 11, 12, 13], hang=[33, 34], swing=[31, 32, 25, 26],
-            leap=[16, 17], crouch=[85], lunge=[124, 125], punch=[21, 22], fling=[52, 53, 54, 55],
-            spread=[87], hurt=[19, 99], down=[40], taunt=[109, 110, 111, 112], curl=[46, 47, 48],
-            front=[144],
+            idle=[3], walk=[3, 0], hang=[2], swing=[2], leap=[1], crouch=[4], lunge=[6],
+            punch=[5, 6], fling=[5], spread=[1], hurt=[0], down=[4], taunt=[0], curl=[4],
+            front=[0],
         )),
 }
 
 # How big each boss is drawn, as a multiple of the rip's pixels. Everyone's about Spider-Man's size
 # (he's about 62 tall standing) except Rhino and Venom, who are meant to be big. Rhino stays a
 # clean 2x; the rest are resampled to their size here, and drawn 1:1
-RESIZE = {"rhino": 1, "green_goblin": 1.1, "electro": 1.0, "sandman": 0.8, "doctor_octopus": 1.4, "venom": 1.6}
+RESIZE = {"rhino": 1, "green_goblin": 1.1, "electro": 1.0, "sandman": 0.8, "doctor_octopus": 1.4, "venom": 1}
 
 # How the game draws each (world units per sheet pixel, after RESIZE)
-SCALES = {"rhino": 2, "green_goblin": 1, "electro": 1, "sandman": 1, "doctor_octopus": 1, "venom": 1}
+SCALES = {"rhino": 2, "green_goblin": 1, "electro": 1, "sandman": 1, "doctor_octopus": 1, "venom": 2}
 
 
 def resize(piece, factor):

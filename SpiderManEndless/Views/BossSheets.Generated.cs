@@ -76,22 +76,22 @@ public static partial class BossSheets
         ["taunt"] = new[] { 32, 33 },
     };
 
-    public static readonly SheetLayout Venom = new("Textures/Bosses/venom", 151, 159, 8, 79, 158, 1f, new(61, 58), new(65, 79), 26)
+    public static readonly SheetLayout Venom = new("Textures/Bosses/venom", 68, 66, 8, 39, 65, 2f, new(32, 12), new(30, 9), 14)
     {
-        ["idle"] = new[] { 0, 1, 2, 3 },
-        ["walk"] = new[] { 4, 5, 6, 7, 8, 9, 10 },
-        ["hang"] = new[] { 11, 12 },
-        ["swing"] = new[] { 13, 14, 15, 16 },
-        ["leap"] = new[] { 17, 18 },
-        ["crouch"] = new[] { 19 },
-        ["lunge"] = new[] { 20, 21 },
-        ["punch"] = new[] { 22, 23 },
-        ["fling"] = new[] { 24, 25, 26, 27 },
-        ["spread"] = new[] { 28 },
-        ["hurt"] = new[] { 29, 30 },
-        ["down"] = new[] { 31 },
-        ["taunt"] = new[] { 32, 33, 34, 35 },
-        ["curl"] = new[] { 36, 37, 38 },
-        ["front"] = new[] { 39 },
+        ["idle"] = new[] { 0 },
+        ["walk"] = new[] { 1, 2 },
+        ["hang"] = new[] { 3 },
+        ["swing"] = new[] { 4 },
+        ["leap"] = new[] { 5 },
+        ["crouch"] = new[] { 6 },
+        ["lunge"] = new[] { 7 },
+        ["punch"] = new[] { 8, 9 },
+        ["fling"] = new[] { 10 },
+        ["spread"] = new[] { 11 },
+        ["hurt"] = new[] { 12 },
+        ["down"] = new[] { 13 },
+        ["taunt"] = new[] { 14 },
+        ["curl"] = new[] { 15 },
+        ["front"] = new[] { 16 },
     };
 }

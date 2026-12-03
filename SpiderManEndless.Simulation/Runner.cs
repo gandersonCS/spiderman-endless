@@ -141,8 +141,105 @@ public sealed class Runner
     /// </summary>
     public const float MantleReach = HandHeight + 16f;
 
-    /// <summary>Fraction of upward speed kept on release, otherwise he rockets off the top of the screen</summary>
-    public const float ReleaseUpFraction = 0.4f;
+    /// <summary>Fraction of upward speed kept on release (the sky limit below stops him rocketing off the top)</summary>
+    public const float ReleaseUpFraction = 0.9f;
+
+    // ---- the swing's shape (PS4-style): a quick tug up the web, then the pendulum, then let go ----
+
+    /// <summary>
+    /// When the web sticks he's tugged up it: the rope reels in by this share of its length over
+    /// <see cref="WebReelSeconds"/>, lifting him a little before the pendulum takes over
+    /// </summary>
+    public const float WebReelFraction = 0.12f;
+    public const float WebReelSeconds = 0.14f;
+
+    /// <summary>
+    /// The swing lets go by itself at the top of its arc (when he stops rising), or at this angle
+    /// in front of the anchor, whichever comes first, so a held swing always ends higher than a
+    /// let-go-early one, and never wraps over the top
+    /// </summary>
+    public const float MaxSwingAngle = 1.05f;      // radians, about 60 degrees
+
+    /// <summary>
+    /// Letting go early (near the bottom of the arc) adds up to this much forward speed on top of
+    /// the swing's own. Letting go later trades it for height (see <see cref="ReleaseLift"/>)
+    /// </summary>
+    public const float ReleaseSpeedBoost = 150f;
+
+    /// <summary>
+    /// Letting go late (up in front of the anchor) adds up to this much upward speed. Held all the
+    /// way to the top he pops up off the end of the web like a jump
+    /// </summary>
+    public const float ReleaseLift = 380f;
+
+    /// <summary>The city can't be flung faster than this many times cruising speed by a release</summary>
+    public const float MaxReleaseSpeedRatio = 1.5f;
+
+    /// <summary>
+    /// Letting go behind the anchor (before the bottom of the swing) only keeps this share of the
+    /// boost: a tap of the web is a little hop forward, not a full swing
+    /// </summary>
+    public const float EarlyReleaseShare = 0.35f;
+
+    /// <summary>
+    /// Each web in a row without touching a roof tugs and lifts this much less than the last (down
+    /// to <see cref="MinChainStrength"/>), so chaining swings keeps him moving but he can't camp at
+    /// the top of the screen out of reach of everything. Landing resets it
+    /// </summary>
+    public const float ChainFalloff = 0f;
+    public const float MinChainStrength = 1f;
+
+    /// <summary>Most a web can lift his feet above where it stuck (times <see cref="ChainStrength"/>)</summary>
+    public const float MaxSwingClimb = 110f;
+
+    /// <summary>
+    /// The swing ceiling: a web (and the flight off it) can't take his feet more than this far above
+    /// the highest roof around him. Keeps him in the play space, where the task force can reach
+    /// him and he can see what's coming, however he chains swings
+    /// </summary>
+    public const float MaxHeightAboveRoofs = 165f;
+
+    /// <summary>...but it can always lift him at least this far above the next roof, so a web out of a gap gets him back on top</summary>
+    public const float MinClearAboveRoof = 50f;
+    private float _climbLimitY;
+
+    private int _chainedWebs;
+
+    /// <summary>
+    /// True while he's in the air because he ran off an edge without jumping (coyote time used up).
+    /// Then there's no ledge grab or stepping up: running into a gap without pressing anything drops
+    /// him into it, instead of the forgiving landing a jump gets
+    /// </summary>
+    private bool _walkedOff;
+    private float _prevFeetY;
+
+    /// <summary>Gaps this wide or narrower he steps across without jumping (2 tiles, plus slack)</summary>
+    public const float SteppableGap = 2 * RooftopTrack.TileSize + 8;
+
+    /// <summary>How wide the gap he's just stepped into is (from his feet to the next roof)</summary>
+    private static float GapAhead(RooftopTrack track)
+    {
+        double x = track.RunnerTrackX - FootBack;
+        for (float d = 0; d < 800; d += 4)
+        {
+            if (track.RoofAt(x + d) != null)
+                return d;
+        }
+        return 800;
+    }
+
+    /// <summary>True while he's dropping after running off an edge without jumping</summary>
+    public bool WalkedOff => _walkedOff;
+
+    /// <summary>
+    /// After letting go of a web he can't shoot the next one for this long (he has to fall a bit),
+    /// so chained swings dip between webs like they should instead of hovering
+    /// </summary>
+    public const float WebCooldownSeconds = 0.2f;
+    private float _webCooldown;
+
+    /// <summary>How strong the next web's tug and lift are (1 = fresh off a roof)</summary>
+    public float ChainStrength => MathF.Max(MinChainStrength, 1f - ChainFalloff * _chainedWebs);
 
     /// <summary>
     /// Sky limit: letting go of a web can't fling his feet higher than this (y goes down, so
@@ -196,7 +293,6 @@ public sealed class Runner
     // omega = how fast it's changing
     private float _theta;
     private float _omega;
-    private float _endTheta;
 
     /// <param name="track">Track to start on - he spawns on the first roof</param>
     public Runner(RooftopTrack track)
@@ -389,6 +485,9 @@ public sealed class Runner
             AirSeconds = 0;
             _coyoteSeconds = 0;
             _canCoyote = true;
+            // a gap he can step across (the narrowest, often hard to see against the skyline)
+            // stays forgiving; anything wider drops him in
+            _walkedOff = GapAhead(track) > SteppableGap;
             UpdateAirborne(input, track, dt);
             return;
         }
@@ -424,12 +523,14 @@ public sealed class Runner
 
         // pressed again mid-air (not the press he jumped with) and holding when he starts falling -> web swing.
         // _webLocked is set by Jump/Land/ReleaseWeb and only clears when the button is let go
-        if (input.JumpDown && !_webLocked && VelocityY >= 0)
+        _webCooldown = MathF.Max(0, _webCooldown - dt);
+        if (input.JumpDown && !_webLocked && VelocityY >= 0 && _webCooldown <= 0)
         {
             AttachWeb(track);
             return;
         }
 
+        _prevFeetY = FeetY;
         VelocityY += Gravity * dt;
         FeetY += VelocityY * dt;
         Resolve(track);
@@ -447,6 +548,16 @@ public sealed class Runner
             return;
         }
 
+        // the tug: reel the rope in for a moment. His speed along the swing stays the same, so a
+        // shorter rope swings him round faster (that's what pulls him up)
+        if (SwingSeconds <= (_rescue ? RescueReelSeconds : WebReelSeconds) + dt && RopeLength > _reelTo)
+        {
+            float target = MathF.Max(_reelTo, RopeLength - _reelRate * dt);
+            _omega *= RopeLength / target;
+            RopeLength = target;
+            _maxOmega = _peakSpeed / RopeLength;
+        }
+
         // pendulum update: gravity pulls him back toward hanging straight down, plus a small push
         // while moving forward. split into substeps so it doesn't drift
         const int steps = 4;
@@ -455,7 +566,7 @@ public sealed class Runner
         {
             float alpha = -(_swingGravity / RopeLength) * MathF.Sin(_theta);
             if (_omega > 0)
-                alpha += SwingDrive / RopeLength;
+                alpha += SwingDrive * _strength / RopeLength;
             _omega = MathF.Min(_omega + alpha * h, _maxOmega);     // never past the peak speed
             _theta += _omega * h;
         }
@@ -475,8 +586,10 @@ public sealed class Runner
         if (State != RunnerState.Swinging)
             return;
 
-        // done once he's swung round to the mirror of his starting angle, or he's basically stopped
-        if (_theta >= _endTheta || _omega <= 0.05f)
+        // the web lets go by itself at the top of the arc: once he's in front of the anchor and has
+        // stopped rising (or reached the steepest angle), or if he's basically stopped
+        bool atPeak = _theta > 0.2f && (VelocityY >= -15f || _theta >= MaxSwingAngle);
+        if (atPeak || _omega <= 0.05f || FeetY <= MathF.Max(SkyLimitFeetY, _climbLimitY))
             ReleaseWeb(track);
     }
 
@@ -501,6 +614,8 @@ public sealed class Runner
         _canCoyote = false;
         _jumpHeld = false;
         _webLocked = true;      // ...or swing, if they're still holding the button
+        _chainedWebs = 0;
+        _walkedOff = false;
         Attack = AttackKind.None;
         AttackSeconds = 0;
         _attackBuffer = 0;      // ...or attack, if they clicked the Continue button
@@ -517,6 +632,7 @@ public sealed class Runner
         _jumpBuffer = 0;
         _canCoyote = false;
         _jumpHeld = true;
+        _walkedOff = false;
         _webLocked = true;      // the jump press can't also swing - let go and press again in the air
         _events.Raise(new RunnerJumped(_tick));
     }
@@ -534,12 +650,26 @@ public sealed class Runner
         // the swing dips (rope - above) below where it starts. If that would drag him into a roof
         // he's swinging over, hang the web higher (a steeper rope dips less)
         float dip = MathF.Sqrt(ahead * ahead + above * above) - above;
-        float allowed = HighestRoofBetween(track, track.RunnerTrackX, track.RunnerTrackX + 2 * ahead)
+        // (only the roofs under the bottom of the arc matter: a roof further on is one he swings up over)
+        float allowed = HighestRoofBetween(track, track.RunnerTrackX + 0.4 * ahead, track.RunnerTrackX + 1.6 * ahead)
                         - SwingRoofClearance - FeetY;
         if (allowed < dip)
         {
             float d = MathF.Max(allowed, 6f);
             above = MathF.Min(MathF.Max(above, (ahead * ahead - d * d) / (2 * d)), MaxWebAbove);
+        }
+
+        // a web shot from down in a gap, below the roof he's heading for: it sticks up over that
+        // roof's edge and he's zipped up it (see RescueReelFraction), instead of a swing that
+        // can't climb back out and drops him into the wall
+        _rescue = false;
+        if (track.RoofAt(track.RunnerTrackX) is null && NextRoofAhead(track, RescueReach) is (double edgeX, float roofTop)
+            && FeetY > roofTop - RescueAboveRoof)
+        {
+            _rescue = true;
+            // (an edge further off gets a web part way there: the zip flings him on over it)
+            ahead = Math.Clamp((float)(edgeX - track.RunnerTrackX) + RescueAnchorPastEdge, MinWebAhead * 0.8f, RescueMaxAhead);
+            above = MathF.Max(HandY - (roofTop - HandHeight - RescueAnchorAboveRoof), ahead * 0.6f);
         }
 
         Anchor = new WebAnchor(track.RunnerTrackX + ahead, HandY - above);
@@ -548,7 +678,6 @@ public sealed class Runner
         // he starts behind the anchor so theta is negative, and the swing ends at the same angle
         // on the other side
         _theta = MathF.Atan2(-ahead, above);
-        _endTheta = -_theta;
 
         // turn his current speed into swing speed without losing forward momentum. without this
         // it feels like slamming into a rope
@@ -567,9 +696,28 @@ public sealed class Runner
         _maxOmega = peak / RopeLength;
         float drop = MathF.Max(1f, RopeLength - above);
         _swingGravity = Math.Clamp((peak * peak - tangentSpeed * tangentSpeed) / (2 * drop), MinSwingGravity, SwingGravity);
+        _peakSpeed = peak;
+
+        // the tug up the web (see WebReelFraction)
+        _strength = ChainStrength;
+        _chainedWebs++;
+        // how high this web can take him: up to MaxSwingClimb above where it stuck, but never more
+        // than MaxHeightAboveRoofs over the roofs around him, and always enough to clear the next one
+        float roofs = HighestRoofBetween(track, track.RunnerTrackX - 120, track.RunnerTrackX + 3 * ahead);
+        _climbLimitY = Math.Clamp(FeetY - MaxSwingClimb * _strength, roofs - MaxHeightAboveRoofs, roofs - MinClearAboveRoof);
+        _climbLimitY = MathF.Max(_climbLimitY, SkyLimitFeetY);
+        _reelTo = RopeLength * (1 - (_rescue ? RescueReelFraction : WebReelFraction * _strength));
+        _reelRate = (RopeLength - _reelTo) / (_rescue ? RescueReelSeconds : WebReelSeconds);
+        if (_rescue)
+        {
+            // a strong, steady pull up the web (the normal swing's speed cap would stall it)
+            _swingGravity = MinSwingGravity;
+            _peakSpeed = MathF.Max(_peakSpeed, track.CruiseSpeed * MaxSwingPeakRatio);
+        }
 
         State = RunnerState.Swinging;
         SwingSeconds = 0;
+        _walkedOff = false;
         track.ScrollDrivenByRunner = true;
         _canCoyote = false;
         _jumpHeld = false;
@@ -578,6 +726,41 @@ public sealed class Runner
 
     private float _swingGravity = SwingGravity;
     private float _maxOmega = float.MaxValue;
+    private float _peakSpeed = float.MaxValue;
+    private float _reelTo;
+    private bool _rescue;
+
+    /// <summary>How far ahead a web out of a gap looks for the roof to zip up to</summary>
+    public const float RescueReach = 340f;
+    /// <summary>A web counts as a rescue web if his feet are lower than this far above the roof ahead</summary>
+    public const float RescueAboveRoof = 90f;
+    /// <summary>The furthest ahead a rescue web sticks</summary>
+    public const float RescueMaxAhead = 230f;
+    /// <summary>Zipping up a rescue web he can catch a wall this far below its top and pull himself up</summary>
+    public const float RescueMantleReach = 150f;
+    /// <summary>A rescue web sticks this far past the roof's edge, and this far above its top</summary>
+    public const float RescueAnchorPastEdge = 30f;
+    public const float RescueAnchorAboveRoof = 150f;
+    /// <summary>A rescue web reels in this share of its length over this long (a zip, not a swing)</summary>
+    public const float RescueReelFraction = 0.5f;
+    public const float RescueReelSeconds = 0.3f;
+
+    /// <summary>The start x and top of the first roof starting ahead of him within reach, or null</summary>
+    private static (double EdgeX, float Top)? NextRoofAhead(RooftopTrack track, float reach)
+    {
+        foreach (var building in track.Buildings)
+        {
+            double start = building.StartColumn * (double)RooftopTrack.TileSize;
+            if (start > track.RunnerTrackX && start - track.RunnerTrackX <= reach)
+                return (start, building.TopRow * RooftopTrack.TileSize);
+        }
+        return null;
+    }
+
+    /// <summary>True while the web out is a rescue web (zipping up out of a gap)</summary>
+    public bool IsRescueWeb => _rescue && State == RunnerState.Swinging;
+    private float _strength = 1f;
+    private float _reelRate;
 
     /// <summary>Longest a web can hang above his hands (when it's hung high to clear the roofs)</summary>
     private const float MaxWebAbove = 1400f;
@@ -596,21 +779,47 @@ public sealed class Runner
 
     private void ReleaseWeb(RooftopTrack track)
     {
+        bool wasSwinging = State == RunnerState.Swinging && Anchor != null;
         State = RunnerState.Airborne;
         Anchor = null;
         track.ScrollDrivenByRunner = false;     // city keeps the swing's speed
         _canCoyote = false;
         _webLocked = true;       // have to release and press again to swing again
         if (VelocityY < 0)
-        {
             VelocityY *= ReleaseUpFraction;
 
-            // cap the upward speed so the top of the arc is at the sky limit (v = sqrt(2 g h))
-            float room = MathF.Max(0f, FeetY - SkyLimitFeetY);
+        if (wasSwinging)
+        {
+            // where in the arc he let go: 0 = at the bottom, 1 = up at the steepest angle in front.
+            // Early (near the bottom) = more speed, less height. Late = more height, less speed.
+            // Behind the anchor (still on the way down) only gets a little of it
+            float progress = Math.Clamp(_theta / MaxSwingAngle, -1f, 1f);
+            float share = progress >= 0 ? 1f : EarlyReleaseShare;
+            float late = MathF.Max(0, progress);
+            float speedBoost = ReleaseSpeedBoost * (1 - late) * share;
+            float lift = ReleaseLift * late * share * _strength;
+
+            float maxSpeed = track.CruiseSpeed * MaxReleaseSpeedRatio;
+            float speed = MathF.Min(maxSpeed, MathF.Max(track.Speed, track.CruiseSpeed) + speedBoost);
+            track.DriveScroll(track.ScrollX, speed);
+            VelocityY -= lift;
+            LastReleaseProgress = progress;
+            _webCooldown = WebCooldownSeconds;
+        }
+
+        // cap the upward speed so the top of the arc is at the sky limit, or this web's climb
+        // limit, whichever is lower (v = sqrt(2 g h))
+        if (VelocityY < 0)
+        {
+            float top = wasSwinging ? MathF.Max(SkyLimitFeetY, _climbLimitY) : SkyLimitFeetY;
+            float room = MathF.Max(0f, FeetY - top);
             VelocityY = MathF.Max(VelocityY, -MathF.Sqrt(2f * Gravity * room));
         }
-        _events.Raise(new WebReleased(_tick));
+        _events?.Raise(new WebReleased(_tick));
     }
+
+    /// <summary>Where in the arc the last web was let go (0 bottom, 1 top in front, negative behind). For the view's release flash</summary>
+    public float LastReleaseProgress { get; private set; }
 
     /// <summary>
     /// Whichever roof is higher between the spot behind his feet and the spot in front. Null if both are gaps.
@@ -632,10 +841,22 @@ public sealed class Runner
     private void Resolve(RooftopTrack track)
     {
         float? roof = RoofUnderFoot(track);
-        if (roof is float surface && FeetY > surface)
+        if (roof is float dropTo && FeetY > dropTo && _walkedOff && State == RunnerState.Airborne)
         {
+            float surface = dropTo;
+            // dropped off an edge without jumping: he lands only if he came down onto the roof from
+            // above. Coming at it from the side (the far wall of a gap) is the wall
+            if (_prevFeetY <= surface + 1f)
+                Land(track, surface);
+            else
+                Die(track, RunEndReason.HitWall);
+            return;
+        }
+        if (roof is float surface2 && FeetY > surface2)
+        {
+            float surface = surface2;   // (named apart from the drop case above)
             float depth = FeetY - surface;
-            if (depth > MantleReach)
+            if (depth > (_rescue && State == RunnerState.Swinging ? RescueMantleReach : MantleReach))
             {
                 Die(track, RunEndReason.HitWall);
                 return;
@@ -667,6 +888,8 @@ public sealed class Runner
         Anchor = null;
         track.ScrollDrivenByRunner = false;
         _webLocked = true;       // don't auto-swing if they land still holding the button
+        _chainedWebs = 0;
+        _walkedOff = false;
         _events.Raise(new RunnerLanded(_tick, fallSpeed));
     }
 
@@ -727,6 +950,7 @@ public sealed class Runner
         if (State == RunnerState.Swinging)
             ReleaseWeb(track);
         State = RunnerState.Airborne;
+        _walkedOff = false;
         VelocityY = -JumpSpeed * BounceFraction;
         _jumpHeld = false;
     }
@@ -754,6 +978,7 @@ public sealed class Runner
     /// <summary>Throws away any pending press, and won't swing until jump is let go and pressed again</summary>
     internal void LockControls()
     {
+        _walkedOff = false;
         _jumpBuffer = 0;
         _coyoteSeconds = 0;
         _canCoyote = false;
@@ -797,6 +1022,7 @@ public sealed class Runner
             ReleaseWeb(track);
         IsFlappy = true;
         FloorIsLive = false;
+        _walkedOff = false;
         State = RunnerState.Airborne;
         Anchor = null;
         VelocityY = -620f;
@@ -812,6 +1038,7 @@ public sealed class Runner
     /// </summary>
     internal void Ride(RooftopTrack track)
     {
+        _walkedOff = false;
         if (State == RunnerState.Dead)
             return;
         if (State == RunnerState.Swinging)
@@ -831,6 +1058,7 @@ public sealed class Runner
     /// </summary>
     internal void ZipUp(RooftopTrack track, float dt, float progress, float fromFeetY)
     {
+        _walkedOff = false;
         if (State == RunnerState.Dead)
             return;
         if (State != RunnerState.Swinging)
@@ -852,6 +1080,7 @@ public sealed class Runner
     /// </summary>
     internal void Suspend(RooftopTrack track, float dt, float feetY)
     {
+        _walkedOff = false;
         if (State == RunnerState.Dead)
             return;
         if (State == RunnerState.Swinging)
@@ -883,6 +1112,7 @@ public sealed class Runner
         if (State == RunnerState.Dead)
             return;
         State = RunnerState.Airborne;
+        _walkedOff = false;
         Anchor = null;
         FeetY = feetY;
         VelocityY = 0;

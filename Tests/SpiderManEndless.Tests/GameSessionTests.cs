@@ -1,3 +1,4 @@
+using System.Linq;
 using System;
 using System.Numerics;
 using CIS580.Simulation;
@@ -106,7 +107,8 @@ public class GameSessionTests
         runner.RemovePlayer(One);
         runner.Step();
 
-        Assert.Collection(session.Events.Pending,
+        // (only the join/leave events: the run's first news board goes up on tick 0 too)
+        Assert.Collection(session.Events.Pending.Where(e => e is PlayerJoined or PlayerLeft),
             e => Assert.Equal(new PlayerJoined(0, One), e),
             e => Assert.Equal(new PlayerLeft(1, One), e));
         Assert.Null(session.World.FindPlayer(One));

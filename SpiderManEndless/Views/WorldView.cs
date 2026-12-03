@@ -318,6 +318,7 @@ public partial class WorldView : WorldLayer
         DrawEffects(camera, track);
         DrawSpeedLines(track, runner, left, right, top, bottom);
         DrawSpiderSense(hazards, runner);
+        DrawThreatMarkers(hazards, track, runner, right, top, bottom);
         DrawWhatGotHim(camera, hazards, track, runner);
         DrawOffscreenMarker(hazards, runner);
         DrawText(camera, track, runner);
@@ -588,7 +589,8 @@ public partial class WorldView : WorldLayer
 
         // work out the panel's height first, so it can be centered on screen
         var record = _runRecord;
-        float contentHeight = line * TitleScale + line * DistanceScale
+        string cause = CauseOfDeath(world.Runner.EndReason);
+        float contentHeight = line * TitleScale + (cause != null ? line * SmallScale : 0) + line * DistanceScale
                               + (record != null ? line * (BestScale + SummaryScale + SmallScale) : 0)
                               + 14 + ButtonHeight + 10 + line * SmallScale + 4 + line * SmallScale;
         var panel = new RectangleF(centerX - EndPanelWidth / 2, MathF.Round((World.Height - contentHeight) / 2 - EndPanelPadding),
@@ -600,6 +602,8 @@ public partial class WorldView : WorldLayer
         float y = panel.Y + EndPanelPadding;
         string why = _deathLine ?? DeathLines[0];
         y = DrawTextLine(why, y, Color.White, TitleScale);
+        if (cause != null)
+            y = DrawTextLine(cause, y, CauseColor, SmallScale);
         y = DrawTextLine($"{track.DistanceMeters:0} m", y, Color.White, DistanceScale);
 
         if (record is RunRecord saved)
@@ -672,6 +676,28 @@ public partial class WorldView : WorldLayer
     /// <summary>
     /// Draws a centered line of text with its top at <paramref name="top"/>, returning where the next line goes
     /// </summary>
+    private static readonly Color CauseColor = new(255, 140, 120);
+
+    /// <summary>
+    /// What actually got him, and what would have saved him, under the joke line, so a death never
+    /// leaves you wondering what happened
+    /// </summary>
+    private static string CauseOfDeath(RunEndReason? reason) => reason switch
+    {
+        RunEndReason.Fell => "Fell in a gap - jump, or web out of it",
+        RunEndReason.HitWall => "Hit a wall - jump sooner, or web up out of the gap",
+        RunEndReason.Shot => "Shot - drop or jump off the red aim line",
+        RunEndReason.Crushed => "Crushed - watch the shadow under falling pylons",
+        RunEndReason.HitPylon => "Ran into a pylon - jump it or swing over",
+        RunEndReason.Blasted => "Pumpkin bomb - get off its line before it launches",
+        RunEndReason.Tackled => "Tackled - punch, kick or jump over officers",
+        RunEndReason.HitTrain => "Hit by a train - get up on top of it",
+        RunEndReason.Punched => "Punched - hit guards before they wind up",
+        RunEndReason.Zapped => "Zapped - stay off live floors and lightning lines",
+        RunEndReason.Boss => "The boss got you - watch the right edge for his attacks",
+        _ => null,
+    };
+
     private float DrawTextLine(string text, float top, Color color, float scale)
     {
         float height = _font.LineSpacing * scale;

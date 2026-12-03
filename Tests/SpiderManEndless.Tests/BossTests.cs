@@ -142,9 +142,15 @@ public class BossFightTests
         essenceBefore = driver.World.Essence.CollectedThisRun;
         Assert.True(defeated.Essence > BossFight.FinisherEssencePerHit * hits.Count);
         int last = driver.World.Essence.CollectedThisRun, biggestStep = 0, ticks = 0;
+        bool held = false;
         for (int i = 0; i < 60 * 4; i++)
         {
-            driver.Tick();
+            // hop any gap (running into one without jumping drops him in it now)
+            var track = driver.World.Track;
+            bool gapAhead = driver.World.Runner.State == RunnerState.Running
+                            && track.RoofAt(track.RunnerTrackX + track.Speed * 0.1 + 22) == null;
+            held = gapAhead ? !held : false;
+            driver.Tick(jump: held);
             int now = driver.World.Essence.CollectedThisRun;
             biggestStep = System.Math.Max(biggestStep, now - last);
             if (now > last)

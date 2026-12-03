@@ -95,8 +95,8 @@ public sealed class HazardField
 
     // seconds between spawns at cruising speed, at the easiest and hardest. Going faster than
     // cruising speed (swinging) makes spawns come faster too, so they keep up with him
-    public const float EasySpawnSeconds = 3.0f;
-    public const float HardSpawnSeconds = 1.0f;
+    public const float EasySpawnSeconds = 2.1f;
+    public const float HardSpawnSeconds = 0.85f;
 
     // ---- adapting to how he plays ----
 
@@ -145,7 +145,7 @@ public sealed class HazardField
     /// that's too close for that doesn't start aiming, and one that ends up too close by the time
     /// he'd fire holds his shot
     /// </summary>
-    public const float MinBulletReactionSeconds = 0.55f;
+    public const float MinBulletReactionSeconds = 0.65f;
 
     /// <summary>
     /// A shooter won't start aiming while he's running toward a roof edge he'll reach within this
@@ -685,6 +685,8 @@ public sealed class HazardField
         InvulnerableSeconds = 0;
         SpiderSenseActive = false;
         SpiderSenseSeconds = 0;
+        _senseThreats.Clear();
+        _incoming.Clear();
         KilledBy = null;
         _groundedSeconds = 10f;
         _swingFlight = false;
@@ -708,6 +710,8 @@ public sealed class HazardField
         _hasLastScroll = false;
         SpiderSenseActive = false;
         SpiderSenseSeconds = 0;
+        _senseThreats.Clear();
+        _incoming.Clear();
     }
 
     /// <summary>
@@ -924,17 +928,32 @@ public sealed class HazardField
         // (only in New York: a run that starts anywhere else, like a test, just gets the stage's mix)
         var kind = !_firstSpawnDone && profile.Id == StageId.NewYork ? SpawnKind.RooftopSoldier : PickSpawn(d, profile);
 
+        // fairness: whatever's out there has to reach him at least a reaction time apart from
+        // this, so dodging one thing never drops him straight into the next with nothing he can do
+        int enemiesBefore = _enemies.Count, pylonsBefore = _pylons.Count, pumpkinsBefore = _pumpkins.Count;
         bool spawned = kind switch
         {
             SpawnKind.RooftopSoldier => TrySpawnRooftopSoldier(track, d),
             SpawnKind.Flyer => TrySpawnFlyer(track, d),
             SpawnKind.GroundPylon => !TrainComing(track) && TrySpawnGroundPylon(track),
-            SpawnKind.FallingPylon => !TrainComing(track) && TrySpawnFallingPylon(track, runner, d, events, tick),
+            SpawnKind.FallingPylon => !TrainComing(track) && !ArrivalClashes(track, FallingPylonArrival(track, d), 0, 0, 0)
+                                      && TrySpawnFallingPylon(track, runner, d, events, tick),
             // the Grid has its charged pits instead (the beams across the screen are kept for later)
             SpawnKind.PumpkinBomb => !profile.Beams && TrySpawnPumpkin(track, runner, d, events, tick),
             SpawnKind.Train => TrySpawnTrain(track, runner, d, events, tick),
             _ => false,
         };
+
+        if (spawned && kind is not SpawnKind.FallingPylon and not SpawnKind.Train
+            && NewArrivalClashes(track, enemiesBefore, pylonsBefore, pumpkinsBefore))
+        {
+            // too close behind (or in front of) something else: take it back and try again shortly
+            _enemies.RemoveRange(enemiesBefore, _enemies.Count - enemiesBefore);
+            _pylons.RemoveRange(pylonsBefore, _pylons.Count - pylonsBefore);
+            _pumpkins.RemoveRange(pumpkinsBefore, _pumpkins.Count - pumpkinsBefore);
+            spawned = false;
+            ArrivalRejections++;
+        }
 
         // didn't fit anywhere fair (no roof, too crowded, too many threats): try again shortly.
         // a surge comes quicker
@@ -945,6 +964,91 @@ public sealed class HazardField
         _spawnIn = !spawned ? 0.2f : gap;
     }
 
+
+    // ---- fair spacing: one thing at a time reaches him ----
+
+    /// <summary>
+    /// Least time between two hazards reaching him, early on and at the hardest. A new spawn that
+    /// would get to him closer than this to something already out there waits for a gap
+    /// </summary>
+    public const float EasyArrivalSpacing = 0.85f;
+    public const float HardArrivalSpacing = 0.6f;
+
+    /// <summary>Spawns held back for being too close to something else (for tuning)</summary>
+    public int ArrivalRejections { get; private set; }
+
+    private float ArrivalSpacing => Lerp(EasyArrivalSpacing, HardArrivalSpacing, _difficulty);
+
+    /// <summary>Seconds until something at track x (moving toward him at its own speed) reaches him</summary>
+    private static double SecondsToReach(RooftopTrack track, double x, float ownSpeed)
+        => (x - track.RunnerTrackX) / MathF.Max(60f, track.Speed + ownSpeed);
+
+    private double ArrivalOf(RooftopTrack track, Enemy enemy)
+        => SecondsToReach(track, enemy.X, enemy.Kind == EnemyKind.Flyer || enemy.IsRunning ? enemy.Speed : 0);
+
+    private double ArrivalOf(RooftopTrack track, Pylon pylon) => SecondsToReach(track, pylon.X, 0);
+
+    /// <summary>The same for something that moves across the screen, not along the track (bullets, bombs)</summary>
+    private static double ScreenSecondsToReach(RooftopTrack track, double x, float screenSpeed)
+        => (x - track.RunnerTrackX) / MathF.Max(60f, screenSpeed);
+
+    // a bomb hangs on screen until it launches, then flies across it
+    private double ArrivalOf(RooftopTrack track, PumpkinBomb bomb)
+        => (bomb.IsLaunched ? 0 : MathF.Max(0, bomb.WarnSeconds - bomb.Age))
+           + ScreenSecondsToReach(track, bomb.X, bomb.IsLaunched ? -bomb.VelocityX : Lerp(EasyPumpkinSpeed, HardPumpkinSpeed, _difficulty));
+
+    /// <summary>When a falling pylon dropped now would land in front of him</summary>
+    private float FallingPylonArrival(RooftopTrack track, float d)
+    {
+        float speed = MathF.Max(1f, track.Speed);
+        float reach = World.Width + PylonDropBeyondScreen - RooftopTrack.RunnerX;
+        return MathF.Min(Lerp(EasyPylonFallSeconds, HardPylonFallSeconds, d), reach / speed - PylonLandsAheadSeconds)
+               + PylonLandsAheadSeconds;
+    }
+
+    /// <summary>
+    /// True if something already out (not counting the last few of each list, which were just
+    /// spawned together, like a swarm) reaches him within the spacing of <paramref name="arrival"/>
+    /// </summary>
+    private bool ArrivalClashes(RooftopTrack track, double arrival, int newEnemies, int newPylons, int newPumpkins)
+    {
+        double spacing = ArrivalSpacing;
+        bool Near(double other) => other > -0.1 && Math.Abs(other - arrival) < spacing;
+        for (int i = 0; i < _enemies.Count - newEnemies; i++)
+        {
+            var e = _enemies[i];
+            if (!e.IsKnocked && e.X > track.RunnerTrackX - 10 && Near(ArrivalOf(track, e)))
+                return true;
+        }
+        for (int i = 0; i < _pylons.Count - newPylons; i++)
+        {
+            if (_pylons[i].X > track.RunnerTrackX - 10 && Near(ArrivalOf(track, _pylons[i])))
+                return true;
+        }
+        for (int i = 0; i < _pumpkins.Count - newPumpkins; i++)
+        {
+            if (_pumpkins[i].X > track.RunnerTrackX - 10 && Near(ArrivalOf(track, _pumpkins[i])))
+                return true;
+        }
+        foreach (var bullet in _bullets)
+        {
+            if (bullet.X > track.RunnerTrackX && Near(ScreenSecondsToReach(track, bullet.X, -bullet.VelocityX)))
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>Checks what the last spawn added (the first of a group stands for the group)</summary>
+    private bool NewArrivalClashes(RooftopTrack track, int enemiesBefore, int pylonsBefore, int pumpkinsBefore)
+    {
+        int newEnemies = _enemies.Count - enemiesBefore, newPylons = _pylons.Count - pylonsBefore,
+            newPumpkins = _pumpkins.Count - pumpkinsBefore;
+        double arrival = newEnemies > 0 ? ArrivalOf(track, _enemies[enemiesBefore])
+            : newPylons > 0 ? ArrivalOf(track, _pylons[pylonsBefore])
+            : newPumpkins > 0 ? ArrivalOf(track, _pumpkins[pumpkinsBefore])
+            : double.NaN;
+        return !double.IsNaN(arrival) && ArrivalClashes(track, arrival, newEnemies, newPylons, newPumpkins);
+    }
 
     internal SpawnKind PickSpawn(float d) => PickSpawn(d, StageDirector.ProfileFor(StageId.NewYork));
 
@@ -983,7 +1087,7 @@ public sealed class HazardField
         {
             // air units: flyers, pumpkin bombs, falling pylons (the last two ease in after a bit;
             // until then every air unit is a flyer)
-            weights[(int)SpawnKind.Flyer] = 2f * profile.FlyerWeight;
+            weights[(int)SpawnKind.Flyer] = 2.6f * profile.FlyerWeight;
             weights[(int)SpawnKind.FallingPylon] = !early && d < FallingPylonStartDifficulty ? 0
                 : (1f + d) * profile.FallingPylonWeight;
             weights[(int)SpawnKind.PumpkinBomb] = !PumpkinBombsEnabled || (!early && d < PumpkinStartDifficulty) ? 0
@@ -992,8 +1096,8 @@ public sealed class HazardField
         else
         {
             // ground units: soldiers on the roofs (some shielded), pylons on the roofs, and trains
-            weights[(int)SpawnKind.RooftopSoldier] = 2.5f * profile.RooftopSoldierWeight;
-            weights[(int)SpawnKind.GroundPylon] = 1.2f * profile.GroundPylonWeight;
+            weights[(int)SpawnKind.RooftopSoldier] = 3.2f * profile.RooftopSoldierWeight;
+            weights[(int)SpawnKind.GroundPylon] = 0.9f * profile.GroundPylonWeight;
             weights[(int)SpawnKind.Train] = (1f + d) * profile.TrainWeight;
         }
 
@@ -2450,6 +2554,8 @@ public sealed class HazardField
         {
             SpiderSenseActive = false;
             SpiderSenseSeconds = 0;
+            _senseThreats.Clear();
+            _incoming.Clear();
             return;
         }
 
@@ -2458,9 +2564,13 @@ public sealed class HazardField
         float bestUrgency = -1;
         double bestX = 0;
         float bestY = 0;
+        _senseThreats.Clear();
+        UpdateIncoming(track);
 
         void Consider(double x, float y, float urgency)
         {
+            if (urgency >= SenseMarkerUrgency && _senseThreats.Count < MaxSenseMarkers)
+                _senseThreats.Add(new SenseThreat(x, y, Math.Clamp(urgency, 0f, 1f)));
             if (urgency > bestUrgency)
             {
                 bestUrgency = urgency;
@@ -2552,6 +2662,63 @@ public sealed class HazardField
         {
             SpiderSenseDirX = dx / length;
             SpiderSenseDirY = dy / length;
+        }
+    }
+
+    // ---- what the view marks at the edge of the screen ----
+
+    /// <summary>Something the spider sense is tingling about, in track space, and how urgent (0 to 1)</summary>
+    public readonly record struct SenseThreat(double X, float Y, float Urgency);
+
+    /// <summary>Something coming in from off the right edge of the screen, and how soon it gets to him</summary>
+    public readonly record struct IncomingThreat(float Y, float Seconds, bool Air);
+
+    /// <summary>Spider-sense threats less urgent than this don't get a marker (they'd just be noise)</summary>
+    public const float SenseMarkerUrgency = 0.3f;
+    public const int MaxSenseMarkers = 4;
+
+    /// <summary>Things off the right edge get an "incoming" marker this long before they reach him</summary>
+    public const float IncomingWarnSeconds = 1.6f;
+
+    private readonly List<SenseThreat> _senseThreats = new();
+    private readonly List<IncomingThreat> _incoming = new();
+
+    /// <summary>
+    /// Everything the spider sense is going off about right now (not just the most urgent), so the
+    /// view can mark each one where it is (or where it'll come from, at the edge of the screen)
+    /// </summary>
+    public IReadOnlyList<SenseThreat> SenseThreats => _senseThreats;
+
+    /// <summary>Hazards still off the right edge that will reach him soon (for the edge markers)</summary>
+    public IReadOnlyList<IncomingThreat> Incoming => _incoming;
+
+    private void UpdateIncoming(RooftopTrack track)
+    {
+        _incoming.Clear();
+        double edge = track.ScrollX + World.Width - 6;
+        foreach (var enemy in _enemies)
+        {
+            if (enemy.IsKnocked || enemy.X <= edge)
+                continue;
+            double t = ArrivalOf(track, enemy);
+            if (t < IncomingWarnSeconds)
+                _incoming.Add(new IncomingThreat(enemy.Y - Enemy.BodyHeight / 2, (float)t, enemy.Kind == EnemyKind.Flyer));
+        }
+        foreach (var pylon in _pylons)
+        {
+            if (pylon.X <= edge)
+                continue;
+            double t = ArrivalOf(track, pylon);
+            if (t < IncomingWarnSeconds)
+                _incoming.Add(new IncomingThreat(pylon.Y - pylon.BodyHeight / 2, (float)t, pylon.IsHanging || pylon.IsFalling));
+        }
+        foreach (var train in _trains)
+        {
+            if (train.Passed || train.X <= edge)
+                continue;
+            double t = SecondsToReach(track, train.X, train.Speed);
+            if (t < IncomingWarnSeconds)
+                _incoming.Add(new IncomingThreat(train.Top + 20, (float)t, false));
         }
     }
 

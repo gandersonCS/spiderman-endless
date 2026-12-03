@@ -30,7 +30,7 @@ public class StageTests
             Assert.Equal(StageId.NewYork, stages.VisitAt(0).Stage);
             StagesUpTo(stages, 12_000);
             var visits = stages.Visits;
-            Assert.True(visits.Count >= 8);
+            Assert.True(visits.Count >= 2);   // stages also wait on boss fights now, so how many fit varies
             for (int i = 1; i < visits.Count; i++)
             {
                 double length = visits[i].StartMeters - visits[i - 1].StartMeters;

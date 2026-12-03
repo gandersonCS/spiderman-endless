@@ -817,8 +817,9 @@ public class HazardFieldTests
             fastest = MathF.Max(fastest, session.World.Track.Speed);
         }
 
-        // the bottom of a swing is the fastest he goes, and that's capped
-        Assert.True(fastest < session.World.Track.CruiseSpeed * Runner.MaxSwingPeakRatio * 1.1f,
+        // the bottom of a swing, or an early let-go's boost, is the fastest he goes, and that's capped
+        float cap = MathF.Max(Runner.MaxSwingPeakRatio, Runner.MaxReleaseSpeedRatio);
+        Assert.True(fastest < session.World.Track.CruiseSpeed * cap * 1.05f,
             $"fastest {fastest}");
     }
 
@@ -868,11 +869,20 @@ public class HazardFieldTests
     [Fact]
     public void APumpkinBomb_LinesUpWithYourChest_AndOnlyWarnsAtLaunch()
     {
-        var (session, runner) = Start(_ => default);
-        Steps(runner, 3);
-        var world = session.World;
-        world.Hazards.StartMeters = double.MaxValue;
-        Assert.True(world.Hazards.TrySpawnPumpkin(world.Track, world.Runner, 0.5f, session.Events, 3));
+        // (a city where the right edge of the screen isn't a taller building, which blocks the bomb)
+        GameSession session = null;
+        SessionRunner runner = null;
+        World world = null;
+        bool spawned = false;
+        for (ulong seed = 1; seed <= 20 && !spawned; seed++)
+        {
+            (session, runner) = Start(_ => default, seed);
+            Steps(runner, 3);
+            world = session.World;
+            world.Hazards.StartMeters = double.MaxValue;
+            spawned = world.Hazards.TrySpawnPumpkin(world.Track, world.Runner, 0.5f, session.Events, 3);
+        }
+        Assert.True(spawned);
 
         var bomb = world.Hazards.Pumpkins[^1];
         Assert.Equal(world.Runner.FeetY - HazardField.RunnerHeight / 2, bomb.BaseY, 1);

@@ -785,6 +785,102 @@ public partial class WorldView
         DrawLine(back - side * 7, tip, arrowColor, 2f);
     }
 
+    // ---- threat markers: where the eyes actually are (the right side, where things come from) ----
+
+    private static readonly Color IncomingColor = new(255, 214, 80);
+
+    /// <summary>
+    /// Players watch the right side of the screen, not Spider-Man, so the spider sense shows up
+    /// there too: a red glow along the right edge while it's going, a big pulsing chevron at the
+    /// height of each threat that's still off screen (or at the edge), and brackets around each one
+    /// that's already on screen. Things still off the right edge that the spider sense isn't
+    /// worried about yet get a small yellow "incoming" chevron, so nothing ever arrives unannounced
+    /// </summary>
+    private void DrawThreatMarkers(HazardField hazards, RooftopTrack track, Runner runner, float right, float top, float bottom)
+    {
+        if (runner.State == RunnerState.Dead || _session.World.Cutscene != null)
+            return;
+
+        float edgeX = MathF.Min(right, World.Width);
+        float minY = MathF.Max(top, 0) + 22, maxY = MathF.Min(bottom, World.Height) - 22;
+
+        // incoming (yellow, small): fades in as it gets closer
+        foreach (var incoming in hazards.Incoming)
+        {
+            float soon = Math.Clamp(1 - incoming.Seconds / HazardField.IncomingWarnSeconds, 0f, 1f);
+            float y = Math.Clamp(incoming.Y, minY, maxY);
+            DrawChevron(new Vector2(edgeX - 10, y), 7 + 3 * soon, IncomingColor * (0.35f + 0.6f * soon), 2.5f);
+        }
+
+        if (!hazards.SpiderSenseActive)
+            return;
+
+        float urgency = hazards.SpiderSenseUrgency;
+        float t = hazards.SpiderSenseSeconds;
+        float pulse = 0.5f + 0.5f * MathF.Sin(t * (10 + 14 * urgency));
+
+        // the red glow down the right edge
+        const int bands = 6;
+        for (int i = 0; i < bands; i++)
+        {
+            float a = (0.10f + 0.22f * urgency) * (0.6f + 0.4f * pulse) * (1 - i / (float)bands);
+            Fill(new RectangleF(edgeX - (i + 1) * 7, MathF.Max(top, 0), 7, MathF.Min(bottom, World.Height) - MathF.Max(top, 0)), AimColor * a);
+        }
+
+        foreach (var threat in hazards.SenseThreats)
+        {
+            float x = (float)(threat.X - track.ScrollX);
+            float y = Math.Clamp(threat.Y, minY, maxY);
+            bool flash = threat.Urgency > 0.7f && (int)(t * 14) % 2 == 0;
+            var color = flash ? Color.White : AimColor;
+            if (x > edgeX - 40)
+            {
+                // off screen (or just coming on): a big chevron at its height, and the spider sense
+                // icon next to it
+                float size = 11 + 7 * threat.Urgency + 2 * pulse;
+                DrawChevron(new Vector2(edgeX - 12, y), size, color, 4f);
+                DrawChevron(new Vector2(edgeX - 12 - size * 0.9f, y), size * 0.75f, color * 0.7f, 3f);
+                if (_hazardSprites != null)
+                {
+                    int frame = (int)(t * (8 + 14 * threat.Urgency)) % HazardSprites.SenseFrames;
+                    SpriteBatch.Draw(_hazardSprites.SpiderSense, new Vector2(edgeX - 30 - size * 1.6f, y),
+                        HazardSprites.SenseFrame(frame), Color.White * (0.6f + 0.4f * threat.Urgency), 0,
+                        HazardSprites.SenseCenter, 0.7f + 0.2f * pulse, SpriteEffects.None, 0);
+                }
+            }
+            else if (x > 0)
+            {
+                // on screen: brackets closing in on it as it gets more urgent
+                float r = 26 - 8 * threat.Urgency + 3 * pulse;
+                DrawBrackets(new Vector2(x, threat.Y), r, color * (0.5f + 0.5f * threat.Urgency));
+            }
+        }
+    }
+
+    /// <summary>A "&lt;" pointing left, its tip at <paramref name="tip"/>, with a dark outline</summary>
+    private void DrawChevron(Vector2 tip, float size, Color color, float width)
+    {
+        var upper = tip + new Vector2(size * 0.7f, -size);
+        var lower = tip + new Vector2(size * 0.7f, size);
+        DrawLine(upper, tip, Color.Black * 0.55f, width + 2.5f);
+        DrawLine(lower, tip, Color.Black * 0.55f, width + 2.5f);
+        DrawLine(upper, tip, color, width);
+        DrawLine(lower, tip, color, width);
+    }
+
+    /// <summary>Four corner brackets around a point</summary>
+    private void DrawBrackets(Vector2 center, float r, Color color)
+    {
+        float arm = r * 0.45f;
+        for (int i = 0; i < 4; i++)
+        {
+            float sx = i % 2 == 0 ? -1 : 1, sy = i < 2 ? -1 : 1;
+            var corner = center + new Vector2(sx * r, sy * r);
+            DrawLine(corner, corner - new Vector2(sx * arm, 0), color, 2.5f);
+            DrawLine(corner, corner - new Vector2(0, sy * arm), color, 2.5f);
+        }
+    }
+
     /// <summary>
     /// The combo counter under the essence count, with a bar showing how long is left to keep it
     /// going. Drawn in the text batch (linear sampling)

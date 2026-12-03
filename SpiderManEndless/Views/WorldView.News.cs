@@ -124,7 +124,7 @@ public partial class WorldView
                 // a new run: anything left over from the last one goes
                 _boards.Clear();
                 PostBoard("LIVE", "MENACE ON THE RUN!",
-                    "TAP SPACE: JUMP\nHOLD SPACE: JUMP HIGHER\nIN THE AIR, PRESS AGAIN AND HOLD: SWING!",
+                    "TAP SPACE: JUMP (HOLD: HIGHER)\nIN THE AIR, PRESS AGAIN AND HOLD: SWING!\nLET GO EARLY: SPEED. LET GO LATE: HEIGHT.",
                     onScreen: true);
                 break;
 
@@ -136,7 +136,7 @@ public partial class WorldView
                 
             case NewsBoard.SpiderSense:
                 PostBoard("EXCLUSIVE", "TRUST THE TINGLE!",
-                    "HIS SPIDER-SENSE WARNS HIM BEFORE EVERY ATTACK.\nWHEN IT FLASHES, MOVE!",
+                    "HIS SPIDER-SENSE WARNS HIM BEFORE EVERY ATTACK.\nWATCH THE RIGHT EDGE. WHEN IT FLASHES, MOVE!",
                     preview: BoardPreview.SpiderSense);
                 break;
 
