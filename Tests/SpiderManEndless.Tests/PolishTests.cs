@@ -90,7 +90,7 @@ public class PolishTests
                 n++;
             }
         }
-        Assert.True(sum / n > 140, $"averaged feet y {sum / n} (too close to the top)");
+        Assert.True(sum / n >= Runner.SwingCeilingFeetY - 1, $"averaged feet y {sum / n} (above the swing ceiling)");
     }
 
     /// <summary>A session where nothing spawns, pressing nothing</summary>
@@ -201,7 +201,7 @@ public class PolishTests
 public class RescueWebTests
 {
     [Fact]
-    public void AWebFromDownInAGap_GetsHimBackOnTheNextRoof()
+    public void AWebFromDownInAGap_GetsHimBackOnTheNextRoof_ClimbingTheWallIfHeHasTo()
     {
         const float Dt = 1f / 60f;
         int rescued = 0, tries = 0;
@@ -235,8 +235,6 @@ public class RescueWebTests
             {
                 track.Advance(Dt);
                 runner.Update(new RunnerInput(t == 0, t < 90), track, Dt, events, t);
-                if (t == 0)
-                    Assert.True(runner.IsRescueWeb);
                 if (runner.State == RunnerState.Running)
                 {
                     rescued++;
@@ -251,7 +249,7 @@ public class RescueWebTests
     }
 
     [Fact]
-    public void ASwing_CantTakeHimWayAboveTheRoofs()
+    public void ASwing_NeverGoesAboveTheCeiling()
     {
         const float Dt = 1f / 60f;
         var track = new RooftopTrack(new DeterministicRandom(7));
@@ -274,6 +272,67 @@ public class RescueWebTests
             if (attach >= 0 && runner.State == RunnerState.Running)
                 break;
         }
-        Assert.True(roof - highest <= Runner.MaxHeightAboveRoofs + 5, $"{roof - highest} above the roof");
+        Assert.True(highest >= Runner.SwingCeilingFeetY - 1, $"feet got to {highest}, above the ceiling");
+    }
+}
+
+public class SwingConsistencyTests
+{
+    private const float Dt = 1f / 60f;
+
+    /// <summary>Holds a web from (feetY, falling at vy, city at speed); returns (rise, ticks on the web, release speed)</summary>
+    private static (float Rise, int Ticks, float Speed) FullSwing(float feetY, float vy, float speed)
+    {
+        var track = new RooftopTrack(new DeterministicRandom(7));
+        track.DriveScroll(track.ScrollX, speed);
+        var runner = new Runner(track);
+        var events = new EventQueue<GameEvent>();
+        runner.DropOnto(feetY);
+        typeof(Runner).GetProperty(nameof(Runner.VelocityY))!.SetValue(runner, vy);
+        float start = 0, top = float.MaxValue, releaseSpeed = 0;
+        int ticks = 0;
+        for (long t = 0; t < 120; t++)
+        {
+            track.Advance(Dt);
+            runner.Update(new RunnerInput(t == 0, true), track, Dt, events, t);
+            if (t == 0)
+                start = runner.FeetY;
+            if (runner.State != RunnerState.Swinging)
+            {
+                releaseSpeed = track.Speed;
+                break;
+            }
+            ticks++;
+            top = MathF.Min(top, runner.FeetY);
+        }
+        return (start - top, ticks, releaseSpeed);
+    }
+
+    [Fact]
+    public void TheSameSwing_EveryTime_HoweverFastHeWasFallingOrMoving()
+    {
+        var reference = FullSwing(200, 0, 395);
+        foreach (float vy in new[] { -300f, 150f, 500f, 900f })
+            foreach (float speed in new[] { 395f, 470f, 560f })
+            {
+                var swing = FullSwing(200, vy, speed);
+                Assert.Equal(reference.Ticks, swing.Ticks);
+                Assert.True(MathF.Abs(swing.Rise - reference.Rise) <= 1f, $"rise {swing.Rise} vs {reference.Rise} (vy {vy}, speed {speed})");
+                Assert.True(MathF.Abs(swing.Speed - reference.Speed) <= 1f, $"end speed {swing.Speed} vs {reference.Speed}");
+            }
+    }
+
+    [Fact]
+    public void TheWeb_AlwaysSticksUpOffTheTopOfTheScreen()
+    {
+        var track = new RooftopTrack(new DeterministicRandom(7));
+        var runner = new Runner(track);
+        var events = new EventQueue<GameEvent>();
+        runner.DropOnto(230);
+        track.Advance(Dt);
+        runner.Update(new RunnerInput(true, true), track, Dt, events, 0);
+        Assert.Equal(RunnerState.Swinging, runner.State);
+        Assert.True(runner.Anchor!.Value.Y < 0);
+        Assert.Equal(Runner.WebAnchorAhead, (float)(runner.Anchor.Value.X - track.RunnerTrackX), 1);
     }
 }

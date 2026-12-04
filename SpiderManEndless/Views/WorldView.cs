@@ -481,7 +481,12 @@ public partial class WorldView : WorldLayer
 
             case RunnerState.Airborne:
             {
-                if (runner.VelocityY < -250)
+                if (runner.IsWallClimbing)
+                {
+                    // scrambling up the side of a building: the arms-up hanging pose, hands first
+                    DrawFrame(SpiderFrames.SwingFor(-10), new Vector2(RooftopTrack.RunnerX, runner.HandY));
+                }
+                else if (runner.VelocityY < -250)
                 {
                     // going up: do a flip
                     int index = (int)(runner.AirSeconds / 0.07f) % SpiderFrames.Flip.Length;

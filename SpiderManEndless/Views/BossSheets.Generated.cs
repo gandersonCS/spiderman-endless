@@ -27,7 +27,7 @@ public static partial class BossSheets
         ["bolt"] = new[] { 12 },
     };
 
-    public static readonly SheetLayout Electro = new("Textures/Bosses/electro", 108, 114, 8, 42, 113, 1f, new(44, 46), new(38, 68), 18)
+    public static readonly SheetLayout Electro = new("Textures/Bosses/electro", 107, 114, 8, 65, 113, 1f, new(67, 46), new(61, 68), 18)
     {
         ["idle"] = new[] { 0 },
         ["fly"] = new[] { 1 },

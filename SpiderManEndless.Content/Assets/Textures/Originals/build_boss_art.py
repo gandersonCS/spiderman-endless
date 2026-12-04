@@ -62,6 +62,9 @@ BOSSES = {
         )),
     "electro": dict(
         file="electro_custom", background=[(4, 53, 165)], faces_right=True,
+        # his flying and shooting poses face the other way in the rip: flipped so he faces (and
+        # shoots at) Spider-Man
+        flip=("fly", "shoot"),
         face=dict(idle=(20, 14), hurt=(27, 15), size=18),
         frames=dict(
             idle=[0], fly=[6], charge=[5, 9], shoot=[7, 8], arms_up=[13, 12], burst=[14, 15],
@@ -194,7 +197,8 @@ def build_boss(key, spec, preview):
             x0, y0, x1, y1, label = ordered[n]
             piece = image[y0:y1, x0:x1].copy()
             piece[labels[y0:y1, x0:x1] != label] = 0
-            if spec["faces_right"]:
+            # (a few poses in a rip face the other way from the rest: "flip" turns those round)
+            if spec["faces_right"] != (anim in spec.get("flip", ())):
                 piece = piece[:, ::-1]
             sizes.append(piece.shape[:2])
             names[anim].append(len(frames))
