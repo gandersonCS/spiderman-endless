@@ -124,8 +124,8 @@ public sealed class HazardField
     public const float AimLockSeconds = 0.3f;
 
     /// <summary>Bullet speed on screen, easiest and hardest</summary>
-    public const float EasyBulletSpeed = 340f;
-    public const float HardBulletSpeed = 560f;
+    public const float EasyBulletSpeed = 580f;
+    public const float HardBulletSpeed = 950f;
 
     /// <summary>Time between shots for a shooter that fires more than once</summary>
     public const float ShotCooldownSeconds = 0.55f;
@@ -145,7 +145,7 @@ public sealed class HazardField
     /// that's too close for that doesn't start aiming, and one that ends up too close by the time
     /// he'd fire holds his shot
     /// </summary>
-    public const float MinBulletReactionSeconds = 0.65f;
+    public const float MinBulletReactionSeconds = 0.35f;
 
     /// <summary>
     /// A shooter won't start aiming while he's running toward a roof edge he'll reach within this
@@ -274,8 +274,8 @@ public sealed class HazardField
     public const float HardPumpkinWarnSeconds = 0.6f;
 
     /// <summary>...then launches straight along that line this fast (on screen), easiest and hardest</summary>
-    public const float EasyPumpkinSpeed = 650f;
-    public const float HardPumpkinSpeed = 850f;
+    public const float EasyPumpkinSpeed = 1050f;
+    public const float HardPumpkinSpeed = 1350f;
 
     /// <summary>The spider sense only goes off for a bomb whose line is within this of his chest</summary>
     public const float PumpkinLaneWarnDistance = 70f;
@@ -403,6 +403,7 @@ public sealed class HazardField
     private readonly List<Enemy> _enemies = new();
     private readonly List<Bullet> _bullets = new();
     private readonly List<Pylon> _pylons = new();
+    private readonly List<AerialPylon> _aerials = new();
     private readonly List<PumpkinBomb> _pumpkins = new();
     private readonly List<Beam> _beams = new();
     private readonly List<PitBeam> _pitBeams = new();
@@ -425,6 +426,9 @@ public sealed class HazardField
     public IReadOnlyList<Enemy> Enemies => _enemies;
     public IReadOnlyList<Bullet> Bullets => _bullets;
     public IReadOnlyList<Pylon> Pylons => _pylons;
+
+    /// <summary>Floating pylons (bars of capsules hanging in the air)</summary>
+    public IReadOnlyList<AerialPylon> AerialPylons => _aerials;
     public IReadOnlyList<PumpkinBomb> Pumpkins => _pumpkins;
 
     /// <summary>The Grid's lightning beams (warning, or firing)</summary>
@@ -640,7 +644,9 @@ public sealed class HazardField
         UpdateEnemies(track, runner, essence, events, tick, dt, scrollDelta, alive);
         UpdateBullets(track, runner, essence, events, tick, dt, scrollDelta);
         UpdatePylons(track, runner, essence, events, tick, dt);
+        UpdateAerialPylons(track, runner, essence, events, tick, dt);
         UpdatePumpkins(track, runner, essence, events, tick, dt, scrollDelta);
+        KeepEssenceClear(track, essence);
         _essence = essence;
         UpdateBeams(track, runner, essence, events, tick, dt);
         UpdatePitBeams(track, runner, events, tick, dt, alive && track.IsScrolling && meters >= StartMeters && !arena);
@@ -674,6 +680,7 @@ public sealed class HazardField
         double clearTo = track.ScrollX + World.Width + SpawnAhead * 4;
         _enemies.RemoveAll(e => e.X < clearTo);
         _pylons.RemoveAll(p => p.X < clearTo);
+        _aerials.RemoveAll(a => a.Right < clearTo);
         _pumpkins.Clear();
         _beams.Clear();
         _bullets.Clear();
@@ -702,6 +709,7 @@ public sealed class HazardField
     {
         _enemies.Clear();
         _pylons.Clear();
+        _aerials.Clear();
         _pumpkins.Clear();
         _bullets.Clear();
         _trains.Clear();
@@ -784,6 +792,7 @@ public sealed class HazardField
         }
         _enemies.Clear();
         _pylons.Clear();
+        _aerials.Clear();
         _pumpkins.Clear();
         _bullets.Clear();
         _trains.Clear();
@@ -795,6 +804,7 @@ public sealed class HazardField
     internal void Add(Enemy enemy) => _enemies.Add(enemy);
     internal void Add(Bullet bullet) => _bullets.Add(bullet);
     internal void Add(Pylon pylon) => _pylons.Add(pylon);
+    internal void AddAerial(AerialPylon aerial) => _aerials.Add(aerial);
     internal void Add(PumpkinBomb bomb) => _pumpkins.Add(bomb);
     internal void Add(Train train) => _trains.Add(train);
     internal int NextId() => _nextId++;
@@ -909,7 +919,7 @@ public sealed class HazardField
     // spawn director
     // ================================================================================
 
-    internal enum SpawnKind { RooftopSoldier, Flyer, GroundPylon, FallingPylon, PumpkinBomb, Train }
+    internal enum SpawnKind { RooftopSoldier, Flyer, GroundPylon, FallingPylon, PumpkinBomb, Train, AerialPylon }
 
     private void RunDirector(RooftopTrack track, Runner runner, EventQueue<GameEvent> events, long tick, float dt)
     {
@@ -930,11 +940,13 @@ public sealed class HazardField
 
         // fairness: whatever's out there has to reach him at least a reaction time apart from
         // this, so dodging one thing never drops him straight into the next with nothing he can do
-        int enemiesBefore = _enemies.Count, pylonsBefore = _pylons.Count, pumpkinsBefore = _pumpkins.Count;
+        int enemiesBefore = _enemies.Count, pylonsBefore = _pylons.Count, pumpkinsBefore = _pumpkins.Count,
+            aerialsBefore = _aerials.Count;
         bool spawned = kind switch
         {
             SpawnKind.RooftopSoldier => TrySpawnRooftopSoldier(track, d),
             SpawnKind.Flyer => TrySpawnFlyer(track, d),
+            SpawnKind.AerialPylon => TrySpawnAerialPylon(track, d),
             SpawnKind.GroundPylon => !TrainComing(track) && TrySpawnGroundPylon(track),
             SpawnKind.FallingPylon => !TrainComing(track) && !ArrivalClashes(track, FallingPylonArrival(track, d), 0, 0, 0)
                                       && TrySpawnFallingPylon(track, runner, d, events, tick),
@@ -945,12 +957,13 @@ public sealed class HazardField
         };
 
         if (spawned && kind is not SpawnKind.FallingPylon and not SpawnKind.Train
-            && NewArrivalClashes(track, enemiesBefore, pylonsBefore, pumpkinsBefore))
+            && NewArrivalClashes(track, enemiesBefore, pylonsBefore, pumpkinsBefore, aerialsBefore))
         {
             // too close behind (or in front of) something else: take it back and try again shortly
             _enemies.RemoveRange(enemiesBefore, _enemies.Count - enemiesBefore);
             _pylons.RemoveRange(pylonsBefore, _pylons.Count - pylonsBefore);
             _pumpkins.RemoveRange(pumpkinsBefore, _pumpkins.Count - pumpkinsBefore);
+            _aerials.RemoveRange(aerialsBefore, _aerials.Count - aerialsBefore);
             spawned = false;
             ArrivalRejections++;
         }
@@ -1010,7 +1023,7 @@ public sealed class HazardField
     /// True if something already out (not counting the last few of each list, which were just
     /// spawned together, like a swarm) reaches him within the spacing of <paramref name="arrival"/>
     /// </summary>
-    private bool ArrivalClashes(RooftopTrack track, double arrival, int newEnemies, int newPylons, int newPumpkins)
+    private bool ArrivalClashes(RooftopTrack track, double arrival, int newEnemies, int newPylons, int newPumpkins, int newAerials = 0)
     {
         double spacing = ArrivalSpacing;
         bool Near(double other) => other > -0.1 && Math.Abs(other - arrival) < spacing;
@@ -1030,6 +1043,11 @@ public sealed class HazardField
             if (_pumpkins[i].X > track.RunnerTrackX - 10 && Near(ArrivalOf(track, _pumpkins[i])))
                 return true;
         }
+        for (int i = 0; i < _aerials.Count - newAerials; i++)
+        {
+            if (_aerials[i].Right > track.RunnerTrackX - 10 && Near(SecondsToReach(track, _aerials[i].X, 0)))
+                return true;
+        }
         foreach (var bullet in _bullets)
         {
             if (bullet.X > track.RunnerTrackX && Near(ScreenSecondsToReach(track, bullet.X, -bullet.VelocityX)))
@@ -1039,15 +1057,16 @@ public sealed class HazardField
     }
 
     /// <summary>Checks what the last spawn added (the first of a group stands for the group)</summary>
-    private bool NewArrivalClashes(RooftopTrack track, int enemiesBefore, int pylonsBefore, int pumpkinsBefore)
+    private bool NewArrivalClashes(RooftopTrack track, int enemiesBefore, int pylonsBefore, int pumpkinsBefore, int aerialsBefore)
     {
         int newEnemies = _enemies.Count - enemiesBefore, newPylons = _pylons.Count - pylonsBefore,
-            newPumpkins = _pumpkins.Count - pumpkinsBefore;
+            newPumpkins = _pumpkins.Count - pumpkinsBefore, newAerials = _aerials.Count - aerialsBefore;
         double arrival = newEnemies > 0 ? ArrivalOf(track, _enemies[enemiesBefore])
             : newPylons > 0 ? ArrivalOf(track, _pylons[pylonsBefore])
             : newPumpkins > 0 ? ArrivalOf(track, _pumpkins[pumpkinsBefore])
+            : newAerials > 0 ? SecondsToReach(track, _aerials[aerialsBefore].X, 0)
             : double.NaN;
-        return !double.IsNaN(arrival) && ArrivalClashes(track, arrival, newEnemies, newPylons, newPumpkins);
+        return !double.IsNaN(arrival) && ArrivalClashes(track, arrival, newEnemies, newPylons, newPumpkins, newAerials);
     }
 
     internal SpawnKind PickSpawn(float d) => PickSpawn(d, StageDirector.ProfileFor(StageId.NewYork));
@@ -1057,7 +1076,7 @@ public sealed class HazardField
         // first: air unit or ground unit, split by the task force's focus (70/30 one way or the
         // other, 50/50 before it adapts). Every kind can still show up either way
         bool air = _random.NextFloat() < Math.Clamp(AirUnitChance * profile.AirUnitScale, 0f, 1f);
-        Span<float> weights = stackalloc float[6];
+        Span<float> weights = stackalloc float[7];
         float total = FillWeights(weights, air, d, profile);
 
         // a stage with nothing on this side (the subway has no air units but the falling
@@ -1088,6 +1107,7 @@ public sealed class HazardField
             // air units: flyers, pumpkin bombs, falling pylons (the last two ease in after a bit;
             // until then every air unit is a flyer)
             weights[(int)SpawnKind.Flyer] = 2.6f * profile.FlyerWeight;
+            weights[(int)SpawnKind.AerialPylon] = (2.6f + 1.6f * d) * profile.AerialPylonWeight;
             weights[(int)SpawnKind.FallingPylon] = !early && d < FallingPylonStartDifficulty ? 0
                 : (1f + d) * profile.FallingPylonWeight;
             weights[(int)SpawnKind.PumpkinBomb] = !PumpkinBombsEnabled || (!early && d < PumpkinStartDifficulty) ? 0
@@ -1108,7 +1128,7 @@ public sealed class HazardField
     }
 
     /// <summary>True for the kinds that are air units (flyers, pumpkin bombs, falling pylons)</summary>
-    internal static bool IsAirUnit(SpawnKind kind) => kind is SpawnKind.Flyer or SpawnKind.PumpkinBomb or SpawnKind.FallingPylon;
+    internal static bool IsAirUnit(SpawnKind kind) => kind is SpawnKind.Flyer or SpawnKind.PumpkinBomb or SpawnKind.FallingPylon or SpawnKind.AerialPylon;
 
     /// <summary>The most a stage can raise the shield chance to</summary>
     public const float MaxShieldChance = 0.75f;
@@ -1173,6 +1193,135 @@ public sealed class HazardField
     /// <summary>...and this far above or below the first</summary>
     public const float SwarmSpread = 46f;
 
+    // ================================================================================
+    // floating pylons
+    // ================================================================================
+
+    /// <summary>
+    /// How high a floating pylon's bottom hangs over the roof when it's for running under. Spider-Man
+    /// is <see cref="RunnerHeight"/> tall, so there's always clear room, but jumping into it is death
+    /// </summary>
+    public const float AerialUnderMin = 92f;
+    public const float AerialUnderMax = 118f;
+
+    /// <summary>A low one ("a hurdle") floats this far over the roof: too low to run under, so jump it</summary>
+    public const float AerialHurdleMin = 14f;
+    public const float AerialHurdleMax = 26f;
+
+    /// <summary>
+    /// Puts a floating pylon just off the right of the screen, over a roof, in one of three shapes,
+    /// each with a way past:
+    /// <list type="bullet">
+    /// <item>hanging: standing up, 1 to 3 capsules, high enough to run under (don't jump!)</item>
+    /// <item>beam: lying flat, 2 to 4 capsules, high enough to run under, low enough to swing over</item>
+    /// <item>hurdle: one capsule (two, later) floating just off the roof: jump or swing over it</item>
+    /// </list>
+    /// </summary>
+    internal bool TrySpawnAerialPylon(RooftopTrack track, float d)
+    {
+        int shape = _random.NextInt(0, 3);
+        bool vertical = shape != 1;
+        int segments = shape switch
+        {
+            0 => _random.NextInt(1, d > 0.4f ? 4 : 3),
+            1 => _random.NextInt(2, d > 0.4f ? 5 : 4),
+            _ => d > 0.5f && _random.Chance(0.4f) ? 2 : 1,
+        };
+        float length = segments * AerialPylon.Segment;
+        float halfX = vertical ? AerialPylon.Thickness : length / 2;
+
+        // over a roof, the same height all the way under it (and a bit either side)
+        double x = SpawnX(track) + halfX + 20;
+        float? roof = track.RoofAt(x);
+        if (roof is not float top)
+            return false;
+        for (double probe = x - halfX - 24; probe <= x + halfX + 24; probe += 12)
+        {
+            if (track.RoofAt(probe) != top)
+                return false;
+        }
+
+        float bottom = shape switch
+        {
+            2 => top - _random.NextFloat(AerialHurdleMin, AerialHurdleMax),
+            _ => top - _random.NextFloat(AerialUnderMin, AerialUnderMax),
+        };
+        float centerY = vertical ? bottom - length / 2 : bottom - AerialPylon.Thickness / 2;
+
+        // nothing else right there (a ground pylon or soldier would block the way under or over)
+        foreach (var pylon in _pylons)
+        {
+            if (Math.Abs(pylon.X - x) < halfX + 90)
+                return false;
+        }
+        foreach (var enemy in _enemies)
+        {
+            if (enemy.Kind == EnemyKind.Rooftop && Math.Abs(enemy.X - x) < halfX + 120)
+                return false;
+        }
+
+        _aerials.Add(new AerialPylon(x, centerY, segments, vertical));
+        return true;
+    }
+
+    /// <summary>
+    /// No essence on top of anything that kills: orbs on a pylon, a floating bar or a soldier
+    /// standing on the roof are moved over it (or under a floating one), so following a trail is
+    /// never what gets you killed
+    /// </summary>
+    private void KeepEssenceClear(RooftopTrack track, EssenceField essence)
+    {
+        if (essence == null)
+            return;
+        double from = track.ScrollX - 40, to = track.ScrollX + World.Width + 900;
+        foreach (var pylon in _pylons)
+        {
+            if (pylon.IsFalling || pylon.IsHanging || pylon.X < from || pylon.X > to)
+                continue;
+            essence.KeepClearOf(pylon.Box, pylon.RoofY, canGoUnder: pylon.IsHovering);
+        }
+        foreach (var aerial in _aerials)
+        {
+            if (aerial.Right < from || aerial.X > to)
+                continue;
+            essence.KeepClearOf(aerial.Box, track.RoofAt(aerial.X) ?? World.Height, canGoUnder: true);
+        }
+        foreach (var enemy in _enemies)
+        {
+            if (enemy.Kind != EnemyKind.Rooftop || enemy.IsKnocked || enemy.X < from || enemy.X > to)
+                continue;
+            essence.KeepClearOf(HitBox.Standing(enemy.X, enemy.Y, Enemy.BodyHalfWidth, Enemy.BodyHeight), enemy.Y, canGoUnder: false);
+        }
+    }
+
+    private void UpdateAerialPylons(RooftopTrack track, Runner runner, EssenceField essence, EventQueue<GameEvent> events,
+        long tick, float dt)
+    {
+        foreach (var aerial in _aerials)
+        {
+            aerial.Age += dt;
+            if (runner.State == RunnerState.Dead)
+                continue;
+
+            var box = aerial.Box;
+            if (LethalBox(track, runner).Overlaps(box) && !IsInvulnerable)
+            {
+                Kill(track, runner, RunEndReason.HitPylon, aerial.X, aerial.Top);
+                continue;
+            }
+
+            if (!aerial.Passed)
+            {
+                aerial.Closest = MathF.Min(aerial.Closest, RunnerBox(track, runner).DistanceTo(box));
+                if (box.Right < track.RunnerTrackX - RunnerHalfWidth)
+                {
+                    aerial.Passed = true;
+                    CloseCall(aerial.Closest, aerial.X, aerial.Top, track, runner, essence, events, tick);
+                }
+            }
+        }
+    }
+
     private bool TrySpawnGroundPylon(RooftopTrack track)
     {
         if (FindPylonSpot(track, SpawnX(track), double.MaxValue, out double x, out float roof) is false)
@@ -1184,9 +1333,15 @@ public sealed class HazardField
             _pylons.Add(new Pylon(x, y, roof, fallSeconds: 0, hovering: true));
             return true;
         }
-        _pylons.Add(new Pylon(x, roof, roof, fallSeconds: 0));
+        // sometimes two stacked: a taller jump (hold the button), like Joyride's long zappers
+        int stack = Profile.StackedPylons && _random.Chance(Lerp(StackedPylonChanceEasy, StackedPylonChanceHard, _difficulty)) ? 2 : 1;
+        _pylons.Add(new Pylon(x, roof, roof, fallSeconds: 0) { Stack = stack });
         return true;
     }
+
+    /// <summary>Chance a ground pylon comes as a stack of two (early on and at the hardest)</summary>
+    public const float StackedPylonChanceEasy = 0.15f;
+    public const float StackedPylonChanceHard = 0.4f;
 
     /// <summary>How far above the floor a hovering pylon's bottom floats (room to run under it)</summary>
     public const float HoverClearanceMin = 96f;
@@ -2712,6 +2867,14 @@ public sealed class HazardField
             if (t < IncomingWarnSeconds)
                 _incoming.Add(new IncomingThreat(pylon.Y - pylon.BodyHeight / 2, (float)t, pylon.IsHanging || pylon.IsFalling));
         }
+        foreach (var aerial in _aerials)
+        {
+            if (aerial.X <= edge)
+                continue;
+            double t = SecondsToReach(track, aerial.X, 0);
+            if (t < IncomingWarnSeconds)
+                _incoming.Add(new IncomingThreat(aerial.Y, (float)t, true));
+        }
         foreach (var train in _trains)
         {
             if (train.Passed || train.X <= edge)
@@ -2727,6 +2890,7 @@ public sealed class HazardField
         double behind = track.ScrollX - 200;
         _enemies.RemoveAll(e => e.X < behind || e.Y > World.Height + 300);
         _pylons.RemoveAll(p => p.X < behind);
+        _aerials.RemoveAll(a => a.Right < behind);
         _trains.RemoveAll(t => t.X + t.Length < behind);
     }
 }

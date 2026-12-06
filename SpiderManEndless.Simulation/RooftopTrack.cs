@@ -410,7 +410,7 @@ public sealed class RooftopTrack
         int top = Math.Clamp(previous, highest, lowest);
         if (stepRoll && !FlatArena)
             top = Math.Clamp(top + (up ? -1 : 1), highest, lowest);
-        int gap = gaps && gapRoll ? SmallGapMin : 0;
+        int gap = gaps && gapRoll && !FlatArena ? SmallGapMin : 0;
         return (gap, width, top);
     }
 

@@ -200,6 +200,7 @@ public class StageTests
             for (long tick = 0; tick < 60 * 90 && runner.State != RunnerState.Dead; tick++)
             {
                 track.Advance(1 / 60f);
+                hazards.GrantInvulnerability(1f);     // (nobody's playing: just watching what comes)
                 hazards.Update(track, runner, essence, events, tick, 1 / 60f);
                 Assert.Empty(hazards.Enemies);
                 Assert.Empty(hazards.Pumpkins);

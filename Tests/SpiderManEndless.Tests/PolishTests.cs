@@ -336,3 +336,54 @@ public class SwingConsistencyTests
         Assert.Equal(Runner.WebAnchorAhead, (float)(runner.Anchor.Value.X - track.RunnerTrackX), 1);
     }
 }
+
+public class AerialPylonTests
+{
+    [Fact]
+    public void EveryFloatingPylon_HasAWayPast()
+    {
+        int checkedCount = 0;
+        for (ulong seed = 1; seed <= 30; seed++)
+        {
+            var track = new RooftopTrack(new DeterministicRandom(seed));
+            var hazards = new HazardField(new DeterministicRandom(seed + 50));
+            for (int i = 0; i < 40; i++)
+            {
+                track.Advance(0.25f);
+                if (!hazards.TrySpawnAerialPylon(track, (i % 5) / 4f))
+                    continue;
+                var aerial = hazards.AerialPylons[^1];
+                float roof = track.RoofAt(aerial.X)!.Value;
+                bool runUnder = aerial.Bottom <= roof - HazardField.RunnerHeight - 30;
+                // a jump goes JumpSpeed^2 / 2g up: well clear of the top
+                float jumpHeight = Runner.JumpSpeed * Runner.JumpSpeed / (2 * Runner.Gravity);
+                bool jumpOver = roof - aerial.Top <= jumpHeight - 10;
+                Assert.True(runUnder || jumpOver, $"seed {seed}: bar {aerial.Segments} {(aerial.Vertical ? "up" : "flat")} from {roof - aerial.Bottom} to {roof - aerial.Top} over the roof");
+                checkedCount++;
+            }
+        }
+        Assert.True(checkedCount > 50, $"only {checkedCount} spawned");
+    }
+
+    [Fact]
+    public void RunningIntoAFloatingPylon_EndsTheRun_ButRunningUnderAHighOneDoesnt()
+    {
+        var session = new GameSession(3);
+        session.AddPlayer(new PlayerId(1));
+        var world = session.World;
+        world.Hazards.StartMeters = double.MaxValue;
+        session.Tick(new TickContext(0, 1f / 60f, Array.Empty<PlayerInput>()));
+        float roof = world.Runner.FeetY;
+        double x = world.Track.RunnerTrackX + 150;
+        // a high one over his head, then a hurdle he doesn't jump
+        world.Hazards.AddAerial(new AerialPylon(x, roof - 100 - AerialPylon.Segment / 2, 1, true));
+        for (long t = 1; t < 30; t++)
+            session.Tick(new TickContext(t, 1f / 60f, Array.Empty<PlayerInput>()));
+        Assert.NotEqual(RunnerState.Dead, world.Runner.State);
+        world.Hazards.AddAerial(new AerialPylon(world.Track.RunnerTrackX + 120, roof - 20 - AerialPylon.Segment / 2, 1, true));
+        for (long t = 30; t < 90 && world.Runner.State != RunnerState.Dead; t++)
+            session.Tick(new TickContext(t, 1f / 60f, Array.Empty<PlayerInput>()));
+        Assert.Equal(RunnerState.Dead, world.Runner.State);
+        Assert.Equal(RunEndReason.HitPylon, world.Runner.EndReason);
+    }
+}

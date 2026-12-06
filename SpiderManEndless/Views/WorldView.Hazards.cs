@@ -152,6 +152,25 @@ public partial class WorldView
             SpriteEffects.None, 0);
     }
 
+    /// <summary>
+    /// Where each capsule of a floating pylon goes on screen (a bar is a row of them, standing up
+    /// or lying flat), which frame it shows (the lights pulse down the bar, one after another) and
+    /// how it's turned
+    /// </summary>
+    private static IEnumerable<(Vector2 At, int Frame, float Rotation)> AerialSegments(AerialPylon aerial, float screenX)
+    {
+        float start = -aerial.Length / 2 + AerialPylon.Segment / 2;
+        for (int i = 0; i < aerial.Segments; i++)
+        {
+            float along = start + i * AerialPylon.Segment;
+            var at = aerial.Vertical
+                ? new Vector2(MathF.Round(screenX), MathF.Round(aerial.Y + along))
+                : new Vector2(MathF.Round(screenX + along), MathF.Round(aerial.Y));
+            int frame = (int)(aerial.Age * 8 + i * 2) % HazardSprites.PylonFrames;
+            yield return (at, frame, aerial.Vertical ? 0 : MathF.PI / 2);
+        }
+    }
+
     /// <summary>Pylons, pumpkin bombs and soldiers (pixel art batch)</summary>
     private void DrawHazards(Camera2D camera, HazardField hazards, RooftopTrack track, float left, float right)
     {
@@ -166,10 +185,21 @@ public partial class WorldView
             if (x < left - 40 || x > right + 40)
                 continue;
 
-            // the light pulses; faster while it's falling at you
+            // the light pulses; faster while it's falling at you. A stack is two, one on the other
             var art = PylonArtFor(pylon, track);
-            SpriteBatch.Draw(art.Texture, new Vector2(MathF.Round(x), MathF.Round(pylon.Y)),
-                art.Frame(art.FrameFor(pylon)), Color.White, 0, art.Bottom, art.Scale, SpriteEffects.None, 0);
+            for (int k = 0; k < pylon.Stack; k++)
+                SpriteBatch.Draw(art.Texture, new Vector2(MathF.Round(x), MathF.Round(pylon.Y - k * Pylon.Height)),
+                    art.Frame(art.FrameFor(pylon)), Color.White, 0, art.Bottom, art.Scale, SpriteEffects.None, 0);
+        }
+
+        foreach (var aerial in hazards.AerialPylons)
+        {
+            float x = (float)(aerial.X - track.ScrollX);
+            if (x < left - aerial.Length || x > right + aerial.Length)
+                continue;
+            foreach (var (at, frame, rotation) in AerialSegments(aerial, x))
+                SpriteBatch.Draw(_hazardSprites.AerialPylon, at, HazardSprites.PylonFrame(frame), Color.White, rotation,
+                    HazardSprites.AerialPylonCenter, HazardSprites.AerialPylonScale, SpriteEffects.None, 0);
         }
 
         foreach (var bomb in hazards.Pumpkins)
@@ -319,8 +349,19 @@ public partial class WorldView
             if (x < left - 40 || x > right + 40)
                 continue;
             var art = PylonArtFor(pylon, track);
-            DrawSpriteOutline(art.Silhouette, new Vector2(MathF.Round(x), MathF.Round(pylon.Y)),
-                art.Frame(art.FrameFor(pylon)), 0, art.Bottom, art.Scale, SpriteEffects.None, Danger(pylon.X));
+            for (int k = 0; k < pylon.Stack; k++)
+                DrawSpriteOutline(art.Silhouette, new Vector2(MathF.Round(x), MathF.Round(pylon.Y - k * Pylon.Height)),
+                    art.Frame(art.FrameFor(pylon)), 0, art.Bottom, art.Scale, SpriteEffects.None, Danger(pylon.X));
+        }
+
+        foreach (var aerial in hazards.AerialPylons)
+        {
+            float x = (float)(aerial.X - track.ScrollX);
+            if (x < left - aerial.Length || x > right + aerial.Length)
+                continue;
+            foreach (var (at, frame, rotation) in AerialSegments(aerial, x))
+                DrawSpriteOutline(_hazardSprites.AerialPylonSilhouette, at, HazardSprites.PylonFrame(frame), rotation,
+                    HazardSprites.AerialPylonCenter, HazardSprites.AerialPylonScale, SpriteEffects.None, Danger(aerial.X));
         }
 
         foreach (var bomb in hazards.Pumpkins)

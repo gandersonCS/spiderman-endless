@@ -365,7 +365,10 @@ public sealed class Pylon
     public const float RubbleHeight = 46f;
 
     /// <summary>How tall it is right now</summary>
-    public float BodyHeight => !Shatters ? Height : IsFalling || IsHanging ? StalactiteHeight : RubbleHeight;
+    /// <summary>How many pylons are stacked here (1 or 2: two is a taller jump)</summary>
+    public int Stack { get; init; } = 1;
+
+    public float BodyHeight => !Shatters ? Height * Stack : IsFalling || IsHanging ? StalactiteHeight : RubbleHeight;
 
     /// <summary>Lets go of the tunnel roof</summary>
     internal void Drop()
@@ -624,4 +627,54 @@ public sealed class Beam
 
     /// <summary>Closest it got to him while firing (for a close call)</summary>
     internal float Closest { get; set; } = float.MaxValue;
+}
+
+/// <summary>
+/// A floating task force pylon: a bar of 1 to 4 capsules hanging in the air, standing up or lying
+/// flat. Doesn't move, can't be punched, kills on touch. Always placed so there's a way past: run
+/// under it, jump over it, or swing over it (see HazardField.TrySpawnAerialPylon)
+/// </summary>
+public sealed class AerialPylon
+{
+    /// <summary>One capsule's length along the bar (the 32px art at 1.5x)</summary>
+    public const float Segment = 48f;
+
+    /// <summary>How thick the deadly part is (the art is a bit wider: a graze isn't a death)</summary>
+    public const float Thickness = 16f;
+
+    /// <summary>The rounded ends of the bar don't count, so a near miss stays a near miss</summary>
+    public const float EndInset = 5f;
+
+    internal AerialPylon(double x, float y, int segments, bool vertical)
+    {
+        X = x;
+        Y = y;
+        Segments = segments;
+        Vertical = vertical;
+    }
+
+    /// <summary>Middle of the bar (track x, y)</summary>
+    public double X { get; }
+    public float Y { get; }
+
+    public int Segments { get; }
+
+    /// <summary>Standing up (true) or lying flat</summary>
+    public bool Vertical { get; }
+
+    public float Length => Segments * Segment;
+
+    public float Age { get; internal set; }
+
+    /// <summary>Closest he got to it (for the near-miss bonus)</summary>
+    internal float Closest { get; set; } = float.MaxValue;
+    internal bool Passed { get; set; }
+
+    public HitBox Box => Vertical
+        ? HitBox.Around(X, Y, Thickness / 2, Length / 2 - EndInset)
+        : HitBox.Around(X, Y, Length / 2 - EndInset, Thickness / 2);
+
+    public float Top => Box.Top;
+    public float Bottom => Box.Bottom;
+    public double Right => Box.Right;
 }

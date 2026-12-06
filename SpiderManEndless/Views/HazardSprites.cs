@@ -27,7 +27,9 @@ public sealed class HazardSprites
         SpiderSense = content.Load<Texture2D>("Textures/spider_sense");
         BugleBoard = content.Load<Texture2D>("Textures/daily_bugle_board");
 
+        AerialPylon = content.Load<Texture2D>("Textures/aerial_task_force_pylon");
         PylonSilhouette = Silhouette(Pylon);
+        AerialPylonSilhouette = Silhouette(AerialPylon);
         PumpkinSilhouette = Silhouette(Pumpkin);
     }
 
@@ -58,6 +60,18 @@ public sealed class HazardSprites
         silhouette.SetData(pixels);
         return silhouette;
     }
+
+    /// <summary>
+    /// <c>Textures/aerial_task_force_pylon</c>: one floating capsule, 32x32 frames, 2 across and 3
+    /// down, the light pulsing (same layout as the ground pylon). Bars are drawn as several in a row
+    /// </summary>
+    public Texture2D AerialPylon { get; }
+
+    /// <summary>The floating capsule in plain white, for its red outline</summary>
+    public Texture2D AerialPylonSilhouette { get; }
+
+    public const float AerialPylonScale = 1.5f;
+    public static readonly Vector2 AerialPylonCenter = new(16, 16);
 
     public Texture2D Soldier { get; }
     public Texture2D Pylon { get; }

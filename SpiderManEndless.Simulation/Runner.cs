@@ -1108,6 +1108,6 @@ public sealed class Runner
             VelocityY = -380f;       // knocked up into the air before he falls
         else if (reason == RunEndReason.Crushed)
             VelocityY = 0f;
-        _events.Raise(new RunEnded(_tick, track.DistanceMeters, reason));
+        _events?.Raise(new RunEnded(_tick, track.DistanceMeters, reason));
     }
 }

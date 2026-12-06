@@ -66,6 +66,12 @@ public sealed record StageProfile
     public float FallingPylonWeight { get; init; } = 1f;
     public float PumpkinWeight { get; init; } = 1f;
 
+    /// <summary>Whether ground pylons sometimes come stacked two high (not where they're turnstiles and rubble)</summary>
+    public bool StackedPylons { get; init; } = true;
+
+    /// <summary>Weight for floating pylons (bars hanging in the air)</summary>
+    public float AerialPylonWeight { get; init; } = 1f;
+
     /// <summary>Weight for subway trains (only the subway has them)</summary>
     public float TrainWeight { get; init; }
 
@@ -245,7 +251,7 @@ public sealed class StageDirector
             MinWidthTiles = 10, MaxWidthTiles = 22,
             MinTopRow = 11, MaxTopRow = 11, MaxStepRows = 1,
             SpawnIntervalScale = 0.8f,
-            RooftopSoldierWeight = 0, FlyerWeight = 0, PumpkinWeight = 0,
+            RooftopSoldierWeight = 0, FlyerWeight = 0, PumpkinWeight = 0, AerialPylonWeight = 0, StackedPylons = false,
             GroundPylonWeight = 1.3f, FallingPylonWeight = 1.6f, TrainWeight = 1.4f,
             EverythingFromStart = true,
             ShatteringDrops = true,

@@ -297,6 +297,52 @@ public sealed class EssenceField
     /// Moves any orbs ahead of <paramref name="fromX"/> that are within <paramref name="halfHeight"/>
     /// of a beam's line out to just above or below it, so the trail goes around it
     /// </summary>
+    /// <summary>How far orbs stay from an obstacle's edge (grabbing one never means touching it)</summary>
+    public const float ObstacleClearance = CollectRadius + 10f;
+
+    /// <summary>Orbs this far either side of an obstacle ease up too, so a line arcs over it smoothly</summary>
+    public const float ObstacleShoulder = 70f;
+
+    /// <summary>
+    /// Moves orbs off an obstacle so following a trail never leads into it: over the top of it (a
+    /// line of orbs along the roof turns into an arc that shows where to jump), or, for something
+    /// floating with room under it, under it if they were on the lower half. An orb with nowhere
+    /// to go is dropped
+    /// </summary>
+    internal void KeepClearOf(in HitBox box, float roofY, bool canGoUnder)
+    {
+        float m = ObstacleClearance;
+        float above = box.Top - m, below = box.Bottom + m;
+        bool roomUnder = canGoUnder && below <= roofY - LineAboveRoof * 0.5f;
+        float middle = (box.Top + box.Bottom) / 2;
+        for (int i = _orbs.Count - 1; i >= 0; i--)
+        {
+            var orb = _orbs[i];
+            if (orb.X < box.Left - m - ObstacleShoulder || orb.X > box.Right + m + ObstacleShoulder)
+                continue;
+            bool inside = orb.X >= box.Left - m && orb.X <= box.Right + m && orb.Y >= above && orb.Y <= below;
+            if (roomUnder && orb.Y > middle)
+            {
+                if (inside)
+                    _orbs[i] = orb with { Y = below };
+                continue;
+            }
+
+            // over the top: fully over it, easing back down either side
+            double edge = orb.X < box.Left - m ? box.Left - m - orb.X : orb.X > box.Right + m ? orb.X - (box.Right + m) : 0;
+            float weight = 1f - (float)(edge / ObstacleShoulder);
+            if (orb.Y <= above || weight <= 0 || (!inside && edge == 0))
+                continue;
+            if (edge > 0 && orb.Y < box.Top - m * 0.3f)
+                continue;      // already up high beside it: leave it
+            float y = orb.Y + (above - orb.Y) * weight;
+            if (y < MinOrbY)
+                _orbs.RemoveAt(i);
+            else
+                _orbs[i] = orb with { Y = y };
+        }
+    }
+
     internal void BendAround(float y, float halfHeight, double fromX)
     {
         for (int i = 0; i < _orbs.Count; i++)

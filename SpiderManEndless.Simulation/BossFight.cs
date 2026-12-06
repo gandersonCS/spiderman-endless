@@ -331,6 +331,12 @@ public sealed class BossFight
     /// <summary>How long he takes to come in at the start</summary>
     public const float EnterSeconds = 1.6f;
 
+    /// <summary>
+    /// Everything a boss throws flies this much of its old time (faster). The warning before it
+    /// (the wind-up and the mark on the roof) is the time to react; the throw itself is quick
+    /// </summary>
+    public const float ShotFlightScale = 0.6f;
+
     /// <summary>How long he reels after a hit</summary>
     public const float HurtSeconds = 0.55f;
 
@@ -724,6 +730,10 @@ public sealed class BossFight
                 }
                 break;
         }
+
+        // up on Doc Ock's missile it's one long flat missile, no steps or gaps
+        if (SkyArena && Mode != BossMode.Gone)
+            track.FlatArena = true;
 
         UpdateStilts(dt);
         UpdateTelegraphs(dt);
@@ -1133,7 +1143,7 @@ public sealed class BossFight
                 // to a spot in the air at Spider-Man's height (it hangs there: go over or under it).
                 // Further on, two: one of each
                 Pose = t < w ? BossPose.Windup : BossPose.Throw;
-                const float flight = 0.75f;
+                float flight = ShotFlightScale * 0.75f;
                 if (_step == 0)
                 {
                     _step = 1;
@@ -1243,7 +1253,7 @@ public sealed class BossFight
                 // flat along a line (at his height if he's up in the air)
                 Pose = t < w ? BossPose.Crouch : BossPose.Throw;
                 Y = _floor;
-                const float flight = 0.75f;
+                float flight = ShotFlightScale * 0.75f;
                 if (_step == 0)
                 {
                     _step = 1;
@@ -1260,7 +1270,7 @@ public sealed class BossFight
                 {
                     _step = 2;
                     if (_flag)
-                        FireAlong(track, BossShotKind.Rubble, _laneY, Lerp(380f, 480f), 13f);
+                        FireAlong(track, BossShotKind.Rubble, _laneY, Lerp(620f, 780f), 13f);
                     else
                         LobTo(track, BossShotKind.Rubble, X - 30, Y - 100, _spotX, flight, 12f);
                 }
@@ -1301,7 +1311,7 @@ public sealed class BossFight
             {
                 // lobs a sand grenade: onto the roof ahead (a lump of sand: jump it), or to go off in
                 // the air right where Spider-Man is (get away from the mark). Further on, both
-                const float flight = 0.8f;
+                float flight = ShotFlightScale * 0.8f;
                 Pose = t < w ? BossPose.Windup : BossPose.Throw;
                 Y = _floor;
                 if (_step == 0)
@@ -1394,7 +1404,8 @@ public sealed class BossFight
             {
                 // up on a column of sand, and from up there two grenades, one after the other, each
                 // going off in the air where Spider-Man is when it's thrown (get away from the mark)
-                const float rise = 0.6f, sink = 0.5f, between = 1.1f, flight = 0.8f;
+                const float rise = 0.6f, sink = 0.5f, between = 1.1f;
+                float flight = ShotFlightScale * 0.8f;
                 Pose = BossPose.Extended;
                 if (t < rise)
                     Y = _floor - 150 * Smooth(t / rise);
@@ -1464,7 +1475,7 @@ public sealed class BossFight
                 // throws a ball of electricity onto the roof ahead (it crackles there: jump it) or to
                 // a spot in the air at Spider-Man's height (it hangs there: go over or under it)
                 Pose = t < w ? BossPose.Charge : BossPose.Throw;
-                const float flight = 0.75f;
+                float flight = ShotFlightScale * 0.75f;
                 if (_step == 0)
                 {
                     _step = 1;
@@ -1854,8 +1865,8 @@ public sealed class BossFight
                 if (_step == 1 && t >= w)
                 {
                     _step = 2;
-                    ThrowBomb(track, BossShotKind.Missile, X - 20, Y - StiltLift - 60, _flag, _spotX, _spotY, 0.8f, 10f);
-                    ThrowBomb(track, BossShotKind.Missile, X - 10, Y - StiltLift - 70, !_flag, _spot2X, _spot2Y, 0.8f, 10f);
+                    ThrowBomb(track, BossShotKind.Missile, X - 20, Y - StiltLift - 60, _flag, _spotX, _spotY, ShotFlightScale * 0.8f, 10f);
+                    ThrowBomb(track, BossShotKind.Missile, X - 10, Y - StiltLift - 70, !_flag, _spot2X, _spot2Y, ShotFlightScale * 0.8f, 10f);
                 }
                 if (t >= w + 0.9f)
                     EndMove();
@@ -1946,6 +1957,8 @@ public sealed class BossFight
                     if (!SkyArena)
                     {
                         SkyArena = true;
+                        track.FlatArena = true;
+                        track.RebuildAhead();     // the missile ahead: flat from here on
                         runner.DropOnto(_floor - 200);
                     }
                     // drops onto the missile ahead of him
