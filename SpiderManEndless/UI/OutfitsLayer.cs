@@ -7,6 +7,7 @@ using CIS580.UI;
 using CIS580.UI.Widgets;
 using CIS580.Views;
 using SpiderManEndless.Settings;
+using SpiderManEndless.Simulation;
 using SpiderManEndless.Views;
 
 namespace SpiderManEndless.UI;
@@ -207,7 +208,10 @@ public class OutfitsLayer : MenuLayer
         {
             // won, not bought
             Theme.Sounds.Play(UiSound.Cancel);
-            ShowToast(_save.FinalBossRevealed ? "Beat him in 2099 to make it yours" : "Locked: keep beating the Sinister Six...");
+            if (costume.UnlockedBy == BossId.FinalBoss)
+                ShowToast(_save.FinalBossRevealed ? "Beat him in 2099 to make it yours" : "Locked: keep beating the Sinister Six...");
+            else
+                ShowToast($"Locked: defeat {BossName(costume.UnlockedBy.Value)} to win it");
             return;
         }
 
@@ -227,6 +231,21 @@ public class OutfitsLayer : MenuLayer
                 ShowToast($"{costume.Name} unlocked! Press Equip to wear it.");
         };
         Open(prompt);
+    }
+
+    /// <summary>A boss's name for a sentence ("DOCTOR OCTOPUS" -> "Doctor Octopus")</summary>
+    public static string BossName(BossId boss)
+    {
+        if (boss == BossId.FinalBoss)
+            return "the Dark Spider";
+        var words = Bosses.InfoFor(boss).Name.ToLowerInvariant().Split(' ');
+        for (int i = 0; i < words.Length; i++)
+        {
+            if (words[i].Length > 0)
+                words[i] = char.ToUpperInvariant(words[i][0]) + words[i][1..];
+        }
+        string name = string.Join(' ', words);
+        return boss == BossId.GreenGoblin ? "the " + name : name;
     }
 
     private void ShowToast(string message)
@@ -347,8 +366,8 @@ public class OutfitsLayer : MenuLayer
         if (equipped)
             Fill(new RectangleF(card.X, card.Y, card.Width, 4), EquippedColor * alpha);
 
-        // a reward suit stays a secret (a black shape) until the one who wears it has shown himself
-        bool secret = costume.IsReward && !owned && !_save.FinalBossRevealed;
+        // the final boss's suit stays a secret (a black shape) until he has shown himself
+        bool secret = costume.UnlockedBy == BossId.FinalBoss && !owned && !_save.FinalBossRevealed;
 
         // artwork on the left
         var portraitArea = new RectangleF(card.X + Padding, card.Y + Padding, PortraitWidth, PortraitHeight);
@@ -378,7 +397,14 @@ public class OutfitsLayer : MenuLayer
 
         if (costume.IsReward)
         {
-            string how = owned ? "Won: beat the final boss" : secret ? "Unlock: ???" : "Unlock: beat him in 2099";
+            string how;
+            if (costume.UnlockedBy == BossId.FinalBoss)
+                how = owned ? "Won: beat the final boss" : secret ? "Unlock: ???" : "Unlock: beat him in 2099";
+            else
+            {
+                string boss = BossName(costume.UnlockedBy.Value);
+                how = owned ? $"Won: beat {boss}" : $"Unlock: defeat {boss}";
+            }
             DrawFitted(how, new Vector2(textLeft, y), 0.6f, textWidth, (owned ? EquippedColor : ClosetLayer.LabelColor) * alpha);
         }
         else if (costume.IsFree)

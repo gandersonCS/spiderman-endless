@@ -80,6 +80,33 @@ only for this class project. It isn't for sale and isn't meant to be published o
     original). Source: TODO.
   Used without permission for this class project only.
 
+- The boss-reward suits and Peter Parker - recolors of `spiderman.png` (same frame layout), all built by
+  `Textures/Originals/recolor_suits.py` from the same hand-placed per-frame marks as Iron Spider
+  (`ironspider_emblems.json`; `suit_regions.py` turns them into eyes, head, torso, forearms, hands,
+  boots and knees). Same source as `spiderman.png`:
+  - `spiderman_armor.png` - Spider-Armor MK I (Rhino's reward): silver plates, black legs and gloves
+  - `spiderman_ff.png` - Future Foundation suit (Sandman's): white, black side panels, eyes and spider
+  - `spiderman_damaged.png` - Battle Damaged suit (Green Goblin's): scuffed classic suit, mask torn
+    open over his hair and face, rips at the shoulder, forearm and knee
+  - `spiderman_electroproof.png` - Electro-Proof suit (Electro's): navy with orange pads
+  - `spiderman_ultimate.png` - Ultimate black suit (Venom's): purple-sheened black with a big white
+    spider front and back (his webs are purple in game)
+  - `spiderman_superior.png` - Superior Spider-Man suit (Doctor Octopus's): red and black, black spider;
+    `spiderman_superior_arms.png` is Iron Spider's arm overlay redrawn in red (his robot arms, on attacks)
+  - `spiderman_peter.png` - Peter Parker in street clothes, colored after the sheet's own "Level
+    Entrance" frames (brown jacket, blue shirt, black trousers, his face and hair)
+- Costume card artwork for those suits, cropped and scaled down to 320x400 from images supplied by
+  the developer (fan art and official Marvel art; artists: TODO). Used without permission for this
+  class project only:
+  - `suit_ultimate.png` - black suit Spider-Man with a white spider in front of the moon (artist's
+    signature bottom middle of the original)
+  - `suit_ff.png` - Future Foundation Spider-Man fan art (signed bottom left)
+  - `suit_superior.png` - Superior Spider-Man swinging past a crowd of Doc Ock heads (signed "Ramos")
+  - `suit_electroproof.png` - Electro-proof suit art from *Spider-Man Unlimited* (Gameloft)
+  - `suit_armor.png` - Spider-Armor MK I fighting Doc Ock (signed "Ringo / Kesel")
+  - `suit_damaged.png` - battle damaged Spider-Man cover art (signed "Morales")
+  - `suit_peter.png` - Peter Parker with his camera (comic panel on an orange city backdrop)
+
 - `Textures/task_force_soldier.png` - the task force soldiers. Cut out of **Open Gunner Hero
   Version 2** by Master484 (credit and license are printed on the sheet), OpenGameArt:
   <https://opengameart.org/content/open-gunner-starter-kit>. License: **CC-BY 3.0**,
@@ -116,7 +143,9 @@ only for this class project. It isn't for sale and isn't meant to be published o
 
 - `Textures/spiderman_darkspider.png` - the Dark Spider suit (the final boss, and the costume you win
   for beating him), based on the Dark Suit from *Marvel's Spider-Man* (Insomniac Games, 2018). **Made by
-  me**: a recolor of `spiderman.png` (same frame layout), so the same GBA sprites underneath.
+  me**: a recolor of `spiderman.png` (same frame layout), so the same GBA sprites underneath. The red
+  long-legged spider on his chest and back is stamped on every frame (the boss's own frames too) by
+  `Textures/Originals/recolor_suits.py dark`, using the per-frame marks plus `suit_marks_extra.json`.
 - `Textures/dark_spider_logo.png` - the final boss's dark spider logo (on his pylons, all over 2099
   during his fight, and in the credits). **Made by me**.
 - `Textures/Bosses/dark_spider.png` - the final boss's frames, cut out of `spiderman_darkspider.png`,

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Microsoft.Xna.Framework;
 using SpiderManEndless.Simulation;
 
 namespace SpiderManEndless.Settings;
@@ -18,12 +19,19 @@ namespace SpiderManEndless.Settings;
 /// Optional sheet drawn behind him while he attacks, e.g. Iron Spider's spider arms (see SpiderArms)
 /// </param>
 /// <param name="UnlockedBy">
-/// A suit that can't be bought: it's won by beating this boss (the Dark Spider suit, for beating
-/// the final boss). Null for the ones in the shop
+/// A suit that can't be bought: it's won the first time you beat this boss (each of the Sinister
+/// Six has one, and the final boss gives the Dark Spider suit). Null for the ones in the shop
 /// </param>
+/// <param name="WebColor">The colour of his web lines in this suit (null = the usual white)</param>
 public sealed record Costume(string Id, string Name, string FirstAppearance, int Price, string SpriteSheet, string Portrait,
-    string AttackOverlay = null, BossId? UnlockedBy = null)
+    string AttackOverlay = null, BossId? UnlockedBy = null, Color? WebColor = null)
 {
+    /// <summary>The usual web colour</summary>
+    public static readonly Color DefaultWebColor = new(235, 240, 245);
+
+    /// <summary>The colour of his webs in this suit</summary>
+    public Color Web => WebColor ?? DefaultWebColor;
+
     public bool IsFree => Price <= 0 && UnlockedBy == null;
 
     /// <summary>True for a suit that's won, not bought</summary>
@@ -50,12 +58,67 @@ public static class Costumes
         "Textures/spiderman_ironspider", "Textures/suit_ironspider",
         AttackOverlay: "Textures/spiderman_ironspider_arms");    // gold spider arms pop out when he attacks
 
+    /// <summary>Peter Parker in his street clothes: still swings and shoots webs, just no mask</summary>
+    public static readonly Costume PeterParker = new(
+        "peter_parker", "Peter Parker", "Amazing Fantasy #15 (1962)", 20000,
+        "Textures/spiderman_peter", "Textures/suit_peter");
+
+    // ---- won, not bought: the first time you beat each boss, his suit is yours ----
+
+    /// <summary>For beating Rhino</summary>
+    public static readonly Costume SpiderArmor = new(
+        "spider_armor_mk1", "Spider-Armor MK I", "Web of Spider-Man #100 (1993)", 0,
+        "Textures/spiderman_armor", "Textures/suit_armor", UnlockedBy: BossId.Rhino);
+
+    /// <summary>For beating Sandman</summary>
+    public static readonly Costume FutureFoundation = new(
+        "future_foundation", "Future Foundation Suit", "FF #1 (2011)", 0,
+        "Textures/spiderman_ff", "Textures/suit_ff", UnlockedBy: BossId.Sandman);
+
+    /// <summary>For beating the Green Goblin</summary>
+    public static readonly Costume BattleDamaged = new(
+        "battle_damaged", "Battle Damaged Suit", "Amazing Fantasy #15 (1962)", 0,
+        "Textures/spiderman_damaged", "Textures/suit_damaged", UnlockedBy: BossId.GreenGoblin);
+
+    /// <summary>For beating Electro</summary>
+    public static readonly Costume ElectroProof = new(
+        "electro_proof", "Electro-Proof Suit", "The Amazing Spider-Man #425 (1997)", 0,
+        "Textures/spiderman_electroproof", "Textures/suit_electroproof", UnlockedBy: BossId.Electro);
+
+    /// <summary>For beating Venom: purple webs</summary>
+    public static readonly Costume UltimateBlack = new(
+        "ultimate_black", "Ultimate Black Suit", "Ultimate Spider-Man #33 (2003)", 0,
+        "Textures/spiderman_ultimate", "Textures/suit_ultimate", UnlockedBy: BossId.Venom,
+        WebColor: new Color(168, 104, 240));
+
+    /// <summary>For beating Doctor Octopus: his red robot arms come out when he attacks</summary>
+    public static readonly Costume Superior = new(
+        "superior", "Superior Spider-Man Suit", "Superior Spider-Man #1 (2013)", 0,
+        "Textures/spiderman_superior", "Textures/suit_superior",
+        AttackOverlay: "Textures/spiderman_superior_arms", UnlockedBy: BossId.DocOck);
+
     /// <summary>The final boss's own dark suit: yours once you've beaten him (it can't be bought)</summary>
     public static readonly Costume DarkSpider = new(
         "dark_spider", "Dark Spider Suit", "Marvel's Spider-Man (2018)", 0,
         "Textures/spiderman_darkspider", "Textures/suit_darkspider", UnlockedBy: BossId.FinalBoss);
 
-    public static IReadOnlyList<Costume> All { get; } = new[] { Classic, Symbiote, IronSpider, DarkSpider };
+    public static IReadOnlyList<Costume> All { get; } = new[]
+    {
+        Classic, Symbiote, IronSpider, PeterParker,
+        SpiderArmor, FutureFoundation, BattleDamaged, ElectroProof, UltimateBlack, Superior,     // Sinister Six order
+        DarkSpider,
+    };
+
+    /// <summary>The suit beating this boss wins you, or null</summary>
+    public static Costume RewardFor(BossId boss)
+    {
+        foreach (var costume in All)
+        {
+            if (costume.UnlockedBy == boss)
+                return costume;
+        }
+        return null;
+    }
 
     /// <summary>The costume with this id, or null if there isn't one</summary>
     public static Costume Find(string id)

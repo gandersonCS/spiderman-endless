@@ -86,7 +86,7 @@ public partial class WorldView
     private void DrawWeb(Vector2 from, Vector2 to, float alpha = 1)
     {
         DrawLine(from, to, Color.Black * (0.35f * alpha), 5);
-        DrawLine(from, to, RopeColor * alpha, 2.5f);
+        DrawLine(from, to, _webColor * alpha, 2.5f);
     }
 
     /// <summary>A web shooting out from his hand toward its anchor, then holding</summary>

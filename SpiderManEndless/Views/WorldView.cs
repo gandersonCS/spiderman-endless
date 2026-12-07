@@ -90,6 +90,7 @@ public partial class WorldView : WorldLayer
     private readonly CityBackdrop _backdrop;
     private readonly Texture2D _spidey;
     private readonly Texture2D _attackOverlay;
+    private readonly Color _webColor;      // his own web: white, or the equipped suit's colour (bosses' webs stay RopeColor)
     private readonly SaveFile _save;
     private readonly HazardSprites _hazardSprites;
     private readonly Func<bool> _canContinue;
@@ -115,11 +116,13 @@ public partial class WorldView : WorldLayer
     /// <param name="attackOverlay">The equipped suit's attack overlay (e.g. Iron Spider's spider arms), drawn behind him while he attacks</param>
     /// <param name="stageArt">How each stage looks (without it, every stage looks like New York)</param>
     /// <param name="bossArt">How the bosses look (without it, they aren't drawn)</param>
+    /// <param name="webColor">The colour of his web lines (the equipped suit's, e.g. purple for the Ultimate black suit)</param>
     public WorldView(GameSession session, SpriteFont font, Texture2D tileset, CityBackdrop backdrop, Texture2D spidey,
         SaveFile save = null, Func<bool> canContinue = null, Func<bool> buttonsActive = null,
         HazardSprites hazardSprites = null, Texture2D attackOverlay = null,
-        IReadOnlyDictionary<StageId, StageArt> stageArt = null, BossArt bossArt = null)
+        IReadOnlyDictionary<StageId, StageArt> stageArt = null, BossArt bossArt = null, Color? webColor = null)
     {
+        _webColor = webColor ?? RopeColor;
         _stageArt = stageArt;
         _bossArt = bossArt;
         _attackOverlay = attackOverlay;
@@ -547,7 +550,7 @@ public partial class WorldView : WorldLayer
                 {
                     var tip = Vector2.Lerp(hand, anchorOnScreen, MathF.Min(1f, runner.SwingSeconds / 0.07f));
                     DrawLine(hand, tip, Color.Black * 0.35f, 5);
-                    DrawLine(hand, tip, RopeColor, 2.5f);
+                    DrawLine(hand, tip, _webColor, 2.5f);
                     DrawAttack(SpiderFrames.AttackFrame(runner.Attack, runner.AttackSeconds), feet);
                 }
                 else
@@ -562,8 +565,8 @@ public partial class WorldView : WorldLayer
                     var tip = Vector2.Lerp(exitOnScreen, anchorOnScreen, MathF.Min(1f, runner.SwingSeconds / 0.07f));
                     DrawLine(exitOnScreen, tip, Color.Black * 0.35f, 5);
                     if (palmOnScreen != exitOnScreen)
-                        DrawLine(palmOnScreen, exitOnScreen, RopeColor, PixelScale + 0.5f);
-                    DrawLine(exitOnScreen, tip, RopeColor, 2.5f);
+                        DrawLine(palmOnScreen, exitOnScreen, _webColor, PixelScale + 0.5f);
+                    DrawLine(exitOnScreen, tip, _webColor, 2.5f);
                 }
                 break;
             }

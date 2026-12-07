@@ -18,6 +18,8 @@ namespace SpiderManEndless.Views;
 /// pause bindings) and, only when several people are playing, when players join or leave.
 /// (Single player games shouldn't show multiplayer details.) The game state checks for clicks
 /// on <see cref="PauseButton"/>, since pausing is up to it.
+/// It also slides in achievement cards from the top of the screen (<see cref="ShowAchievement"/>),
+/// like beating a boss for the first time and winning his suit.
 /// </remarks>
 public class HudLayer : Layer
 {
@@ -32,6 +34,9 @@ public class HudLayer : Layer
     private readonly Func<bool> _showPause;
     private readonly Func<bool> _buttonsActive;
     private readonly List<(string Text, TimeSpan Shown)> _messages = new();
+    private readonly Queue<Achievement> _achievements = new();
+    private Achievement _achievement;
+    private float _achievementTime;
     private TimeSpan _now;
     private Rectangle? _pauseButton;
 
@@ -76,8 +81,90 @@ public class HudLayer : Layer
         }
     }
 
+    // ---------------------------------------------------------------- achievements
+
+    private const float AchievementSlide = 0.35f;     // seconds to slide in (and out)
+    private const float AchievementHold = 4.5f;       // seconds it stays up
+    private static readonly Color AchievementGold = new(255, 196, 64);
+
+    private sealed record Achievement(string Title, string Line, Texture2D Icon);
+
+    /// <summary>
+    /// Slides an achievement card in at the top of the screen ("ACHIEVEMENT UNLOCKED", a title and
+    /// a line under it, and an optional picture on the left). If one is already up, this one waits
+    /// its turn
+    /// </summary>
+    public void ShowAchievement(string title, string line, Texture2D icon = null)
+    {
+        _achievements.Enqueue(new Achievement(title, line, icon));
+        if (_achievement == null)
+            NextAchievement();
+    }
+
+    private void NextAchievement()
+    {
+        _achievement = _achievements.Count > 0 ? _achievements.Dequeue() : null;
+        _achievementTime = 0;
+        if (_achievement != null)
+            Theme.Sounds.Play(UiSound.Confirm);
+    }
+
+    private void UpdateAchievement(float dt)
+    {
+        if (_achievement == null)
+            return;
+        _achievementTime += dt;
+        if (_achievementTime >= AchievementSlide * 2 + AchievementHold)
+            NextAchievement();
+    }
+
+    private void DrawAchievement(Viewport viewport, float alpha)
+    {
+        if (_achievement == null)
+            return;
+        var font = Theme.TextFont;
+        float t = _achievementTime;
+        float total = AchievementSlide * 2 + AchievementHold;
+        // 0 = hidden above the screen, 1 = all the way in (eased)
+        float shown = t < AchievementSlide ? t / AchievementSlide
+            : t > total - AchievementSlide ? (total - t) / AchievementSlide : 1;
+        shown = 1 - (1 - shown) * (1 - shown);
+
+        const float iconW = 48, iconH = 60, pad = 10, headerScale = 0.5f, titleScale = 0.8f, lineScale = 0.55f;
+        float textWidth = MathF.Max(font.MeasureString(_achievement.Title).X * titleScale,
+            MathF.Max(font.MeasureString(_achievement.Line).X * lineScale, font.MeasureString("ACHIEVEMENT UNLOCKED").X * headerScale));
+        float width = pad + (_achievement.Icon != null ? iconW + pad : 0) + textWidth + pad;
+        float height = MathF.Max(iconH, font.LineSpacing * (headerScale + titleScale + lineScale)) + pad * 2;
+        float x = MathF.Round((viewport.Width - width) / 2);
+        float y = MathF.Round(Margin - (height + Margin + 4) * (1 - shown));
+        var card = new Rectangle((int)x, (int)y, (int)width, (int)height);
+
+        Fill(card, ButtonColor * (0.92f * alpha));
+        Fill(new Rectangle(card.X, card.Y, card.Width, 3), AchievementGold * alpha);
+        Fill(new Rectangle(card.X, card.Bottom - 2, card.Width, 2), AchievementGold * (0.5f * alpha));
+
+        float textX = card.X + pad;
+        if (_achievement.Icon != null)
+        {
+            var iconBounds = new Rectangle(card.X + (int)pad, card.Y + (int)((height - iconH) / 2), (int)iconW, (int)iconH);
+            SpriteBatch.Draw(_achievement.Icon, iconBounds, Color.White * alpha);
+            Fill(new Rectangle(iconBounds.X, iconBounds.Bottom, iconBounds.Width, 1), AchievementGold * (0.6f * alpha));
+            textX += iconW + pad;
+        }
+        float textY = card.Y + pad;
+        SpriteBatch.DrawString(font, "ACHIEVEMENT UNLOCKED", new Vector2(textX, textY), AchievementGold * alpha, 0,
+            Vector2.Zero, headerScale, SpriteEffects.None, 0);
+        textY += font.LineSpacing * headerScale;
+        SpriteBatch.DrawString(font, _achievement.Title, new Vector2(textX, textY), Color.White * alpha, 0,
+            Vector2.Zero, titleScale, SpriteEffects.None, 0);
+        textY += font.LineSpacing * titleScale;
+        SpriteBatch.DrawString(font, _achievement.Line, new Vector2(textX, textY), Color.White * (0.75f * alpha), 0,
+            Vector2.Zero, lineScale, SpriteEffects.None, 0);
+    }
+
     public override void Update(GameTime gameTime)
     {
+        UpdateAchievement((float)gameTime.ElapsedGameTime.TotalSeconds);
         _now = gameTime.TotalGameTime;
         _messages.RemoveAll(m => _now - m.Shown > MessageDuration);
 
@@ -108,6 +195,8 @@ public class HudLayer : Layer
                 SpriteEffects.None, 0);
             position.Y -= lineHeight;
         }
+
+        DrawAchievement(viewport, alpha);
 
         SpriteBatch.End();
     }

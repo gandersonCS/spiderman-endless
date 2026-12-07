@@ -737,11 +737,11 @@
 },
 "swing:0": {
 "torso": [
-22,
-10,
-11,
-13,
-3,
+25,
+9,
+18,
+15,
+3.5,
 "front"
 ],
 "g": [
@@ -764,7 +764,12 @@
 22
 ]
 ],
-"mask": "box"
+"mask": "box",
+"center": [
+21,
+12
+],
+"angled": true
 },
 "swing:1": {
 "torso": [
@@ -888,15 +893,16 @@
 28
 ]
 ],
-"mask": "box"
+"mask": "box",
+"angled": true
 },
 "jab:1": {
 "torso": [
-29,
+30,
 6,
-29,
+27,
 16,
-4,
+3,
 "front"
 ],
 "g": [
@@ -919,15 +925,20 @@
 27
 ]
 ],
-"mask": "box"
+"mask": "box",
+"center": [
+29,
+10
+],
+"angled": true
 },
 "jab:2": {
 "torso": [
-29,
+30,
 6,
-29,
+27,
 16,
-4,
+3,
 "front"
 ],
 "g": [
@@ -950,15 +961,20 @@
 27
 ]
 ],
-"mask": "box"
+"mask": "box",
+"center": [
+29,
+10
+],
+"angled": true
 },
 "jab:3": {
 "torso": [
-30,
-6,
 29,
+6,
+27,
 16,
-4,
+3,
 "front"
 ],
 "g": [
@@ -981,7 +997,12 @@
 27
 ]
 ],
-"mask": "box"
+"mask": "box",
+"center": [
+28,
+10
+],
+"angled": true
 },
 "jab:4": {
 "torso": [
@@ -1008,7 +1029,8 @@
 27
 ]
 ],
-"mask": "box"
+"mask": "box",
+"angled": true
 },
 "jab:5": {
 "torso": [
@@ -1039,7 +1061,8 @@
 26
 ]
 ],
-"mask": "box"
+"mask": "box",
+"angled": true
 },
 "airkick:0": {
 "torso": [
@@ -1781,4 +1804,4 @@
 ],
 "mask": "box"
 }
-}
+}

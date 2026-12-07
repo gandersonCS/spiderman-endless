@@ -640,7 +640,7 @@ public class MainMenuLayer : MenuLayer
     private void DrawWeb(Vector2 from, Vector2 to, float alpha)
     {
         DrawLine(from, to, Color.Black * (0.35f * alpha), 5);
-        DrawLine(from, to, WebColor * alpha, 2.5f);
+        DrawLine(from, to, (_costume?.Web ?? WebColor) * alpha, 2.5f);
     }
 
     private void DrawLine(Vector2 from, Vector2 to, Color color, float width)

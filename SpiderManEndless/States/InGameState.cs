@@ -39,6 +39,7 @@ public sealed class InGameState : AppState, ILoadable
     private CityBackdrop _backdrop;
     private Texture2D _spidey;
     private Texture2D _attackOverlay;    // e.g. Iron Spider's spider arms, null for most suits
+    private Color _webColor;              // e.g. the Ultimate black suit's purple webs
     private HazardSprites _hazardSprites;
     private Dictionary<StageId, StageArt> _stageArt;
     private BossArt _bossArt;
@@ -123,6 +124,7 @@ public sealed class InGameState : AppState, ILoadable
         var costume = Costumes.Equipped(services.GetService<SaveFile>());
         _spidey = _content.Load<Texture2D>(costume.SpriteSheet);
         _attackOverlay = costume.AttackOverlay != null ? _content.Load<Texture2D>(costume.AttackOverlay) : null;
+        _webColor = costume.Web;
         _hazardSprites = new HazardSprites(_content);
         yield return 0.4f;
         _stageArt = StageArt.LoadAll(_content, _tileset, _backdrop, _hazardSprites);
@@ -155,6 +157,7 @@ public sealed class InGameState : AppState, ILoadable
         // The world, with the HUD over it; both react to the simulation's events
         // Their on-screen buttons only respond while the game is the top state (not under the pause menu)
         _worldView = Show(new WorldView(Session, _gameFont, _tileset, _backdrop, _spidey, _save,
+            webColor: _webColor,
             canContinue: () => Session.World.CanContinue && CanAffordContinue(),
             buttonsActive: () => IsTop && _continuePrompt == null,
             hazardSprites: _hazardSprites, attackOverlay: _attackOverlay, stageArt: _stageArt, bossArt: _bossArt));
@@ -205,7 +208,13 @@ public sealed class InGameState : AppState, ILoadable
                 _save?.RecordStageVisited(changed.To);
                 break;
             case BossDefeated defeated:
-                _save?.RecordBossDefeated(defeated.Boss);
+                // the first time a boss goes down, his suit is yours: say so with an achievement
+                if (_save?.RecordBossDefeated(defeated.Boss) == true && Costumes.RewardFor(defeated.Boss) is Costume reward)
+                {
+                    _hud.ShowAchievement($"{reward.Name} unlocked!",
+                        $"For defeating {OutfitsLayer.BossName(defeated.Boss)}. Wear it from the Closet",
+                        _content.Load<Texture2D>(reward.Portrait));
+                }
                 break;
 
             // the final boss's ending is over: the credits
