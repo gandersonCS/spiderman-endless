@@ -123,6 +123,8 @@ public sealed class SaveFile
     {
         if (costume == null)
             return false;
+        if (costume.UnlockedBy is BossId boss)
+            return HasDefeated(boss);       // won, not bought
         if (costume.IsFree)
             return true;
         Data.OwnedCostumes ??= new List<string>();
@@ -138,7 +140,7 @@ public sealed class SaveFile
     /// <returns>False if it's already owned or they can't afford it (nothing changes)</returns>
     public bool TryBuyCostume(Costume costume)
     {
-        if (costume == null || Owns(costume) || costume.Price > Data.SpiderEssence)
+        if (costume == null || costume.IsReward || Owns(costume) || costume.Price > Data.SpiderEssence)
             return false;
         Data.SpiderEssence -= costume.Price;
         Data.OwnedCostumes.Add(costume.Id);

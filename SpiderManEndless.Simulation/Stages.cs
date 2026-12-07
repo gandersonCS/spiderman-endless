@@ -377,12 +377,45 @@ public sealed class StageDirector
     /// <summary>The boss the arena at a distance is for (null outside an arena)</summary>
     public BossId? ArenaBoss { get; private set; }
 
+    /// <summary>
+    /// True once the final boss can turn up in 2099 (the save has all of the Sinister Six beaten);
+    /// until then nobody's waiting there
+    /// </summary>
+    public bool FinalBossUnlocked { get; private set; }
+
+    /// <summary>True once he's been beaten (before that, he's always waiting in 2099; after, it's the usual roll)</summary>
+    public bool FinalBossBeaten { get; private set; }
+
+    /// <summary>
+    /// Tells the run about the final boss (from the save, when the run starts): whether he can turn
+    /// up yet, and whether he's been beaten before. If 2099's already the next stage, it's rolled again
+    /// </summary>
+    public void ConfigureFinalBoss(bool unlocked, bool beaten)
+    {
+        FinalBossUnlocked = unlocked;
+        FinalBossBeaten = beaten;
+        if (Bosses.ForStage(NextStage) == BossId.FinalBoss)
+            _bossComing = FinalBossComes();
+    }
+
+    /// <summary>Is the final boss waiting in 2099? Not until he's unlocked; always, until he's beaten; then the usual roll</summary>
+    private bool FinalBossComes() => FinalBossUnlocked && (!FinalBossBeaten || _bossRandom.Chance(BossChance));
+
     /// <summary>Rolls for a boss in the stage just picked as the next one</summary>
     private void RollBoss()
     {
-        if (Bosses.ForStage(NextStage) == null)
+        var boss = Bosses.ForStage(NextStage);
+        if (boss == BossId.FinalBoss)
         {
-            // nobody to fight there (2099): still a stage gone by
+            // 2099: the one behind it all, once he's shown himself (the chance doesn't change for him)
+            _bossComing = FinalBossComes();
+            if (!_bossComing)
+                BossChance = Bosses.NextChance(BossChance, bossCame: false);
+            return;
+        }
+        if (boss == null)
+        {
+            // nobody to fight there: still a stage gone by
             _bossComing = false;
             BossChance = Bosses.NextChance(BossChance, bossCame: false);
             return;

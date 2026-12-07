@@ -154,8 +154,9 @@ public sealed class GameSession : ISimulation
 
         // a cutscene plays itself: the controls do nothing until it's over
         bool cutscene = World.Cutscene != null;
-        // Doc Ock's launch plays itself too: he runs along on his own, then drops onto the missile
-        bool bossScene = World.Boss?.LaunchCinematic == true;
+        // Doc Ock's launch plays itself too: he runs along on his own, then drops onto the missile.
+        // So does the final boss's ending
+        bool bossScene = World.Boss?.LaunchCinematic == true || World.Boss?.EndingCinematic == true;
         // a boss's finisher: he's up there with the boss, and every press is a hit
         bool finisher = World.Boss?.InFinisher == true;
         // with the Web Shooters on, attack shoots a web instead of punching (the powerups handle it below)
@@ -169,6 +170,10 @@ public sealed class GameSession : ISimulation
             if (attackPressed || jumpPressed)
                 World.Boss.PressFinisher();
         }
+        else if (World.Boss?.EndingRunnerFeet is float endingFeet)
+            World.Runner.Suspend(World.Track, dt, endingFeet);
+        else if (World.Boss?.EndingCinematic == true)
+            World.Runner.Ride(World.Track);
         else if (World.Boss?.LaunchZip is float zip)
             World.Runner.ZipUp(World.Track, dt, zip, World.Boss.Floor);
         else if (World.Boss?.LaunchScripted == true)

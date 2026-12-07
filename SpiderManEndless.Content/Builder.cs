@@ -54,6 +54,7 @@ public class Builder : ContentBuilder
         content.Include<WildcardRule>("Textures/*.png");
         content.Include<WildcardRule>("Textures/Stages/*.png");     // each stage's art (see StageArt.cs)
         content.Include<WildcardRule>("Textures/Bosses/*.png");     // the bosses and their health bar (see BossArt.cs)
+        content.Include<WildcardRule>("Textures/Credits/*.png");    // pictures shown during the credits (see CreditsLayer.cs)
 
         // Both sound effects and music are built as SoundEffects (.wav files import that way by
         // default), so music tracks can be cross-faded by the CIS580.Audio music player.
@@ -74,6 +75,10 @@ public class Builder : ContentBuilder
             "Super Attack Preparation",             // a boss's last hits (the mash attack)
             "Super Attack 01",                      // a boss beaten (one of these two)
             "Super Attack 02",
+            "Mechtopus KO Preparation",             // the final boss's last hits (the mash attack)
+            "Mechtopus KO",                         // the final boss beaten (his ending)
+            "Mothership In",                        // the credits (plays once)
+            "Mothership Out",                       // after the credits, under Continue / Main Menu
         };
         foreach (var track in tracks)
             content.Include($"Audio/Music/{track}.mp3", new Mp3Importer(), new SoundEffectProcessor());

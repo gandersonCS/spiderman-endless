@@ -64,6 +64,10 @@ public partial class WorldView
     private static readonly Color BossNameColor = new(240, 232, 214);
     private static readonly Color DefeatColor = new(255, 214, 80);
 
+    /// <summary>The final boss's colors: his black suit, and the red of his eyes and spider</summary>
+    private static readonly Color DarkSuit = new(16, 16, 20);
+    private static readonly Color DarkRed = new(220, 20, 30);
+
     /// <summary>A plain white disk, for balls and blobs</summary>
     private Texture2D Disk
     {
@@ -148,6 +152,11 @@ public partial class WorldView
             case BossWallBroken broken:
                 _effects.Add(new HazardEffect(EffectKind.RockShatter, broken.X + BossWall.Thickness / 2, broken.Y, _clock, 0.8f));
                 _popups.Add(new Popup("SMASH!", broken.X, broken.Y - 50, _clock, ShieldBreakColor));
+                break;
+            case BossUnmasked:
+                // the dark suit comes apart: a flash, and it's him
+                _flashStart = _clock;
+                ShowBanner("PETER PARKER", null, Color.White, 4.2f);
                 break;
             case BossDefeated defeated:
             {
@@ -315,6 +324,9 @@ public partial class WorldView
         (BossId.Venom, _) => "VENOM UNLEASHED!",
         (BossId.DocOck, 2) => "OCK CALLS IN BACKUP!",
         (BossId.DocOck, _) => "MISSILE LAUNCH!",
+        (BossId.FinalBoss, 2) => "HE PULLS A GUN!",
+        (BossId.FinalBoss, 3) => "NO MORE HOLDING BACK!",
+        (BossId.FinalBoss, _) => "THE FINAL STAND!",
         _ => "PHASE " + phase,
     };
 
@@ -374,6 +386,16 @@ public partial class WorldView
                 DrawLine(hand, new Vector2(x + 130 * FlybyScale(boss) * 2 * (0.5f - swing) + 40, -10), Color.White * 0.25f, 1.5f);
                 break;
             }
+            case BossId.FinalBoss:
+            {
+                // swinging high over the roofs, like Spider-Man: someone in a dark suit
+                animation = "swing";
+                float swing = (p * 4.5f) % 1;
+                y = 110 + 70 * MathF.Sin(swing * MathF.PI);
+                var hand = new Vector2(x + 4, y - 64 * FlybyScale(boss));
+                DrawLine(hand, new Vector2(x + 130 * FlybyScale(boss) * 2 * (0.5f - swing) + 40, -10), Color.White * 0.25f, 1.5f);
+                break;
+            }
             case BossId.Sandman:
                 // a wave of sand rolling along the roofs
                 animation = layout.Has("wave") ? "wave" : "idle";
@@ -416,6 +438,7 @@ public partial class WorldView
         BossId.Venom => 0.7f,
         BossId.DocOck => 0.65f,
         BossId.Sandman => 0.8f,
+        BossId.FinalBoss => 0.75f,
         _ => 0.9f,
     };
 
@@ -467,6 +490,7 @@ public partial class WorldView
             {
                 BossId.GreenGoblin => new Color(150, 255, 120),
                 BossId.Electro => ElectricYellow,
+                BossId.FinalBoss when boss.Move == BossMove.GunShot => DarkRed,
                 _ => Color.White,
             };
             float alpha = boss.AimLocked ? ((int)(_clock * 30) % 2 == 0 ? 0.95f : 0.35f) : 0.15f + 0.45f * boss.AimProgress;
@@ -565,6 +589,12 @@ public partial class WorldView
         // Venom up in the air is swinging on a web (hanging there when he's not going anywhere)
         if (boss.Id == BossId.Venom && boss.Y < boss.Floor - 20 && animation is "idle" or "walk" or "crouch" or "taunt" or "spread")
             animation = boss.Pose == BossPose.Move ? "swing" : "hang";
+        // the final boss up in the air is swinging on a web too, like Spider-Man
+        if (boss.Id == BossId.FinalBoss && boss.Y < boss.Floor - 20 && animation is "idle" or "crouch")
+            animation = "swing";
+        // his ending: knocked down out of the air, on his knees while he's beaten, then Peter Parker
+        if (boss.EndingCinematic)
+            animation = boss.Unmasked ? "peter" : boss.ModeSeconds < BossFight.EndingFallSeconds ? "tumble" : "kneel";
         if (animation != _bossAnimation)
         {
             _bossAnimation = animation;
@@ -577,8 +607,8 @@ public partial class WorldView
         float scale = layout.Scale;
         var at = new Vector2(MathF.Round(boss.X), MathF.Round(boss.Y));
 
-        // going down: he flickers out at the end
-        if (boss.Mode == BossMode.Defeated && boss.ModeSeconds > BossFight.DefeatSeconds - 0.8f
+        // going down: he flickers out at the end (not the final boss: he stays for his ending)
+        if (boss.Mode == BossMode.Defeated && !boss.EndingCinematic && boss.ModeSeconds > BossFight.DefeatSeconds - 0.8f
             && (int)(_clock * 20) % 2 == 0)
             return;
 
@@ -592,9 +622,10 @@ public partial class WorldView
 
         // Venom's always hanging off a web when he's up in the air (unless he's mid-leap): one arm
         // up, the web from that hand up off the top of the screen
-        if (boss.Id == BossId.Venom && boss.Y < boss.Floor - 20 && animation is not ("leap" or "curl" or "down"))
+        if ((boss.Id == BossId.Venom && boss.Y < boss.Floor - 20 && animation is not ("leap" or "curl" or "down"))
+            || (boss.Id == BossId.FinalBoss && animation == "swing" && !boss.EndingCinematic))
         {
-            var top = _bossArt.Top(BossId.Venom, frame);
+            var top = _bossArt.Top(boss.Id, frame);
             var hand = at + (new Vector2(top.X, top.Y) - layout.Anchor) * scale + new Vector2(0, 2);
             DrawLine(hand, new Vector2(hand.X + 60, -10), Color.Black * 0.35f, 4);
             DrawLine(hand, new Vector2(hand.X + 60, -10), RopeColor, 2);
@@ -885,11 +916,48 @@ public partial class WorldView
                     SpriteBatch.Draw(Disk, new Vector2(tip, y), null, SandDark, 0, new Vector2(16, 16), 1.55f, SpriteEffects.None, 0);
                     SpriteBatch.Draw(Disk, new Vector2(tip + 2, y - 2), null, SandLight, 0, new Vector2(16, 16), 1.3f, SpriteEffects.None, 0);
                     break;
+                case BossStrikeKind.Punch when boss.Id == BossId.FinalBoss:
+                {
+                    // his fist, too fast to see: a black streak with a red edge, and a burst at the tip
+                    Fill(new RectangleF(tip, y - 6, from - tip, 12), DarkSuit * 0.85f);
+                    Fill(new RectangleF(tip, y - 6, from - tip, 2), DarkRed);
+                    Fill(new RectangleF(tip, y + 4, from - tip, 2), DarkRed);
+                    SpriteBatch.Draw(Disk, new Vector2(tip, y), null, DarkSuit, 0, new Vector2(16, 16), 0.75f, SpriteEffects.None, 0);
+                    for (int i = 0; i < 6; i++)
+                    {
+                        float a = MathF.PI * (0.5f + i / 5f);
+                        DrawLine(new Vector2(tip, y), new Vector2(tip, y) + new Vector2(MathF.Cos(a), MathF.Sin(a)) * 14, Color.White * 0.7f, 2);
+                    }
+                    break;
+                }
                 case BossStrikeKind.Punch:
                     Fill(new RectangleF(tip, y - 7, from - tip, 14), GooBlack);
                     Fill(new RectangleF(tip, y - 4, from - tip, 4), GooBlue);
                     SpriteBatch.Draw(Disk, new Vector2(tip, y), null, GooBlack, 0, new Vector2(16, 16), 0.9f, SpriteEffects.None, 0);
                     break;
+                case BossStrikeKind.WebLine:
+                {
+                    // a long line of web from his hand, straight across along its line
+                    var hand = new Vector2(boss.X - boss.Info.HalfWidth, boss.Y - boss.Info.Height * 0.66f);
+                    var start = new Vector2(from, y);
+                    DrawLine(hand, start, Color.Black * 0.35f, 4);
+                    DrawLine(hand, start, RopeColor, 2);
+                    DrawLine(new Vector2(tip, y), start, Color.Black * 0.4f, 5);
+                    DrawLine(new Vector2(tip, y), start, RopeColor, 2.5f);
+                    // strands twisting along it
+                    for (float x = from - 6; x > tip; x -= 14)
+                    {
+                        float wave = 2.5f * MathF.Sin(x * 0.3f + _clock * 20);
+                        DrawLine(new Vector2(x, y + wave), new Vector2(x - 8, y - wave), Color.White * 0.6f, 1);
+                    }
+                    // the splat at the front
+                    for (int i = 0; i < 6; i++)
+                    {
+                        float a = i * MathF.Tau / 6 + _clock * 4;
+                        DrawLine(new Vector2(tip, y), new Vector2(tip, y) + new Vector2(MathF.Cos(a), MathF.Sin(a)) * 9, RopeColor, 1.5f);
+                    }
+                    break;
+                }
             }
         }
     }
@@ -991,6 +1059,36 @@ public partial class WorldView
                     for (int i = 1; i <= 4; i++)
                         Fill(new RectangleF(at.X - direction.X * i * 7, at.Y - direction.Y * i * 7, 3, 3), SandLight * (1 - i / 5f));
                     break;
+
+                case BossShotKind.Bullet:
+                    // a tracer: a bright streak along the way it's going
+                    DrawLine(at - direction * 22, at, new Color(255, 200, 120) * 0.5f, 3);
+                    DrawLine(at - direction * 12, at, Color.White, 2);
+                    SpriteBatch.Draw(Disk, at, null, new Color(255, 230, 170), 0, center, size, SpriteEffects.None, 0);
+                    break;
+
+                case BossShotKind.Web when boss.Id == BossId.FinalBoss:
+                {
+                    // his web: a white spider web ball, spinning (a splat, once it's stuck to the roof)
+                    float spin = shot.IsLanded ? 0 : shot.Age * 7;
+                    float squash = shot.IsLanded ? 0.45f : 1;
+                    var middle = shot.IsLanded ? at + new Vector2(0, shot.Radius * 0.5f) : at;
+                    float r = shot.Radius + 6;
+                    for (int i = 0; i < 8; i++)
+                    {
+                        float a = spin + i * MathF.PI / 4;
+                        DrawLine(middle, middle + new Vector2(MathF.Cos(a), MathF.Sin(a) * squash) * r, Color.Black * 0.4f, 3);
+                        DrawLine(middle, middle + new Vector2(MathF.Cos(a), MathF.Sin(a) * squash) * r, RopeColor, 1.5f);
+                    }
+                    for (int ring = 1; ring <= 2; ring++)
+                        for (int i = 0; i < 8; i++)
+                        {
+                            float a0 = spin + i * MathF.PI / 4, a1 = a0 + MathF.PI / 4, rr = r * ring / 2.4f;
+                            DrawLine(middle + new Vector2(MathF.Cos(a0), MathF.Sin(a0) * squash) * rr,
+                                middle + new Vector2(MathF.Cos(a1), MathF.Sin(a1) * squash) * rr, RopeColor * 0.85f, 1.2f);
+                        }
+                    break;
+                }
 
                 case BossShotKind.Web when !shot.IsLanded && shot.Gravity == 0 && VenomGoo is Texture2D goo:
                 {
@@ -1400,6 +1498,14 @@ public partial class WorldView
     }
 
     /// <summary>The white flash as Doc Ock's missile launches (it hides the change to the sky)</summary>
+    /// <summary>The end of the final boss's ending: the screen goes black (the credits come up out of it)</summary>
+    private void DrawEndingFade(float left, float right, float top, float bottom)
+    {
+        float fade = _session.World.Boss?.EndingFade ?? 0;
+        if (fade > 0)
+            Fill(new RectangleF(left, top, right - left, bottom - top), Color.Black * fade);
+    }
+
     private void DrawLaunchFlash(float left, float right, float top, float bottom)
     {
         DrawLaunchAlarm(left, right, top, bottom);

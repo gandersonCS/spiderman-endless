@@ -6,11 +6,11 @@ namespace SpiderManEndless.Tests;
 public class BossTests
 {
     [Fact]
-    public void EveryStageButTheFuture_HasItsOwnBoss()
+    public void EveryStage_HasItsOwnBoss_AndTheFinalBossWaitsIn2099()
     {
         var bosses = Bosses.SinisterSix.Select(b => Bosses.InfoFor(b).Stage).ToList();
         Assert.Equal(6, bosses.Distinct().Count());
-        Assert.Null(Bosses.ForStage(StageId.Future));
+        Assert.Equal(BossId.FinalBoss, Bosses.ForStage(StageId.Future));
         foreach (var boss in Bosses.SinisterSix)
             Assert.Equal(boss, Bosses.ForStage(Bosses.InfoFor(boss).Stage));
     }
@@ -56,9 +56,18 @@ public class BossTests
         Assert.Equal(Bosses.StartChance, Bosses.NextChance(chance, bossCame: true), 3);
     }
 
-    [Fact]
-    public void TheFinalBoss_AlwaysTakesEighteenHits()
-        => Assert.Equal(18, Bosses.FinalBossHits);
+    [Theory]
+    [InlineData(0f, 4)]
+    [InlineData(0.3f, 8)]
+    [InlineData(0.5f, 12)]
+    [InlineData(1f, 16)]
+    public void TheFinalBoss_StartsAtFourHits_OneForEachPhase(float difficulty, int hits)
+    {
+        Assert.Equal(hits, Bosses.FinalBossHitsFor(difficulty));
+        Assert.Equal(4, Bosses.InfoFor(BossId.FinalBoss).Phases);
+        // one phase per quarter of his health
+        Assert.Equal(new[] { 1, 2, 3, 4 }, Enumerable.Range(0, 4).Select(h => Bosses.PhaseFor(4, 4, h)));
+    }
 }
 
 public class BossFightTests
@@ -327,6 +336,7 @@ public class BossObstacleTests
     [InlineData(BossId.Electro, ObstacleSkin.ChargedPylon)]
     [InlineData(BossId.Sandman, ObstacleSkin.SandMound)]
     [InlineData(BossId.DocOck, ObstacleSkin.Tentacle)]
+    [InlineData(BossId.FinalBoss, ObstacleSkin.DarkSpiderPylon)]
     public void EachBoss_DropsHisOwnObstacles_ButNeverDuringHisStrike(BossId id, ObstacleSkin skin)
     {
         var session = new GameSession(77);
@@ -351,5 +361,70 @@ public class BossObstacleTests
                 break;
         }
         Assert.True(sawSkin, $"{id} never dropped a {skin}");
+    }
+}
+
+public class FinalBossTests
+{
+    [Fact]
+    public void HeOnlyWaitsIn2099_OnceTheSinisterSixAreBeaten()
+    {
+        var events = new CIS580.Simulation.EventQueue<GameEvent>();
+        foreach (bool unlocked in new[] { false, true })
+        {
+            var stages = new StageDirector(new CIS580.Simulation.DeterministicRandom(3));
+            stages.ConfigureFinalBoss(unlocked, beaten: false);
+            bool sawHim = false;
+            for (int i = 0; i < 60; i++)
+            {
+                if (stages.StageBoss != null)
+                    stages.EndBossFight(stages.BossFightMeters);
+                bool to2099 = stages.NextStage == StageId.Future;
+                stages.Update(stages.NextBoundaryMeters, events, 0);
+                events.Clear();
+                if (to2099)
+                {
+                    // locked: nobody there; unlocked (and not beaten yet): always him
+                    Assert.Equal(unlocked ? BossId.FinalBoss : null, stages.StageBoss);
+                    sawHim |= stages.StageBoss == BossId.FinalBoss;
+                }
+            }
+            Assert.Equal(unlocked, sawHim);
+        }
+    }
+
+    [Fact]
+    public void BeatingHim_PlaysTheEnding_PaysTenThousand_AndTheRunGoesOn()
+    {
+        var session = new GameSession(4242);
+        var player = new CIS580.Simulation.PlayerId(1);
+        session.AddPlayer(player);
+        session.RequestBoss(BossId.FinalBoss);
+        var world = session.World;
+        long tick = 0;
+        void Tick() => session.Tick(new CIS580.Simulation.TickContext(tick++, 1f / 60f, System.Array.Empty<CIS580.Simulation.PlayerInput>()));
+        bool unmasked = false, ended = false;
+        for (int i = 0; i < 60 * 300 && !ended; i++)
+        {
+            world.Hazards.GrantInvulnerability(1f);
+            var boss = world.Boss;
+            if (boss?.Mode == BossMode.Fighting && boss.Move == BossMove.None)
+                boss.ForcedMove = BossMove.Approach;
+            if (boss?.IsOpen == true)
+            {
+                var hurt = boss.HurtBoxOn(world.Track);
+                boss.WebHit(world.Track, world.Runner, world.Hazards, world.Essence, session.Events, tick,
+                    (hurt.Left + hurt.Right) / 2, (hurt.Top + hurt.Bottom) / 2, 5);
+            }
+            Tick();
+            unmasked |= session.Events.Pending.Any(e => e is BossUnmasked);
+            ended |= session.Events.Pending.Any(e => e is BossFightEnded { Boss: BossId.FinalBoss });
+            session.Events.Clear();
+        }
+        Assert.True(unmasked);
+        Assert.True(ended);
+        Assert.True(world.Track.IsScrolling);
+        Assert.True(world.Essence.CollectedThisRun >= Bosses.FinalBossEssence);
+        Assert.NotEqual(RunnerState.Dead, world.Runner.State);
     }
 }

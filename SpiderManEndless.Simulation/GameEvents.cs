@@ -256,6 +256,12 @@ public sealed record BossFinisherHit(long Tick, BossId Boss, double X, float Y, 
 /// <summary>The fight's over (he's gone): the stage goes back to normal</summary>
 public sealed record BossFightEnded(long Tick, BossId Boss) : GameEvent(Tick);
 
+/// <summary>
+/// The end of the final boss: beaten so hard the dark suit comes apart, and it's Peter Parker
+/// kneeling there (at track x, y). The ending plays on, then the credits
+/// </summary>
+public sealed record BossUnmasked(long Tick, BossId Boss, double X, float Y) : GameEvent(Tick);
+
 /// <summary>A moment in Doc Ock's missile launch (for the sound)</summary>
 public enum LaunchBeat
 {

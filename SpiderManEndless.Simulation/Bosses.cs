@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace SpiderManEndless.Simulation;
 
-/// <summary>The Sinister Six (plus the secret final boss, who isn't in a run yet)</summary>
+/// <summary>The Sinister Six, plus the secret final boss</summary>
 public enum BossId
 {
     GreenGoblin,
@@ -12,7 +12,10 @@ public enum BossId
     Electro,
     Venom,
     DocOck,
-    /// <summary>The Peter Parker from another universe who hired the rest. Not in the game yet: only in the codex, locked</summary>
+    /// <summary>
+    /// The Peter Parker from another universe who hired the rest, in his dark suit. He waits in
+    /// 2099 once all of the Sinister Six have been beaten (see <see cref="StageDirector.ConfigureFinalBoss"/>)
+    /// </summary>
     FinalBoss,
 }
 
@@ -42,7 +45,8 @@ public sealed record BossInfo(BossId Id, string Name, StageId Stage, int Phases,
 /// </para>
 /// <para>
 /// Health is counted in hits. A boss has 3 at the start of a run, up to 12 deep into a run (see
-/// <see cref="HitsFor"/>); 12 splits evenly into 1, 2 or 3 phases. The final boss always has 18.
+/// <see cref="HitsFor"/>); 12 splits evenly into 1, 2 or 3 phases. The final boss has 4 phases, and
+/// starts at 4 hits (one a phase), up to 16 (see <see cref="FinalBossHitsFor"/>).
 /// </para>
 /// </remarks>
 public static class Bosses
@@ -62,8 +66,14 @@ public static class Bosses
     /// <summary>The most hits a boss takes (deep into a run)</summary>
     public const int MaxHits = 12;
 
-    /// <summary>The final boss takes this many, however far into the run it is</summary>
-    public const int FinalBossHits = 18;
+    /// <summary>The fewest hits the final boss takes (one for each of his 4 phases)...</summary>
+    public const int FinalBossMinHits = 4;
+
+    /// <summary>...and the most, deep into a run</summary>
+    public const int FinalBossMaxHits = 16;
+
+    /// <summary>Spider-Essence for beating the final boss (on top of what the mash attack knocks out of him)</summary>
+    public const int FinalBossEssence = 10000;
 
     public static readonly IReadOnlyDictionary<BossId, BossInfo> All = new Dictionary<BossId, BossInfo>
     {
@@ -124,6 +134,12 @@ public static class Bosses
             return maxHits - hitsTaken <= maxHits / 3 ? 2 : 1;
         return Math.Min(phases, 1 + hitsTaken * phases / maxHits);
     }
+
+    /// <summary>
+    /// The final boss's health (in hits) at a difficulty: 4, 8, 12 or 16, so it always splits evenly
+    /// into his 4 phases
+    /// </summary>
+    public static int FinalBossHitsFor(float difficulty) => HitsFor(difficulty) / 3 * FinalBossMinHits;
 
     /// <summary>The chance after a roll: back to the start if a boss came up, otherwise a step higher</summary>
     public static float NextChance(float chance, bool bossCame)

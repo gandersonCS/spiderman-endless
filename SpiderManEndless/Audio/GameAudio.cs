@@ -437,18 +437,94 @@ public sealed class GameAudio
         }
     }
 
+    // ---- the final boss: his own song, a part for each phase ----
+
+    /// <summary>
+    /// The final boss's song ("Mechtopus", from the same rip), in four parts, one for each phase.
+    /// Each part has its own intro, then they all share the same loop (21.8 s, the end of each
+    /// file): it loops there until the next phase. Loop points found by lining the four parts up
+    /// by their ends (they're identical from there back)
+    /// </summary>
+    private static readonly LoopInfo[] FinalBossTracks =
+    {
+        new("Mechtopus Part1", LoopStart: 5.953625),
+        new("Mechtopus Part2", LoopStart: 7.44121875),
+        new("Mechtopus Part3", LoopStart: 8.43296875),
+        new("Mechtopus Part4", LoopStart: 6.94534375),
+    };
+
+    private readonly Task<LoopingTrack>[] _finalBossMusic = new Task<LoopingTrack>[4];
+
+    /// <summary>Starts loading all four parts in the background (when he's sighted, or his fight starts)</summary>
+    private void PreloadFinalBossMusic()
+    {
+        for (int i = 0; i < _finalBossMusic.Length; i++)
+        {
+            var info = FinalBossTracks[i];
+            _finalBossMusic[i] ??= Task.Run(() => LoadLoopingTrack(_content, info));
+        }
+    }
+
+    /// <summary>The part of his song for a phase (1 to 4)</summary>
+    private void PlayFinalBossMusic(int phase, TimeSpan fade)
+    {
+        PreloadFinalBossMusic();
+        try
+        {
+            Audio.MusicPlayer.Play(_finalBossMusic[Math.Clamp(phase, 1, 4) - 1].Result, fade);
+        }
+        catch (Exception)
+        {
+            // a missing part falls back to the usual boss song
+            PlayBossMusic();
+        }
+    }
+
+    /// <summary>
+    /// The credits' song: Mothership In, once. Returns how long it is (the outro and the buttons
+    /// come after it), or zero if it's missing
+    /// </summary>
+    public TimeSpan PlayCreditsMusic()
+    {
+        if (LoadMusicOnce("Mothership In") is not SoundEffect song)
+            return TimeSpan.Zero;
+        Audio.MusicPlayer.Play(song, TimeSpan.FromSeconds(0.5), loop: false);
+        return song.Duration;
+    }
+
+    /// <summary>After the credits: Mothership Out, looping, under the Continue / Main Menu buttons</summary>
+    public void PlayCreditsOutro()
+    {
+        if (LoadMusicOnce("Mothership Out") is SoundEffect song)
+            Audio.MusicPlayer.Play(song, TimeSpan.FromSeconds(0.3));
+    }
+
+    /// <summary>Back into the run after the credits: the stage's song again</summary>
+    public void ResumeStageMusic(World world) => PlayStageMusic(world.Stages.Current.Stage, world);
+
     /// <summary>The sounds of a boss fight</summary>
     private void PlayBossEvent(GameEvent gameEvent, World world)
     {
         switch (gameEvent)
         {
-            case BossSighted:
+            case BossSighted sighted:
                 // he's out there: the song starts loading, and the spider sense goes off
-                PreloadBossMusic();
+                if (sighted.Boss == BossId.FinalBoss)
+                    PreloadFinalBossMusic();
+                else
+                    PreloadBossMusic();
                 PlaySpiderSense();
+                break;
+            case BossFightStarted started when started.Boss == BossId.FinalBoss:
+                PlayFinalBossMusic(1, BossMusicFade);
                 break;
             case BossFightStarted:
                 PlayBossMusic();
+                break;
+            case BossPhaseChanged changed when changed.Boss == BossId.FinalBoss:
+                // the next part of his song (it starts on its own intro)
+                _pumpkinBlast.Play(volume: 0.9f, pitch: -0.4f);
+                PlayFinalBossMusic(changed.Phase, TimeSpan.FromSeconds(0.5));
                 break;
             case BossHit hit:
                 PlayPunch(heavy: true, pan: PanFor(world, hit.X));
@@ -468,9 +544,22 @@ public sealed class GameAudio
                 _punchHeavy.Play(pan: PanFor(world, broken.X));
                 _pylonSlam.Play(volume: 0.6f, pitch: 0.3f, pan: PanFor(world, broken.X));
                 break;
+            case BossDefeated defeated when defeated.Boss == BossId.FinalBoss:
+                // his own KO song (the credits' song follows it, so the stage's song doesn't come back)
+                _pumpkinBlast.Play(pan: PanFor(world, defeated.X));
+                if (LoadMusicOnce("Mechtopus KO") is SoundEffect ko)
+                    Audio.MusicPlayer.Play(ko, TimeSpan.FromSeconds(0.1), loop: false);
+                break;
             case BossDefeated defeated:
                 _pumpkinBlast.Play(pan: PanFor(world, defeated.X));
                 PlayVictoryTheme();
+                break;
+            case BossUnmasked unmasked:
+                _pumpkinBlast.Play(volume: 1f, pitch: -0.6f, pan: PanFor(world, unmasked.X));
+                _punchHeavy.Play(pan: PanFor(world, unmasked.X));
+                break;
+            case BossFightEnded ended when ended.Boss == BossId.FinalBoss:
+                // (the credits play their own music; the run's comes back after them: see ResumeStageMusic)
                 break;
             case BossFightEnded:
                 // (after a victory theme, the stage's song waits for it to finish: see Update)
@@ -483,7 +572,9 @@ public sealed class GameAudio
                 _zipWhoosh.Play(volume: 0.9f, pitch: -0.2f);
                 _pylonSlam.Play(volume: 0.6f, pitch: 0.4f);
                 // the boss song stops, and the build-up to the big hit plays while he gets pounded
-                if (LoadMusicOnce("Super Attack Preparation") is SoundEffect preparation)
+                // (the final boss has his own)
+                if (LoadMusicOnce(world.Boss?.Id == BossId.FinalBoss ? "Mechtopus KO Preparation" : "Super Attack Preparation")
+                    is SoundEffect preparation)
                     Audio.MusicPlayer.Play(preparation, TimeSpan.FromSeconds(0.15), loop: false);
                 break;
             case BossFinisherHit finisherHit:
@@ -532,8 +623,15 @@ public sealed class GameAudio
                         break;
                     case BossMove.TentacleLunge or BossMove.TentacleGatling or BossMove.SandPunch or BossMove.SwingIn
                         or BossMove.Pounce or BossMove.GliderDive or BossMove.PumpkinBomb or BossMove.Sandball
-                        or BossMove.ShockBall:
+                        or BossMove.ShockBall or BossMove.SwingKick or BossMove.SwingPunch or BossMove.Uppercut
+                        or BossMove.DarkPumpkins:
                         _zipWhoosh.Play(volume: 0.6f, pan: pan);
+                        break;
+                    case BossMove.WebLines or BossMove.DarkWebShot:
+                        _webShoot.Play();
+                        break;
+                    case BossMove.DarkPylons:
+                        _spiderSense.Play(volume: 0.4f, pitch: -0.2f, pan: pan);
                         break;
                 }
                 break;
@@ -741,7 +839,7 @@ public sealed class GameAudio
                 break;
             case BossSighted or BossFightStarted or BossFightEnded or BossHit or BossBlocked or BossPhaseChanged
                 or BossWallRaised or BossWallBroken or BossDefeated or BossAttacked or MissileLaunchBeat
-                or BossFinisherStarted or BossFinisherHit:
+                or BossFinisherStarted or BossFinisherHit or BossUnmasked:
                 PlayBossEvent(gameEvent, world);
                 break;
             case TrainIncoming:

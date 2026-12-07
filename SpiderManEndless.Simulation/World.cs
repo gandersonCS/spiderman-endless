@@ -265,7 +265,7 @@ public sealed class World
         Hazards.Boss = Boss;
         Hazards.ClearForBoss(events, tick);
         Stages.BossFightStarted();
-        events.Raise(new BossFightStarted(tick, id, hits, Boss.Info.Phases));
+        events.Raise(new BossFightStarted(tick, id, Boss.MaxHits, Boss.Info.Phases));
     }
 
     /// <summary>
@@ -277,7 +277,6 @@ public sealed class World
         if (Boss != null || Stages.StageBoss != null || Cutscene != null || Runner.State == RunnerState.Dead)
             return;
         var id = boss ?? Bosses.ForStage(Stages.Current.Stage) ?? BossId.Rhino;
-        // (the final boss isn't built yet: asking for it does nothing instead of crashing)
         if (!Bosses.All.ContainsKey(id))
             return;
         Stages.ScheduleBoss(id, Track.DistanceMeters + 4);

@@ -24,6 +24,8 @@
     <None Remove="Icon.bmp" />
     <EmbeddedResource Include="spideyicon.ico" LogicalName="Icon.ico" />
     <EmbeddedResource Include="Icon.bmp" LogicalName="Icon.bmp" />
+    <!-- the credits after the final boss are made from this (see UI/CreditsLayer.cs) -->
+    <EmbeddedResource Include="..\ASSETS.md" LogicalName="ASSETS.md" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\CIS580\CIS580.Core\CIS580.Core.csproj" />

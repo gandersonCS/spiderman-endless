@@ -755,9 +755,11 @@ public sealed class HazardField
     }
 
     /// <summary>A pylon dropped from the sky onto the roof at x (or one standing on it, if fallSeconds is 0)</summary>
-    internal Pylon SpawnBossPylon(double x, float roof, float fallSeconds)
+    internal Pylon SpawnBossPylon(double x, float roof, float fallSeconds, ObstacleSkin skin = ObstacleSkin.TaskForce)
     {
-        var pylon = fallSeconds > 0 ? new Pylon(x, DropStartY, roof, fallSeconds) : new Pylon(x, roof, roof, 0);
+        var pylon = fallSeconds > 0
+            ? new Pylon(x, DropStartY, roof, fallSeconds) { Skin = skin }
+            : new Pylon(x, roof, roof, 0) { Skin = skin };
         _pylons.Add(pylon);
         return pylon;
     }

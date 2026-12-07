@@ -53,6 +53,7 @@ public sealed class InGameState : AppState, ILoadable
     private ContinuePromptLayer _continuePrompt;   // "Continue for N essence?" while it's open
     private bool _continueConfirmed;                // they said yes: send the continue to the simulation
     private int _quietFrames;                       // ignore death-screen input for a moment after the prompt closes
+    private bool _creditsOpen;                      // the credits (after the final boss) are up: the run waits
     private readonly Rumble _rumble = new();
 
     /// <summary>
@@ -174,6 +175,10 @@ public sealed class InGameState : AppState, ILoadable
         GameEventRaised += OnGameEvent;
         _save?.RecordStageVisited(Session.World.Stages.Current.Stage);
         Game.Exiting += OnGameExiting;
+
+        // the final boss waits in 2099 once all of the Sinister Six are beaten
+        if (_save != null)
+            Session.World.Stages.ConfigureFinalBoss(_save.FinalBossRevealed, _save.HasDefeated(BossId.FinalBoss));
     }
 
     private void OnGameEvent(GameEvent gameEvent)
@@ -202,7 +207,32 @@ public sealed class InGameState : AppState, ILoadable
             case BossDefeated defeated:
                 _save?.RecordBossDefeated(defeated.Boss);
                 break;
+
+            // the final boss's ending is over: the credits
+            case BossFightEnded { Boss: BossId.FinalBoss }:
+                OpenCredits();
+                break;
         }
+    }
+
+    /// <summary>
+    /// The end of the game: banks what the run's collected so far (the 10000 for him included),
+    /// then the credits go up over the run. Continue Run comes back here and the run carries on
+    /// </summary>
+    private void OpenCredits()
+    {
+        if (_creditsOpen)
+            return;
+        if (Session.World.Runner.State != RunnerState.Dead)
+            RecordRun(Session.World.Track.DistanceMeters);
+        _creditsOpen = true;
+        _rumble.StopAll();
+        _audio?.StopEffects();
+        Flow.Push(new CreditsState(_spidey, _stageArt, _bossArt, onContinue: () =>
+        {
+            _creditsOpen = false;
+            _audio?.ResumeStageMusic(Session.World);
+        }));
     }
 
     /// <summary>
@@ -272,7 +302,7 @@ public sealed class InGameState : AppState, ILoadable
 
     public override void Update(GameTime gameTime)
     {
-        if (!IsTop && _pausePolicy.PausesSimulation)
+        if (!IsTop && (_pausePolicy.PausesSimulation || _creditsOpen))
             return;
 
         // debug keys for testing stages: 1-7 head into that stage now (with the normal

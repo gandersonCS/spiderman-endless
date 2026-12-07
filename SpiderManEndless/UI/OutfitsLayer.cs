@@ -203,6 +203,14 @@ public class OutfitsLayer : MenuLayer
             return;
         }
 
+        if (costume.IsReward)
+        {
+            // won, not bought
+            Theme.Sounds.Play(UiSound.Cancel);
+            ShowToast(_save.FinalBossRevealed ? "Beat him in 2099 to make it yours" : "Locked: keep beating the Sinister Six...");
+            return;
+        }
+
         int balance = _save.Data.SpiderEssence;
         if (costume.Price > balance)
         {
@@ -339,10 +347,13 @@ public class OutfitsLayer : MenuLayer
         if (equipped)
             Fill(new RectangleF(card.X, card.Y, card.Width, 4), EquippedColor * alpha);
 
+        // a reward suit stays a secret (a black shape) until the one who wears it has shown himself
+        bool secret = costume.IsReward && !owned && !_save.FinalBossRevealed;
+
         // artwork on the left
         var portraitArea = new RectangleF(card.X + Padding, card.Y + Padding, PortraitWidth, PortraitHeight);
         if (_portraits.TryGetValue(costume, out var portrait))
-            SpriteBatch.Draw(portrait, ToRectangle(portraitArea), Color.White * alpha);
+            SpriteBatch.Draw(portrait, ToRectangle(portraitArea), (secret ? new Color(30, 30, 36) : Color.White) * alpha);
 
         // "in game" stage on the right (the runner is drawn in the point-sampled pass)
         var stage = new RectangleF(portraitArea.X + PortraitWidth + 8, portraitArea.Y,
@@ -357,14 +368,20 @@ public class OutfitsLayer : MenuLayer
         float textWidth = card.Width - Padding * 2;
         float y = portraitArea.Y + PortraitHeight + 8;
 
-        DrawFitted(costume.Name, new Vector2(textLeft, y), 0.85f, textWidth, ClosetLayer.ValueColor * alpha);
+        DrawFitted(secret ? "???" : costume.Name, new Vector2(textLeft, y), 0.85f, textWidth, ClosetLayer.ValueColor * alpha);
         y += 28;
         DrawFitted("First appearance", new Vector2(textLeft, y), 0.45f, textWidth, ClosetLayer.LabelColor * alpha);
         y += 15;
-        DrawFitted(costume.FirstAppearance, new Vector2(textLeft, y), 0.55f, textWidth, ClosetLayer.ValueColor * (0.9f * alpha));
+        DrawFitted(secret ? "???" : costume.FirstAppearance, new Vector2(textLeft, y), 0.55f, textWidth,
+            ClosetLayer.ValueColor * (0.9f * alpha));
         y += 22;
 
-        if (costume.IsFree)
+        if (costume.IsReward)
+        {
+            string how = owned ? "Won: beat the final boss" : secret ? "Unlock: ???" : "Unlock: beat him in 2099";
+            DrawFitted(how, new Vector2(textLeft, y), 0.6f, textWidth, (owned ? EquippedColor : ClosetLayer.LabelColor) * alpha);
+        }
+        else if (costume.IsFree)
         {
             DrawFitted("Worth: Free", new Vector2(textLeft, y), 0.6f, textWidth, ClosetLayer.LabelColor * alpha);
         }
@@ -389,7 +406,7 @@ public class OutfitsLayer : MenuLayer
             card.Width - Padding * 2, ButtonHeight);
         _buttonBounds[index] = ToRectangle(button);
 
-        string text = equipped ? "Equipped" : owned ? "Equip" : "Buy";
+        string text = equipped ? "Equipped" : owned ? "Equip" : costume.IsReward ? "Locked" : "Buy";
         Color fill, textColor;
         if (equipped)
         {

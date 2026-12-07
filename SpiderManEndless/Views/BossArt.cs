@@ -75,6 +75,7 @@ public static partial class BossSheets
         BossId.Electro => Electro,
         BossId.Venom => Venom,
         BossId.DocOck => DoctorOctopus,
+        BossId.FinalBoss => DarkSpider,
         _ => Rhino,
     };
 }
@@ -127,8 +128,30 @@ public sealed class BossArt
             _sheets[boss] = sheet;
             _silhouettes[boss] = HazardSprites.Silhouette(sheet);
         }
+        // the final boss (his sheet is made from the dark suit's by build_dark_spider.py)
+        try
+        {
+            var dark = content.Load<Texture2D>(BossSheets.DarkSpider.Texture);
+            _sheets[BossId.FinalBoss] = dark;
+            _silhouettes[BossId.FinalBoss] = HazardSprites.Silhouette(dark);
+            _tops[BossId.FinalBoss] = FindTops(dark, BossSheets.DarkSpider);
+        }
+        catch (ContentLoadException)
+        {
+            // (not built yet: he's drawn as Rhino rather than crashing the game)
+            _sheets[BossId.FinalBoss] = _sheets[BossId.Rhino];
+            _silhouettes[BossId.FinalBoss] = _silhouettes[BossId.Rhino];
+        }
         _bodyBottoms[BossId.DocOck] = FindBodyBottoms(_sheets[BossId.DocOck], BossSheets.DoctorOctopus);
         _tops[BossId.Venom] = FindTops(_sheets[BossId.Venom], BossSheets.Venom);
+        try
+        {
+            DarkLogo = content.Load<Texture2D>("Textures/dark_spider_logo");
+        }
+        catch (ContentLoadException)
+        {
+            DarkLogo = null;
+        }
         BarFrame = content.Load<Texture2D>("Textures/Bosses/boss_bar_frame");
         BarFill = content.Load<Texture2D>("Textures/Bosses/boss_bar_fill");
         ElectroBeam = content.Load<Texture2D>("Textures/Bosses/electro_beam");
@@ -137,6 +160,9 @@ public sealed class BossArt
     }
 
     public Texture2D Sheet(BossId boss) => _sheets[boss];
+
+    /// <summary>The final boss's dark spider logo (dark_spider_logo.png, 32x64), branding his obstacles and 2099; null if it's missing</summary>
+    public Texture2D DarkLogo { get; }
 
     /// <summary>The chunk of rubble Rhino throws (rock_pile.png)</summary>
     public Texture2D RockPile { get; }
@@ -251,6 +277,24 @@ public sealed class BossArt
         (BossId.DocOck, BossPose.Spread) => "spread",
         (BossId.DocOck, BossPose.Taunt) => "taunt",
 
+        // the final boss: Spider-Man's own moves (see BossSheets.DarkSpider)
+        (BossId.FinalBoss, BossPose.Move) => "swing",
+        (BossId.FinalBoss, BossPose.Swing) => "swing",
+        (BossId.FinalBoss, BossPose.Dive) => "kick",
+        (BossId.FinalBoss, BossPose.Crouch) => "crouch",
+        (BossId.FinalBoss, BossPose.Leap) => "leap",
+        (BossId.FinalBoss, BossPose.Windup) => move is BossMove.SwingKick ? "swing" : "crouch",
+        (BossId.FinalBoss, BossPose.Attack) => move switch
+        {
+            BossMove.Uppercut => "uppercut",
+            BossMove.DarkWebShot or BossMove.GunShot => "shoot",
+            _ => "punch",
+        },
+        (BossId.FinalBoss, BossPose.Charge) => move == BossMove.WebLines ? "upshoot" : "shoot",
+        (BossId.FinalBoss, BossPose.Throw) => "shoot",
+        (BossId.FinalBoss, BossPose.ArmsUp) => "upshoot",
+        (BossId.FinalBoss, BossPose.Taunt) => "crouch",
+
         _ => "idle",
     };
 
@@ -258,7 +302,7 @@ public sealed class BossArt
     /// True when he's hanging from a web in this animation (the view draws the web up from his hand):
     /// Venom up in the air
     /// </summary>
-    public static bool OnWeb(BossId boss, string animation) => boss == BossId.Venom && animation is "idle" or "hang" or "swing";
+    public static bool OnWeb(BossId boss, string animation) => boss is BossId.Venom or BossId.FinalBoss && animation is "idle" or "hang" or "swing";
 
     /// <summary>How fast an animation plays (frames per second)</summary>
     public static float FramesPerSecond(string animation) => animation switch
@@ -272,7 +316,7 @@ public sealed class BossArt
 
     /// <summary>True for animations that play once and hold on their last frame</summary>
     public static bool Holds(string animation) => animation is "down" or "throw" or "punch" or "lunge" or "pounce" or "fling"
-        or "reform" or "windup" or "hurt" or "reach_up";
+        or "reform" or "windup" or "hurt" or "reach_up" or "uppercut" or "upshoot" or "tumble" or "kneel";
 
     /// <summary>
     /// The middle of his face in a cell of his idle frame and his hurt frame (sheet pixels), and how

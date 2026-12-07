@@ -114,6 +114,19 @@ only for this class project. It isn't for sale and isn't meant to be published o
 - `Textures/Bosses/electro_beam.png` - Electro's crossing beams. A copy of the Grid's yellow lightning
   sheet (`Textures/Originals/Lightning_Yellow.png`) laid out like `grid_beam.png`, so same source.
 
+- `Textures/spiderman_darkspider.png` - the Dark Spider suit (the final boss, and the costume you win
+  for beating him), based on the Dark Suit from *Marvel's Spider-Man* (Insomniac Games, 2018). **Made by
+  me**: a recolor of `spiderman.png` (same frame layout), so the same GBA sprites underneath.
+- `Textures/dark_spider_logo.png` - the final boss's dark spider logo (on his pylons, all over 2099
+  during his fight, and in the credits). **Made by me**.
+- `Textures/Bosses/dark_spider.png` - the final boss's frames, cut out of `spiderman_darkspider.png`,
+  flipped to face left and packed by `Textures/Originals/build_dark_spider.py` (which also writes
+  `SpiderManEndless/Views/BossSheets.DarkSpider.Generated.cs`). Peter Parker at the end is the
+  "Level Entrance" frames of the same sheet.
+- `Textures/suit_darkspider.png` (the Outfits card) and `Textures/Credits/dark_spider_lineup.png` (shown
+  in the credits) - put together by the same script from my sheet and logo.
+- `Textures/Credits/` - pictures shown during the credits (any .png dropped in here is shown).
+
 - `Textures/background.png` (submenu background) and `Textures/gradient.png` (message box fill) -
   procedurally generated placeholders that came with the starter project, public domain.
 
@@ -137,11 +150,16 @@ it's used here without permission for this class project only.
 | `Audio/Loops/Boss A.wav` | "Boss A" | Every boss fight (loops from 20.132 s) |
 | `Audio/Music/Super Attack Preparation.mp3` | "Super Attack Preparation" | A beaten boss's last hits (mash attack) |
 | `Audio/Music/Super Attack 01.mp3`, `Super Attack 02.mp3` | "Super Attack 01/02" | A boss defeated (one or the other) |
+| `Audio/Loops/Mechtopus Part1-4.wav` | "Mechtopus Part 1-4" | The final boss, one part per phase (each part's intro, then the loop they share) |
+| `Audio/Music/Mechtopus KO Preparation.mp3` | "Mechtopus KO Preparation" | The final boss's last hits (mash attack) |
+| `Audio/Music/Mechtopus KO.mp3` | "Mechtopus KO" | The final boss defeated (his ending) |
+| `Audio/Music/Mothership In.mp3` | "Mothership In" | The credits |
+| `Audio/Music/Mothership Out.mp3` | "Mothership Out" | After the credits (Continue Run / Main Menu) |
 
 The `Loops/` files are the same songs converted to 16-bit .wav so the game can loop them past the
 intro (loop points are in `Audio/GameAudio.cs`).
 
-The other .mp3 files in `Audio/Music/` (Mechtopus, Subway, Mission Complete, etc.) are from
+The other .mp3 files in `Audio/Music/` (Subway, Mission Complete, etc.) are from
 the same rip. They aren't built into the game (`Builder.cs` only builds the tracks above); they're
 saved for boss fights and other screens later.
 

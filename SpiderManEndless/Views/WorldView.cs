@@ -224,8 +224,9 @@ public partial class WorldView : WorldLayer
             _backdropTrack = _session.World.Track;
         }
 
+        UpdateDarkWorld((float)gameTime.ElapsedGameTime.TotalSeconds);
         if (_backdrop != null)
-            BackgroundColor = StageFillColor(_session.World.Track.DistanceMeters);
+            BackgroundColor = DarkenFill(StageFillColor(_session.World.Track.DistanceMeters));
 
         // pointing at a button that can be clicked shows the hand pointer
         if (IsHovered(MenuButton) || (_canContinue() && IsHovered(ContinueButton)))
@@ -264,7 +265,10 @@ public partial class WorldView : WorldLayer
         float top = camera.Position.Y - halfHeight;
         bool sky = DrawSkyArena(track, left, right, top, bottom);      // up on Doc Ock's missile
         if (!sky)
+        {
             DrawStageBackdrop(track, left, right);
+            DrawDarkSky(track, left, right, top, bottom);               // 2099 taken over by the final boss
+        }
         DrawBossFlyby(track);                                           // the boss waiting in the next stage
         if (!sky && _session.World.Boss == null)     // not over a boss fight (they'd hide what he's doing)
             DrawNewsBoards(camera, track, runner, left, right, bottom);     // behind the roofs
@@ -284,7 +288,10 @@ public partial class WorldView : WorldLayer
                 Rebegin(camera, BlendState.AlphaBlend, SamplerState.PointClamp);
         }
         else
+        {
             DrawStageBuildings(track, left, right, bottom);
+            DrawDarkStreets(track, left, right, top, bottom);
+        }
         DrawDropShadows(hazards, track);
         DrawTrains(hazards, track, left, right);
         DrawBossBehind(track);
@@ -328,6 +335,7 @@ public partial class WorldView : WorldLayer
         DrawOffscreenMarker(hazards, runner);
         DrawText(camera, track, runner);
         DrawLaunchFlash(left, right, top, bottom);
+        DrawEndingFade(left, right, top, bottom);
     }
 
     /// <summary>
@@ -463,6 +471,21 @@ public partial class WorldView : WorldLayer
         // (in a boss's finisher he's leapt up to the boss in the middle of the screen)
         float shift = MathF.Round(_session.World.Boss?.RunnerShiftX ?? 0);
         var feet = new Vector2(RooftopTrack.RunnerX + shift, MathF.Round(runner.FeetY));
+
+        // the final boss's ending: he lays into him (a punch, then an uppercut, in turn, one every
+        // hit), then stands over him
+        if (_session.World.Boss is { EndingCinematic: true } ending && runner.State == RunnerState.Running)
+        {
+            if (ending.EndingBeatdown && ending.EndingHits > 0)
+            {
+                var kind = ending.EndingHits % 2 == 0 ? AttackKind.Uppercut : AttackKind.Jab;
+                float progress = Math.Clamp(ending.EndingSinceHit / BossFight.EndingHitEvery, 0f, 1f);
+                DrawFrame(SpiderFrames.AttackFrame(kind, progress * Runner.DurationOf(kind)), feet);
+            }
+            else
+                DrawFrame(ending.EndingBeatdown || ending.Unmasked ? SpiderFrames.Standing : SpiderFrames.Running[0], feet);
+            return;
+        }
 
         // attacking on a roof or in the air replaces the normal pose (swinging is handled below,
         // since the web still gets drawn)
@@ -831,6 +854,9 @@ public static class SpiderFrames
     };
 
     public static readonly Frame Apex = Frame.Feet(172, 493, 39, 34);
+
+    /// <summary>"Standing" on the sheet (pointing): standing over the final boss at the end</summary>
+    public static readonly Frame Standing = Frame.Feet(8, 251, 29, 33);
     public static readonly Frame Falling = Frame.Feet(230, 509, 27, 32);
     public static readonly Frame Dead = Frame.Middle(242, 2533, 35, 29);
 

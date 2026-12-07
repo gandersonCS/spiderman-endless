@@ -196,6 +196,19 @@ public partial class WorldView
                         Color.White, 0, pod.Bottom, pod.Scale, SpriteEffects.None, 0);
                 break;
             }
+            case ObstacleSkin.DarkSpiderPylon:
+            {
+                // the stage's pylon (one, or two stacked), with the final boss's dark spider on it
+                var art = PylonArtFor(obstacle, track);
+                for (int k = 0; k < obstacle.Stack; k++)
+                {
+                    var at = foot - new Vector2(0, k * Pylon.Height);
+                    SpriteBatch.Draw(art.Texture, at, art.Frame(art.FrameFor(obstacle)), Color.Lerp(Color.White, new Color(90, 70, 80), 0.45f),
+                        0, art.Bottom, art.Scale, SpriteEffects.None, 0);
+                    DrawDarkBrand(at - new Vector2(0, Pylon.Height * 0.5f), 0.7f);
+                }
+                break;
+            }
             case ObstacleSkin.RockPile when _bossArt != null:
             {
                 var rock = _bossArt.RockPile;
@@ -269,11 +282,33 @@ public partial class WorldView
         }
     }
 
+    /// <summary>The final boss's dark spider stamped on something of his (glowing faintly red)</summary>
+    private void DrawDarkBrand(Vector2 center, float scale)
+    {
+        var logo = _bossArt?.DarkLogo;
+        if (logo == null)
+            return;
+        var origin = new Vector2(logo.Width / 2f, logo.Height / 2f);
+        float glow = 0.35f + 0.2f * MathF.Sin(_clock * 5 + center.X * 0.02f);
+        SpriteBatch.Draw(logo, MathF.Round(center.X) * Vector2.UnitX + MathF.Round(center.Y) * Vector2.UnitY, null,
+            new Color(255, 60, 60) * glow, 0, origin, scale * 1.25f, SpriteEffects.None, 0);
+        SpriteBatch.Draw(logo, new Vector2(MathF.Round(center.X), MathF.Round(center.Y)), null, Color.White, 0, origin, scale,
+            SpriteEffects.None, 0);
+    }
+
     /// <summary>The red "don't touch" outline on a boss's obstacle (a band round its box: the art varies too much for a silhouette)</summary>
     private void DrawBossObstacleOutline(Pylon obstacle, float x, Color color)
     {
         if (obstacle.Skin == ObstacleSkin.ChargedPylon || obstacle.Skin == ObstacleSkin.TaskForce)
             return;     // (the charged pylon has its yellow glow)
+        if (obstacle.Skin == ObstacleSkin.DarkSpiderPylon)
+        {
+            var art = PylonArtFor(obstacle, track: _session.World.Track);
+            for (int k = 0; k < obstacle.Stack; k++)
+                DrawSpriteOutline(art.Silhouette, new Vector2(MathF.Round(x), MathF.Round(obstacle.Y - k * Pylon.Height)),
+                    art.Frame(art.FrameFor(obstacle)), 0, art.Bottom, art.Scale, SpriteEffects.None, color);
+            return;
+        }
         if (obstacle.Skin == ObstacleSkin.VenomPod && VenomPodArt is PylonArt pod)
         {
             if (obstacle.Age < ThrownPodSeconds)
@@ -336,9 +371,14 @@ public partial class WorldView
                 continue;
             }
             var aerialArt = ArtAt(track.MetersAt(aerial.X))?.AerialPylon ?? _hazardSprites.AerialPylon;
+            bool branded = aerial.Skin == ObstacleSkin.DarkSpiderBar;
             foreach (var (at, frame, rotation) in AerialSegments(aerial, x))
-                SpriteBatch.Draw(aerialArt, at, HazardSprites.PylonFrame(frame), Color.White, rotation,
+            {
+                SpriteBatch.Draw(aerialArt, at, HazardSprites.PylonFrame(frame), branded ? new Color(150, 120, 130) : Color.White, rotation,
                     HazardSprites.AerialPylonCenter, HazardSprites.AerialPylonScale, SpriteEffects.None, 0);
+                if (branded)
+                    DrawDarkBrand(at, 0.55f);
+            }
         }
 
         foreach (var bomb in hazards.Pumpkins)

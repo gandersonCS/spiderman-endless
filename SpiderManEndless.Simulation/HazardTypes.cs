@@ -717,4 +717,8 @@ public enum ObstacleSkin
     VenomPod,
     /// <summary>Sandman: a mound of sand (jump it)</summary>
     SandMound,
+    /// <summary>The final boss: the stage's pylon, branded with his dark spider (one: jump it; two stacked: hold it)</summary>
+    DarkSpiderPylon,
+    /// <summary>The final boss: a pylon bar left in the air with his dark spider on it (low: jump it; high: run under)</summary>
+    DarkSpiderBar,
 }
