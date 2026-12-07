@@ -77,7 +77,7 @@ public sealed class HazardField
     /// </remarks>
     public static readonly (double Meters, float Difficulty)[] DifficultyCurve =
     {
-        (0, 0f), (GraceMeters, 0f), (1000, 0.2f), (2000, 0.32f), (3000, 0.42f), (5000, 0.55f),
+        (0, 0f), (GraceMeters, 0.08f), (1000, 0.22f), (2000, 0.34f), (3000, 0.44f), (5000, 0.56f),
         (7000, 0.65f), (10000, 0.78f), (15000, 0.9f), (20000, 1f),
     };
 
@@ -95,8 +95,9 @@ public sealed class HazardField
 
     // seconds between spawns at cruising speed, at the easiest and hardest. Going faster than
     // cruising speed (swinging) makes spawns come faster too, so they keep up with him
-    public const float EasySpawnSeconds = 2.1f;
-    public const float HardSpawnSeconds = 0.85f;
+    // (it used to be 2.1 to 0.85: so little came at you early that runs felt empty)
+    public const float EasySpawnSeconds = 1.15f;
+    public const float HardSpawnSeconds = 0.55f;
 
     // ---- adapting to how he plays ----
 
@@ -308,7 +309,7 @@ public sealed class HazardField
     public const int MinTilesFromRoofEnd = 5;
 
     /// <summary>Things on roofs are at least this far apart, so there's room to land between them</summary>
-    public const float MinGroundSpacing = 300f;
+    public const float MinGroundSpacing = 230f;
 
     /// <summary>
     /// Coming down onto a shielded soldier with his feet no more than this far below the top of
@@ -325,8 +326,8 @@ public sealed class HazardField
     /// <summary>Landing on a soldier's head (feet this close to his top, falling) takes him down</summary>
     public const float StompReach = 18f;
 
-    /// <summary>Most spider-sense threats at once: 1 early on, 2 mid-run, 3 when it's hardest</summary>
-    public static int MaxThreatsAt(float difficulty) => difficulty < 0.45f ? 1 : difficulty < 0.8f ? 2 : 3;
+    /// <summary>Most spider-sense threats at once: 2 early on, 3 mid-run, 4 when it's hardest</summary>
+    public static int MaxThreatsAt(float difficulty) => difficulty < 0.4f ? 2 : difficulty < 0.75f ? 3 : 4;
 
     // ---- rewards ----
 
@@ -929,6 +930,12 @@ public sealed class HazardField
     // spawn director
     // ================================================================================
 
+    /// <summary>How long pylons hold off when a train is waiting for a clear track...</summary>
+    public const float ClearForTrainSeconds = 2.5f;
+    /// <summary>...and at most this often (so the tracks aren't left empty waiting on trains)</summary>
+    public const float TrainHoldCooldownSeconds = 7f;
+    private float _clearForTrain = -TrainHoldCooldownSeconds;
+
     internal enum SpawnKind { RooftopSoldier, Flyer, GroundPylon, FallingPylon, PumpkinBomb, Train, AerialPylon }
 
     private void RunDirector(RooftopTrack track, Runner runner, EventQueue<GameEvent> events, long tick, float dt)
@@ -937,6 +944,8 @@ public sealed class HazardField
         // stays about the same no matter how he moves
         float pace = MathF.Max(1f, track.Speed / MathF.Max(1f, track.CruiseSpeed));
         _spawnIn -= dt * pace;
+        if (_clearForTrain > -TrainHoldCooldownSeconds)
+            _clearForTrain -= dt;
         if (_spawnIn > 0)
             return;
 
@@ -958,8 +967,8 @@ public sealed class HazardField
             SpawnKind.RooftopSoldier => TrySpawnRooftopSoldier(track, d),
             SpawnKind.Flyer => TrySpawnFlyer(track, d),
             SpawnKind.AerialPylon => TrySpawnAerialPylon(track, d),
-            SpawnKind.GroundPylon => !TrainComing(track) && TrySpawnGroundPylon(track),
-            SpawnKind.FallingPylon => !TrainComing(track) && !ArrivalClashes(track, FallingPylonArrival(track, d), 0, 0, 0)
+            SpawnKind.GroundPylon => !TrainComing(track) && _clearForTrain <= 0 && TrySpawnGroundPylon(track),
+            SpawnKind.FallingPylon => !TrainComing(track) && _clearForTrain <= 0 && !ArrivalClashes(track, FallingPylonArrival(track, d), 0, 0, 0)
                                       && TrySpawnFallingPylon(track, runner, d, events, tick),
             // the Grid has its charged pits instead (the beams across the screen are kept for later)
             SpawnKind.PumpkinBomb => !profile.Beams && TrySpawnPumpkin(track, runner, d, events, tick),
@@ -979,6 +988,11 @@ public sealed class HazardField
             spawned = false;
             ArrivalRejections++;
         }
+
+        // a train needs the track clear: if one didn't fit, stop putting pylons down for a bit so
+        // it can (now that there's more on the tracks, it otherwise never got a turn)
+        if (kind == SpawnKind.Train && !spawned && _clearForTrain <= -TrainHoldCooldownSeconds)
+            _clearForTrain = ClearForTrainSeconds;
 
         // didn't fit anywhere fair (no roof, too crowded, too many threats): try again shortly.
         // a surge comes quicker
@@ -1112,8 +1126,8 @@ public sealed class HazardField
     /// Least time between two hazards reaching him, early on and at the hardest. A new spawn that
     /// would get to him closer than this to something already out there waits for a gap
     /// </summary>
-    public const float EasyArrivalSpacing = 0.85f;
-    public const float HardArrivalSpacing = 0.6f;
+    public const float EasyArrivalSpacing = 0.6f;
+    public const float HardArrivalSpacing = 0.42f;
 
     /// <summary>Spawns held back for being too close to something else (for tuning)</summary>
     public int ArrivalRejections { get; private set; }
@@ -1508,9 +1522,17 @@ public sealed class HazardField
         {
             if (CountThreats() >= MaxThreats)
                 return false;
+            // the first fair spot a little way along (not just the one spot right at the edge)
             double at = SpawnX(track);
-            if (DropSpot(track, at) is not float floor || GroundClutterNear(at, Pylon.HalfWidth * 6))
+            float? found = null;
+            for (int step = 0; step < 24 && found == null; step++, at += RooftopTrack.TileSize)
+            {
+                if (DropSpot(track, at) is float spot && !GroundClutterNear(at, Pylon.HalfWidth * 6))
+                    found = spot;
+            }
+            if (found is not float floor)
                 return false;
+            at -= RooftopTrack.TileSize;
             var stalactite = new Pylon(at, StalactiteHangY, floor, Lerp(EasyPylonFallSeconds, HardPylonFallSeconds, d))
             {
                 Shatters = true,
@@ -1855,6 +1877,18 @@ public sealed class HazardField
         return null;
     }
 
+    /// <summary>True if the next roof starts right where this one ends, at the same height (no gap, no step)</summary>
+    private static bool FlushWithNext(RooftopTrack track, Building building)
+    {
+        var buildings = track.Buildings;
+        for (int i = 0; i < buildings.Count - 1; i++)
+        {
+            if (ReferenceEquals(buildings[i], building))
+                return buildings[i + 1].StartColumn == building.EndColumn && buildings[i + 1].TopRow == building.TopRow;
+        }
+        return false;
+    }
+
     /// <summary>How many tiles in from the start of a roof things have to be, given the gap before it</summary>
     private static int LandingTiles(int gapBefore)
         => MinTilesFromRoofStart + (gapBefore >= RooftopTrack.BigGapMin ? ExtraTilesAfterBigGap : 0);
@@ -1867,13 +1901,18 @@ public sealed class HazardField
     internal bool FindGroundSpot(RooftopTrack track, double from, out double x, out float roof)
     {
         const int size = RooftopTrack.TileSize;
-        for (int step = 0; step < 16; step++)
+        // looks well ahead (it used to give up after half a screen, so on short roofs most
+        // soldiers never got placed at all)
+        for (int step = 0; step < 40; step++)
         {
             double candidate = from + step * size;
             float margin = Profile.RoofMarginScale;
+            // the edge margins are for real gaps (landing, jumping off). Where one roof runs
+            // straight into the next (a flat floor like Oscorp's lab) there's no edge to keep clear of
             if (BuildingAt(track, candidate, out int gap) is Building building
-                && candidate - building.StartColumn * (double)size >= LandingTiles(gap) * size * margin
-                && building.EndColumn * (double)size - candidate >= MinTilesFromRoofEnd * size * margin
+                && (gap == 0 || candidate - building.StartColumn * (double)size >= LandingTiles(gap) * size * margin)
+                && (FlushWithNext(track, building)
+                    || building.EndColumn * (double)size - candidate >= MinTilesFromRoofEnd * size * margin)
                 && !GroundClutterNear(candidate, MinGroundSpacing))
             {
                 x = candidate;
