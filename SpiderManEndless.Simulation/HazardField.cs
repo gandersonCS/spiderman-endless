@@ -1041,11 +1041,22 @@ public sealed class HazardField
     }
 
     /// <summary>
+    /// Something the Web Fists smashed pays out like a beaten soldier: it counts toward the combo,
+    /// and its essence (more further into the run, times the combo) bursts out and flies to him
+    /// </summary>
+    private void PayForSmash(EssenceField essence, double x, float y)
+    {
+        AddToCombo();
+        int value = (int)MathF.Round(SoldierEssence * Lerp(1f, HardEssenceBonus, _difficulty));
+        essence?.SpawnBurst(x, y, Math.Min(MaxEssencePerSoldier, value * ComboMultiplier), _random);
+    }
+
+    /// <summary>
     /// The Web Fists: punches to pieces anything in reach - soldiers, bullets, pylons (on the roof,
     /// falling or floating), pumpkin bombs and the boss's projectiles. Call once a tick while
     /// they're on
     /// </summary>
-    internal void Smash(RooftopTrack track, Runner runner, EventQueue<GameEvent> events, long tick)
+    internal void Smash(RooftopTrack track, Runner runner, EssenceField essence, EventQueue<GameEvent> events, long tick)
     {
         if (runner.State == RunnerState.Dead)
             return;
@@ -1068,6 +1079,7 @@ public sealed class HazardField
                 continue;
             _bullets.RemoveAt(i);
             events.Raise(new FistsSmashed(tick, SmashKind.Bullet, bullet.X, bullet.Y));
+            PayForSmash(essence, bullet.X, bullet.Y);
             hit = true;
         }
         for (int i = _pylons.Count - 1; i >= 0; i--)
@@ -1077,6 +1089,7 @@ public sealed class HazardField
                 continue;
             _pylons.RemoveAt(i);
             events.Raise(new FistsSmashed(tick, SmashKind.Pylon, pylon.X, (pylon.Box.Top + pylon.Box.Bottom) / 2));
+            PayForSmash(essence, pylon.X, (pylon.Box.Top + pylon.Box.Bottom) / 2);
             hit = true;
         }
         for (int i = _aerials.Count - 1; i >= 0; i--)
@@ -1087,6 +1100,7 @@ public sealed class HazardField
                 continue;
             _aerials.RemoveAt(i);
             events.Raise(new FistsSmashed(tick, SmashKind.AerialPylon, (box.Left + box.Right) / 2, (box.Top + box.Bottom) / 2));
+            PayForSmash(essence, (box.Left + box.Right) / 2, (box.Top + box.Bottom) / 2);
             hit = true;
         }
         for (int i = _pumpkins.Count - 1; i >= 0; i--)
@@ -1098,6 +1112,7 @@ public sealed class HazardField
             // it goes off in his fist (harmless: he's invulnerable) - the usual blast, so it looks and sounds right
             events.Raise(new PumpkinExploded(tick, bomb.X, bomb.Y));
             events.Raise(new FistsSmashed(tick, SmashKind.Pumpkin, bomb.X, bomb.Y));
+            PayForSmash(essence, bomb.X, bomb.Y);
             hit = true;
         }
         if (Boss != null)
@@ -1105,6 +1120,7 @@ public sealed class HazardField
             foreach (var (x, y) in Boss.SmashShots(reach))
             {
                 events.Raise(new FistsSmashed(tick, SmashKind.BossShot, x, y));
+                PayForSmash(essence, x, y);
                 hit = true;
             }
         }

@@ -30,27 +30,23 @@ namespace SpiderManEndless.Simulation
     /// <summary>A web fired by the Web Shooters (track space)</summary>
     public sealed class WebShot
     {
-        internal WebShot(double x, float y, float vx, float vy, Enemy target)
+        internal WebShot(double x, float y, float vx, float vy)
         {
             X = x;
             Y = y;
             VelocityX = vx;
             VelocityY = vy;
-            Target = target;
         }
 
         public double X { get; internal set; }
         public float Y { get; internal set; }
 
-        /// <summary>Velocity relative to the screen (units/sec), so the view can point it the right way</summary>
+        /// <summary>Velocity relative to the screen (units/sec): always straight ahead</summary>
         public float VelocityX { get; internal set; }
         public float VelocityY { get; internal set; }
 
         /// <summary>Seconds since it was fired</summary>
         public float Age { get; internal set; }
-
-        /// <summary>The soldier it's going for (it curves after him)</summary>
-        internal Enemy Target { get; set; }
     }
 
     /// <summary>
@@ -136,17 +132,11 @@ namespace SpiderManEndless.Simulation
         /// <summary>How fast a web flies (relative to the screen)</summary>
         public const float WebSpeed = 950f;
 
-        /// <summary>How hard a web curves after its soldier (higher = tighter)</summary>
-        public const float WebSteer = 10f;
-
         /// <summary>A web hits a soldier when it gets this close to his body</summary>
         public const float WebHitRadius = 14f;
 
         /// <summary>A web that hasn't hit anything is gone after this long</summary>
         public const float WebMaxSeconds = 1.2f;
-
-        /// <summary>Only soldiers at least this far in front of him get shot at (closer ones he just punches)</summary>
-        public const float WebMinRange = 40f;
 
         /// <summary>Where the web leaves his hand (in the last "Web Shoot" frame), from his feet</summary>
         public const float WebHandX = 31f, WebHandY = -46f;
@@ -384,7 +374,7 @@ namespace SpiderManEndless.Simulation
                     world.Hazards.GrantInvulnerability(0.1f);
                     // and anything that gets in reach gets punched to pieces, bullets included
                     if (world.PlayerInControl)
-                        world.Hazards.Smash(world.Track, world.Runner, events, tick);
+                        world.Hazards.Smash(world.Track, world.Runner, world.Essence, events, tick);
                     break;
 
                 case PowerUpType.WebShooters:
@@ -412,7 +402,7 @@ namespace SpiderManEndless.Simulation
             if (_webPending && ShootSeconds >= WebReleaseSeconds)
             {
                 _webPending = false;
-                var web = FireWeb(world.Track, world.Runner, world.Hazards, world.Boss);
+                var web = FireWeb(world.Track, world.Runner);
                 events.Raise(new WebShotFired(tick, web.X, web.Y));
             }
         }
@@ -453,58 +443,16 @@ namespace SpiderManEndless.Simulation
         // ---- web shooters ----
 
         /// <summary>
-        /// Shoots a web from his hand: at the closest soldier ahead on screen (that isn't already
-        /// being shot at), else at the boss if there is one, else straight ahead
+        /// Shoots a web from his hand, straight ahead. No aiming for him: lining it up is up to
+        /// the player (jump or swing to get level with what you want to hit)
         /// </summary>
-        private WebShot FireWeb(RooftopTrack track, Runner runner, HazardField hazards, BossFight boss)
+        private WebShot FireWeb(RooftopTrack track, Runner runner)
         {
             double x = track.RunnerTrackX + WebHandX;
             float y = runner.FeetY + WebHandY;
-
-            double from = track.RunnerTrackX + WebMinRange;
-            double to = track.ScrollX + World.Width - 10;
-            Enemy target = null;
-            foreach (var enemy in hazards.Enemies)
-            {
-                if (enemy.IsKnocked || enemy.X < from || enemy.X > to || IsTargeted(enemy))
-                    continue;
-                if (target == null || enemy.X < target.X)
-                    target = enemy;
-            }
-
-            float dx = 1, dy = 0;
-            if (target != null)
-                (dx, dy) = Toward(target, x, y);
-            else if (boss?.WebTarget(track) is (double bx, float by) && bx > x)
-            {
-                float ddx = (float)(bx - x), ddy = by - y;
-                float length = MathF.Max(1f, MathF.Sqrt(ddx * ddx + ddy * ddy));
-                (dx, dy) = (ddx / length, ddy / length);
-            }
-            var web = new WebShot(x, y, dx * WebSpeed, dy * WebSpeed, target);
+            var web = new WebShot(x, y, WebSpeed, 0);
             _webs.Add(web);
             return web;
-        }
-
-        // one web per soldier, so it moves on to the next one instead of wasting webs
-        private bool IsTargeted(Enemy enemy)
-        {
-            foreach (var web in _webs)
-            {
-                if (web.Target == enemy)
-                    return true;
-            }
-            return false;
-        }
-
-        /// <summary>Unit direction from a point to the middle of a soldier</summary>
-        private static (float X, float Y) Toward(Enemy enemy, double x, float y)
-        {
-            var body = enemy.Body;
-            float dx = (float)(enemy.X - x);
-            float dy = (body.Top + body.Bottom) / 2 - y;
-            float length = MathF.Max(1f, MathF.Sqrt(dx * dx + dy * dy));
-            return (dx / length, dy / length);
         }
 
         private void UpdateWebs(World world, EventQueue<GameEvent> events, long tick, float dt)
@@ -516,20 +464,11 @@ namespace SpiderManEndless.Simulation
                 var web = _webs[i];
                 web.Age += dt;
 
-                // curve after its soldier while he's still up
-                if (web.Target is Enemy target && !target.IsKnocked)
-                {
-                    var (wantX, wantY) = Toward(target, web.X, web.Y);
-                    float steer = 1f - MathF.Exp(-WebSteer * dt);
-                    web.VelocityX += (wantX * WebSpeed - web.VelocityX) * steer;
-                    web.VelocityY += (wantY * WebSpeed - web.VelocityY) * steer;
-                }
-
                 // velocity is relative to the screen, so the scroll gets added on top
                 web.X += (web.VelocityX + track.Speed) * dt;
                 web.Y += web.VelocityY * dt;
 
-                // hit anybody it touches on the way (not just its target)
+                // hit the first soldier it touches
                 Enemy hit = null;
                 foreach (var enemy in hazards.Enemies)
                 {

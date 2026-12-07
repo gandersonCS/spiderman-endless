@@ -2211,18 +2211,6 @@ public sealed class BossFight
 
     // ---- the powerups ----
 
-    /// <summary>Where the Web Shooters aim at him (the middle of where he can be hit), or null if he's not on screen to shoot</summary>
-    internal (double X, float Y)? WebTarget(RooftopTrack track)
-    {
-        if (IsOver || InFinisher)
-            return null;
-        var hurt = HurtBoxOn(track);
-        double x = (hurt.Left + hurt.Right) / 2;
-        if (x - track.ScrollX > World.Width + 20)
-            return null;
-        return (x, (hurt.Top + hurt.Bottom) / 2);
-    }
-
     /// <summary>
     /// A web from the Web Shooters at (x, y). If it touches him it lands like a punch when he's
     /// open, or bounces off (it says so) when he isn't. Returns true if it touched him
