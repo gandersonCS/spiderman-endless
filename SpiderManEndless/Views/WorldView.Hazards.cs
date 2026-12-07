@@ -46,8 +46,6 @@ public partial class WorldView
     private const float PopupSeconds = 0.9f;
     private const float PopupScale = 0.42f;
 
-    private const float HomingRadius = 3.5f;
-
     private static readonly Color RockLight = new(150, 140, 128);
     private static readonly Color RockDark = new(92, 84, 78);
 
@@ -731,36 +729,75 @@ public partial class WorldView
             Glow(new Vector2(px, pylon.Y + 14), 12 * hum, Color.White * 0.35f);
         }
 
-        DrawHomingEssence(hazards, track, glowOrigin);
+        DrawHomingEssence(camera, track, glowOrigin);
 
         Rebegin(camera, BlendState.AlphaBlend, SamplerState.PointClamp);
     }
 
-    /// <summary>Essence flying to him: a glowing streak per spark, then the red/blue cores</summary>
-    private void DrawHomingEssence(HazardField hazards, RooftopTrack track, Vector2 glowOrigin)
+    /// <summary>
+    /// Essence flying to him (off a beaten enemy, a smashed obstacle, a close call, the magnet):
+    /// the same spinning red and blue pair as the orbs on the roofs, fully lit, with a short
+    /// trail, so you see it fly out of the enemy and over to you. It pops when it reaches him (the
+    /// collect burst in <see cref="DrawEssence"/>), like Web of Shadows
+    /// </summary>
+    /// <remarks>
+    /// It used to be just a few faint glows, which read like essence that had already popped
+    /// </remarks>
+    private void DrawHomingEssence(Camera2D camera, RooftopTrack track, Vector2 glowOrigin)
     {
         var homing = _session.World.Essence.Homing;
         if (homing.Count == 0)
             return;
 
+        // glows and trails (we're in the additive batch here)
         var glow = _essenceArt.Glow;
-        int count = 0;
-        foreach (var spark in homing)
+        for (int i = 0; i < homing.Count; i++)
         {
-            var at = new Vector2((float)(spark.X - track.ScrollX), spark.Y);
-            var color = count++ % 2 == 0 ? EssenceArt.Red : EssenceArt.Blue;
+            var spark = homing[i];
+            var at = HomingCenter(spark, track);
+            float radius = HomingOrbRadius(spark);
+            float spin = HomingSpin(spark, i);
+            _essenceArt.DrawGlow(SpriteBatch, at, radius, spin, pulse: 1 + 0.12f * MathF.Sin(_clock * 6 + i));
+
+            // a short red and blue trail behind it, so it reads as flying to him
             var velocity = new Vector2(spark.VelocityX, spark.VelocityY);
-            for (int i = 0; i < 3; i++)
+            for (int t = 1; t <= HomingTrail; t++)
             {
-                // kept small and faint: a big combo bursts into a lot of these at once, and a
-                // bright streak next to him reads like something dangerous
-                var trail = at - velocity * (0.008f * i);
-                float radius = HomingRadius * (1.8f - 0.4f * i);
-                SpriteBatch.Draw(glow, trail, null, color * (0.5f - 0.15f * i), 0, glowOrigin,
-                    radius / (glow.Width / 2f), SpriteEffects.None, 0);
+                var trail = at - velocity * (HomingTrailStep * t);
+                var color = t % 2 == 0 ? EssenceArt.Blue : EssenceArt.Red;
+                float fade = 1f - t / (HomingTrail + 1f);
+                SpriteBatch.Draw(glow, trail, null, color * (0.45f * fade), 0, glowOrigin,
+                    radius * (1.4f * fade + 0.3f) / (glow.Width / 2f), SpriteEffects.None, 0);
             }
         }
+
+        // then the solid cores on top, smooth (the caller switches back to pixel art after)
+        Rebegin(camera, BlendState.AlphaBlend, SamplerState.LinearClamp);
+        for (int i = 0; i < homing.Count; i++)
+        {
+            var spark = homing[i];
+            _essenceArt.DrawCores(SpriteBatch, HomingCenter(spark, track), HomingOrbRadius(spark), HomingSpin(spark, i));
+        }
     }
+
+    /// <summary>How many trail puffs behind flying essence, and how far apart (seconds of its velocity)</summary>
+    private const int HomingTrail = 4;
+    private const float HomingTrailStep = 0.012f;
+
+    /// <summary>Flying essence pops out a little bigger than the orbs on the roofs, then settles</summary>
+    private const float HomingPopScale = 1.35f;
+    private const float HomingPopSeconds = 0.2f;
+
+    private static Vector2 HomingCenter(HomingEssence spark, RooftopTrack track)
+        => new((float)(spark.X - track.ScrollX), spark.Y);
+
+    private static float HomingOrbRadius(HomingEssence spark)
+    {
+        float t = MathF.Min(1f, spark.Age / HomingPopSeconds);
+        return OrbRadius * (HomingPopScale + (1f - HomingPopScale) * t);
+    }
+
+    private float HomingSpin(HomingEssence spark, int index) => _clock * 9 + index * 1.7f + spark.Age * 4;
 
     /// <summary>
     /// Bullets: a yellow glowing pixel with a red outline that pulses. The glow goes on with an

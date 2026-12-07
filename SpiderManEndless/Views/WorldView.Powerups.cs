@@ -27,6 +27,7 @@ public partial class WorldView
     private static readonly Color PowerupGlow = new(60, 110, 255);
     private static readonly Color PowerupShieldColor = new(120, 200, 255);
     private static readonly Color WebColor = new(240, 240, 250);
+    private static readonly Color MagnetColor = new(70, 150, 255);
     private static readonly Color TimerBack = new(20, 20, 40);
 
     // where the HUD goes (bottom left, out of the way of the distance, essence and combo)
@@ -148,6 +149,9 @@ public partial class WorldView
                 Color.White * alpha, 0, HazardSprites.PowerupCenter, 1.1f, SpriteEffects.None, 0);
         }
 
+        if (powerups.Active == PowerUpType.Magnet && _session.World.ReadySeconds <= 0)
+            DrawMagnetRing(camera, runner, powerups);
+
         if (!powerups.HasShield || _essenceArt == null)
             return;
 
@@ -166,6 +170,43 @@ public partial class WorldView
         var aboveHead = middle + new Vector2(0, -HazardField.RunnerHeight / 2 - 16 + 2 * MathF.Sin(_clock * 4));
         SpriteBatch.Draw(_hazardSprites.PowerupIcons, aboveHead, HazardSprites.PowerupIcon(PowerUpType.Shield),
             Color.White * 0.9f, 0, HazardSprites.PowerupCenter, 0.75f, SpriteEffects.None, 0);
+    }
+
+    /// <summary>
+    /// The Magnet: the pulsing ring (the same one that points out what got him, but blue) around
+    /// him, drawn at <see cref="Powerups.MagnetRadius"/> so you can see exactly what it'll pull in.
+    /// It snaps in from bigger when he grabs it, and blinks as it runs out
+    /// </summary>
+    private void DrawMagnetRing(Camera2D camera, Runner runner, Powerups powerups)
+    {
+        if (_essenceArt == null)
+            return;
+        float shift = _session.World.Boss?.RunnerShiftX ?? 0;
+        // the middle of the pull (his chest, the same spot the essence flies to)
+        var center = new Vector2(RooftopTrack.RunnerX + shift, runner.FeetY - Runner.HandHeight / 2);
+        float age = Powerups.ActiveTime - powerups.SecondsLeft;
+        float pulse = 0.5f + 0.5f * MathF.Sin(_clock * 8);
+        float strength = powerups.SecondsLeft < RunningOutSeconds && (int)(_clock * 8) % 2 == 0 ? 0.35f : 1f;
+
+        // a soft glow on him, so it reads as "on him"
+        Rebegin(camera, BlendState.Additive, SamplerState.LinearClamp);
+        var glow = _essenceArt.Glow;
+        SpriteBatch.Draw(glow, center, null, MagnetColor * (0.45f * strength), 0, new Vector2(glow.Width / 2f, glow.Height / 2f),
+            (30 + 6 * pulse) / (glow.Width / 2f), SpriteEffects.None, 0);
+        Rebegin(camera, BlendState.AlphaBlend, SamplerState.PointClamp);
+
+        // the ring: snaps in onto the range, then pulses just inside it
+        float radius = MathHelper.Lerp(Powerups.MagnetRadius * 1.6f, Powerups.MagnetRadius, MathF.Min(1, age / 0.25f))
+                       - 6 * pulse;
+        const int segments = 48;
+        for (int i = 0; i < segments; i++)
+        {
+            float a0 = i * MathHelper.TwoPi / segments, a1 = (i + 1) * MathHelper.TwoPi / segments;
+            var p0 = center + new Vector2(MathF.Cos(a0), MathF.Sin(a0)) * radius;
+            var p1 = center + new Vector2(MathF.Cos(a1), MathF.Sin(a1)) * radius;
+            DrawLine(p0, p1, Color.Black * (0.4f * strength), 5f);
+            DrawLine(p0, p1, MagnetColor * ((0.7f + 0.3f * pulse) * strength), 3f);
+        }
     }
 
     /// <summary>The Web Shooters' webs: a white blob with a streak behind it</summary>

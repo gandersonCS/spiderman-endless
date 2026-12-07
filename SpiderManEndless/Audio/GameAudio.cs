@@ -799,7 +799,11 @@ public sealed class GameAudio
                     _pylonSlam.Play(volume: 0.5f, pitch: 0.4f, pan: PanFor(world, smashed.X));
                 break;
             case WebShotFired fired:
-                _webShoot.Play(volume: 0.45f, pitch: 0.35f, pan: PanFor(world, fired.X));
+                // full volume, same as a swing's web (it used to be quiet and pitched up, and got lost)
+                _webShoot.Play(volume: 1f, pitch: 0.1f, pan: PanFor(world, fired.X));
+                break;
+            case WebShotHit hit:
+                _gooSplat.Play(volume: 0.55f, pitch: 0.2f, pan: PanFor(world, hit.X));
                 break;
             case CutsceneBeatReached beat:
                 PlayCutsceneBeat(beat);
