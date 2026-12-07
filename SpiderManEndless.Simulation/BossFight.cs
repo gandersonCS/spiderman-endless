@@ -46,6 +46,8 @@ public enum BossMove
     SpikeBall, TentacleLunge, LaunchGuards, MiniMissiles, TentacleGatling,
     // the final boss (the dark suit Spider-Man): he fights like Spider-Man
     SwingKick, SwingPunch, Uppercut, DarkWebShot, GunShot, DarkPumpkins, WebLines, DarkPylons,
+    // ...and his spider mech, walking through 2099 behind him (the thing Electro was powering)
+    MechLaser,
 }
 
 /// <summary>What the boss looks like he's doing (the view picks his animation from this)</summary>
@@ -243,6 +245,8 @@ public enum BossStrikeKind
     Shockwave,
     /// <summary>The final boss's long web line, shot straight across along a line</summary>
     WebLine,
+    /// <summary>His spider mech's eye laser, from the background straight across along a line</summary>
+    MechLaser,
 }
 
 /// <summary>
@@ -551,6 +555,7 @@ public sealed class BossFight
     private float _floor;
     private double _lastScroll;
     private float _cooldown;
+    private BossMove? _waitingMove;        // picked, but waiting for his obstacle to go by first
     private int _attacksLeft;
     private BossMove _lastMove;
     private int _step;
@@ -733,12 +738,24 @@ public sealed class BossFight
                     _cooldown -= dt;
                     if (_cooldown <= 0 && runner.State != RunnerState.Dead && !HoldMoves)
                     {
-                        // the close strike waits until his last obstacle's gone by (one thing at a time)
-                        var next = PickMove();
-                        if (next == BossMove.Approach && ForcedMove == null && ObstacleOnTheWay(track, hazards))
-                            _cooldown = 0.3f;
+                        // the close strike waits until his last obstacle's gone by (one thing at a time).
+                        // So does everything the final boss does but his aimed shots (a lane or a strike
+                        // over a pylon can leave no way through: jump the pylon into the line, or stay
+                        // down and hit it)
+                        // (the move he picked waits: picking again would favour the ones that don't)
+                        var next = _waitingMove ?? PickMove();
+                        bool waits = next == BossMove.Approach
+                            || (IsFinal && next is not (BossMove.DarkWebShot or BossMove.GunShot));
+                        if (waits && ForcedMove == null && ObstacleOnTheWay(track, hazards))
+                        {
+                            _waitingMove = next;
+                            _cooldown = 0.25f;
+                        }
                         else
+                        {
+                            _waitingMove = null;
                             StartMove(next, track, runner, hazards, events, tick);
+                        }
                     }
                 }
                 else
@@ -807,6 +824,7 @@ public sealed class BossFight
     {
         Mode = mode;
         ModeSeconds = 0;
+        _waitingMove = null;
         IsOpen = false;
         IsStriking = false;
         IsThreatening = false;
@@ -894,12 +912,13 @@ public sealed class BossFight
         (BossId.FinalBoss, 1) => new[] { (BossMove.SwingKick, 3f), (BossMove.SwingPunch, 3f), (BossMove.DarkWebShot, 2.5f),
             (BossMove.DarkPumpkins, 1.5f) },
         (BossId.FinalBoss, 2) => new[] { (BossMove.SwingKick, 2.5f), (BossMove.SwingPunch, 2f), (BossMove.Uppercut, 2f),
-            (BossMove.DarkWebShot, 2f), (BossMove.GunShot, 3f), (BossMove.DarkPumpkins, 1.5f) },
+            (BossMove.DarkWebShot, 2f), (BossMove.GunShot, 3f), (BossMove.DarkPumpkins, 1.5f), (BossMove.MechLaser, 1.5f) },
         (BossId.FinalBoss, 3) => new[] { (BossMove.SwingKick, 2f), (BossMove.Uppercut, 2f), (BossMove.GunShot, 2.5f),
-            (BossMove.WebLines, 3f), (BossMove.DarkPylons, 2f), (BossMove.DarkPumpkins, 1.5f), (BossMove.DarkWebShot, 1.5f) },
+            (BossMove.WebLines, 3f), (BossMove.DarkPylons, 2f), (BossMove.DarkPumpkins, 1.5f), (BossMove.DarkWebShot, 1.5f),
+            (BossMove.MechLaser, 2f) },
         (BossId.FinalBoss, _) => new[] { (BossMove.SwingKick, 2f), (BossMove.SwingPunch, 1.5f), (BossMove.Uppercut, 2f),
             (BossMove.DarkWebShot, 2f), (BossMove.GunShot, 2.5f), (BossMove.WebLines, 2.5f), (BossMove.DarkPylons, 2f),
-            (BossMove.DarkPumpkins, 2f) },
+            (BossMove.DarkPumpkins, 2f), (BossMove.MechLaser, 2.5f) },
         _ => new[] { (BossMove.Stomp, 1f) },
     };
 
@@ -2133,6 +2152,27 @@ public sealed class BossFight
                 break;
             }
 
+            case BossMove.MechLaser:
+            {
+                // his spider mech, out in the city behind, turns its eyes on Spider-Man: a laser
+                // straight across along a line, each with its own warning: shin high (jump it), head
+                // high (stay down), or at his height up in the air. Two from phase 3
+                Pose = BossPose.ArmsUp;
+                int beams = Phase >= 3 ? 2 : 1;
+                float between = Lerp(1.15f, 0.9f);
+                float beamWarn = Lerp(0.85f, 0.6f);
+                while (_step < beams && t >= _step * between)
+                {
+                    float lane = AttackLane(runner);
+                    _strikes.Add(new BossStrike(BossStrikeKind.MechLaser, World.Width + 40, -40, StrikeY(lane),
+                        StrikeHalf(lane, LowLane), beamWarn, 0.08f, 0.3f, 0.15f));
+                    _step++;
+                }
+                if (_step >= beams && t >= (beams - 1) * between + beamWarn + 0.6f)
+                    EndMove();
+                break;
+            }
+
             case BossMove.DarkPylons:
                 // pylons with his dark spider on them crash down onto the roof ahead (they warn
                 // where; jump them). Two from phase 3
@@ -2298,7 +2338,9 @@ public sealed class BossFight
 
         // never in the way of the opening (the close strike is the moment to fight him, not to
         // be jumping something), never up on the missile, and one at a time
-        bool strikeComing = Move == BossMove.Approach || (_attacksLeft <= 1 && Move != BossMove.None);
+        bool strikeComing = Move == BossMove.Approach || (_attacksLeft <= 1 && Move != BossMove.None)
+            // the final boss only drops them between attacks, never in the middle of one
+            || (IsFinal && Move != BossMove.None);
         if (strikeComing || SkyArena || LaunchCinematic || ObstacleOnTheWay(track, hazards))
         {
             _obstacleIn = 0.5f;
@@ -2668,6 +2710,7 @@ public sealed class BossFight
             _endingHits = 0;
             _endingLastHit = 0;
             _unmasked = false;
+            _flag = false;
             MarkFrom();
         }
         double x = track.ScrollX + X;
@@ -2694,6 +2737,9 @@ public sealed class BossFight
     /// <summary>The screen fades out over this long at the end</summary>
     public const float EndingFadeSeconds = 1.4f;
 
+    /// <summary>A moment after the suit comes apart, one last punch knocks Peter flying off the screen</summary>
+    public const float EndingKnockAt = EndingUnmaskAt + 0.7f;
+
     /// <summary>How long the whole ending takes (then the fight's over and the credits roll)</summary>
     public const float EndingSeconds = 9.5f;
 
@@ -2715,6 +2761,9 @@ public sealed class BossFight
 
     /// <summary>True once the suit's come apart: it's Peter Parker</summary>
     public bool Unmasked => _unmasked;
+
+    /// <summary>Seconds since the last punch knocked Peter flying (negative before it)</summary>
+    public float EndingKnockSeconds => EndingCinematic ? ModeSeconds - EndingKnockAt : -1f;
 
     /// <summary>How dark the screen's gone at the very end, 0 to 1</summary>
     public float EndingFade => EndingCinematic
@@ -2780,12 +2829,30 @@ public sealed class BossFight
         {
             // the suit's gone: Peter Parker, beaten
             Pose = BossPose.Down;
-            X = EndingBossX;
-            Y = _floor;
             if (!_unmasked)
             {
                 _unmasked = true;
-                events.Raise(new BossUnmasked(tick, Id, track.ScrollX + X, Y - Info.Height / 2));
+                events.Raise(new BossUnmasked(tick, Id, track.ScrollX + EndingBossX, _floor - Info.Height / 2));
+            }
+            float k = t - EndingKnockAt;
+            if (k < 0)
+            {
+                X = EndingBossX;
+                Y = _floor;
+            }
+            else
+            {
+                // one last punch, and he goes flying (like a soldier knocked off a roof, just
+                // without blowing up): up and away off the right of the screen
+                if (!_flag)
+                {
+                    _flag = true;
+                    SinceHit = 0;
+                    events.Raise(new BossFinisherHit(tick, Id, track.ScrollX + EndingBossX - 10, _floor - Info.Height * 0.6f,
+                        FinisherHits + _endingHits + 1, hazards.Combo));
+                }
+                X = EndingBossX + 640 * k;
+                Y = _floor - 520 * k + 420 * k * k;
             }
         }
 

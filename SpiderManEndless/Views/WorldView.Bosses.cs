@@ -677,7 +677,28 @@ public partial class WorldView
                 }
         }
 
-        // a dark edge so he stands out against any background
+        // the suit's come off: Peter Parker, punched away spinning (like a soldier knocked off a
+        // roof, without blowing up)
+        if (boss.EndingCinematic && boss.Unmasked && _bossArt.PeterUnmasked is Texture2D peter)
+        {
+            float knock = boss.EndingKnockSeconds;
+            float spin = knock > 0 ? knock * 11 : 0;
+            var middle = new Vector2(MathF.Round(boss.X), MathF.Round(boss.Y - peter.Height));
+            var center = new Vector2(peter.Width / 2f, peter.Height / 2f);
+            for (int i = 0; i < 8; i++)
+            {
+                float a = i * MathF.PI / 4;
+                SpriteBatch.Draw(peter, middle + new Vector2(MathF.Round(MathF.Cos(a)), MathF.Round(MathF.Sin(a))), null, Color.Black * 0.8f,
+                    spin, center, 2f, SpriteEffects.None, 0);
+            }
+            SpriteBatch.Draw(peter, middle, null, Color.White, spin, center, 2f, SpriteEffects.None, 0);
+            return;
+        }
+
+        // a dark edge so he stands out against any background (the final boss, black on dark red,
+        // gets a faint light rim instead, like a backlight)
+        if (boss.Id == BossId.FinalBoss)
+            Outline(new Color(175, 165, 205) * 0.55f, 2);
         Outline(Color.Black * 0.75f, 1);
         if (boss.Id == BossId.Electro && boss.Pose is BossPose.Charge or BossPose.Energy)
             Outline(ElectricYellow * (0.5f + 0.3f * MathF.Sin(_clock * 30)), 2);
@@ -934,6 +955,9 @@ public partial class WorldView
                     Fill(new RectangleF(tip, y - 7, from - tip, 14), GooBlack);
                     Fill(new RectangleF(tip, y - 4, from - tip, 4), GooBlue);
                     SpriteBatch.Draw(Disk, new Vector2(tip, y), null, GooBlack, 0, new Vector2(16, 16), 0.9f, SpriteEffects.None, 0);
+                    break;
+                case BossStrikeKind.MechLaser:
+                    DrawMechLaserStrike(strike);
                     break;
                 case BossStrikeKind.WebLine:
                 {

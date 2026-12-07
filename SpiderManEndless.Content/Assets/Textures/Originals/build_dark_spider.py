@@ -191,7 +191,9 @@ def main():
     with open(CS_OUT, "w", newline="\n") as f:
         f.write("\n".join(lines))
 
-    make_portrait(sheet, frames[dict(animations)["idle"][0]])
+    # the costume card: only made if there isn't one (the one there now is a comic panel, picked by hand)
+    if not os.path.exists(PORTRAIT):
+        make_portrait(sheet, frames[dict(animations)["idle"][0]])
     print(f"{len(frames)} frames, {cell_w}x{cell_h} cells -> {OUT}")
 
 

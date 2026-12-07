@@ -427,4 +427,35 @@ public class FinalBossTests
         Assert.True(world.Essence.CollectedThisRun >= Bosses.FinalBossEssence);
         Assert.NotEqual(RunnerState.Dead, world.Runner.State);
     }
+
+    [Fact]
+    public void HisLinesAndStrikes_NeverComeWhileOneOfHisObstaclesIsAhead()
+    {
+        // a line or a strike over a pylon can leave no way through (jump the pylon into the line,
+        // or stay down and hit the pylon), so only his aimed shots share the screen with them
+        for (ulong seed = 1; seed <= 4; seed++)
+        {
+            var session = new GameSession(seed * 991);
+            session.AddPlayer(new CIS580.Simulation.PlayerId(1));
+            session.RequestBoss(BossId.FinalBoss);
+            var world = session.World;
+            long tick = 0;
+            BossMove started = BossMove.None;
+            for (int i = 0; i < 60 * 90; i++)
+            {
+                world.Hazards.GrantInvulnerability(1f);
+                var boss = world.Boss;
+                if (boss is { Mode: BossMode.Fighting } && boss.Move != started)
+                {
+                    started = boss.Move;
+                    bool ahead = world.Hazards.Pylons.Any(p => p.Skin != ObstacleSkin.TaskForce && p.X > world.Track.RunnerTrackX - 20)
+                        || world.Hazards.AerialPylons.Any(p => p.Skin != ObstacleSkin.TaskForce && p.X > world.Track.RunnerTrackX - 20);
+                    if (started is not (BossMove.None or BossMove.DarkWebShot or BossMove.GunShot))
+                        Assert.False(ahead, $"{started} started with an obstacle ahead");
+                }
+                session.Tick(new CIS580.Simulation.TickContext(tick++, 1f / 60f, System.Array.Empty<CIS580.Simulation.PlayerInput>()));
+                session.Events.Clear();
+            }
+        }
+    }
 }

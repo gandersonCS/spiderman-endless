@@ -51,7 +51,9 @@ public sealed class MainMenuState : AppState
             {
                 audio.PlayTitleMusic();
                 audio.PlayJump();       // he leaps back up to the web
-            }));
+            },
+            // the credits, from the menu: no run to go back to, so just Back when they're done
+            onCredits: () => Flow.Push(new CreditsState(onBack: audio.PlayMenuMusic))));
     }
 
     /// <summary>

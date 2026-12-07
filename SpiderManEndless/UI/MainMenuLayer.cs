@@ -75,6 +75,7 @@ public class MainMenuLayer : MenuLayer
     private readonly Action _onTitleDismissed;
     private readonly Action _onReturnedToTitle;
     private readonly MenuItem _titleButton;
+    private readonly MenuItem _creditsButton;     // small, in the bottom right corner
     private readonly Action _onOptionsOpened;
     private readonly Action _onOptionsClosed;
     private readonly Random _random = new();
@@ -95,6 +96,7 @@ public class MainMenuLayer : MenuLayer
         "Audio, controls, display",
         "Quit to desktop",
         "Back to the title screen",
+        "Who made it, and what with",
     };
 
     /// <summary>Text size for the small "Back to Title" button, compared to the main buttons</summary>
@@ -120,9 +122,10 @@ public class MainMenuLayer : MenuLayer
     /// <param name="onOptionsOpened">Called when the Options menu opens</param>
     /// <param name="onOptionsClosed">Called once the Options menu has closed</param>
     /// <param name="onReturnedToTitle">Called when someone picks "Back to Title"</param>
+    /// <param name="onCredits">Called when someone picks "Credits" (the small button in the corner)</param>
     public MainMenuLayer(Action<InputSource> onPlay, Action onExit, bool showTitle = false,
         Action onTitleDismissed = null, Action onOptionsOpened = null, Action onOptionsClosed = null,
-        Action onReturnedToTitle = null)
+        Action onReturnedToTitle = null, Action onCredits = null)
         : base("")
     {
         _onExit = onExit;
@@ -142,6 +145,8 @@ public class MainMenuLayer : MenuLayer
         // the keyboard or a gamepad (down from Exit Game, or up from Run)
         _titleButton = new ButtonItem("Back to Title", _ => ReturnToTitle());
         Menu.Add(_titleButton);
+        _creditsButton = new ButtonItem("Credits", _ => onCredits?.Invoke());
+        Menu.Add(_creditsButton);
 
         _fade = new float[Menu.Items.Count];
 
@@ -467,14 +472,14 @@ public class MainMenuLayer : MenuLayer
 
         // one text size for every button: the preferred size, or smaller if the longest label wouldn't fit
         float scale = ButtonScale;
-        foreach (var item in Menu.Items.Where(item => item != _titleButton))
+        foreach (var item in Menu.Items.Where(item => item != _titleButton && item != _creditsButton))
             scale = MathF.Min(scale, TextLayout.FitScale(font, item.Text.ToUpperInvariant(), width - 26 - 12, ButtonScale));
 
         for (int i = 0; i < Menu.Items.Count; i++)
         {
             var item = Menu.Items[i];
             float fade = _fade[i];
-            if (item == _titleButton)
+            if (item == _titleButton || item == _creditsButton)
                 continue;   // drawn separately, below
 
             // selected button shifts right a bit and gets a tinted row + red marker
@@ -495,6 +500,7 @@ public class MainMenuLayer : MenuLayer
         }
 
         DrawTitleButton(topLeft.X, width, height, scale * SmallButtonScale, alpha);
+        DrawCreditsButton(height, scale * SmallButtonScale, alpha);
 
         // description of whatever button is selected (wrapped so it stays inside the panel)
         int selected = Menu.SelectedIndex;
@@ -527,6 +533,25 @@ public class MainMenuLayer : MenuLayer
         Fill(new RectangleF(row.X + 6, row.Y + 5, 3, row.Height - 10), HighlightColor * (fade * alpha));
 
         // a bit dimmer than the main buttons until it's selected
+        var color = Color.Lerp(ButtonColor * 0.75f, Color.White, fade);
+        var textPosition = new Vector2(MathF.Round(row.X + 16), TextLayout.CenteredTop(font, label, row.Y + row.Height / 2, scale));
+        SpriteBatch.DrawString(font, label, textPosition, color * alpha, 0, Vector2.Zero, scale, SpriteEffects.None, 0);
+    }
+
+    /// <summary>The small "Credits" button, tucked in the bottom right corner of the screen</summary>
+    private void DrawCreditsButton(float height, float scale, float alpha)
+    {
+        var font = _buttonFont;
+        float fade = _fade[Menu.Items.IndexOf(_creditsButton)];
+        string label = _creditsButton.Text.ToUpperInvariant();
+        float textWidth = font.MeasureString(label).X * scale;
+        float rowHeight = MathF.Round(font.LineSpacing * scale + 14);
+        float right = Stack.Screen.Width - PanelMargin * 0.6f;
+        var row = new RectangleF(right - textWidth - 32 - 4 * fade, height - PanelMargin * 0.6f - rowHeight, textWidth + 32, rowHeight);
+        Menu.SetItemBounds(_creditsButton, new Rectangle((int)row.X, (int)row.Y, (int)row.Width, (int)row.Height));
+        Fill(row, PanelColor * (0.7f * alpha));
+        Fill(row, HighlightColor * (0.16f * fade * alpha));
+        Fill(new RectangleF(row.X + 6, row.Y + 5, 3, row.Height - 10), HighlightColor * (fade * alpha));
         var color = Color.Lerp(ButtonColor * 0.75f, Color.White, fade);
         var textPosition = new Vector2(MathF.Round(row.X + 16), TextLayout.CenteredTop(font, label, row.Y + row.Height / 2, scale));
         SpriteBatch.DrawString(font, label, textPosition, color * alpha, 0, Vector2.Zero, scale, SpriteEffects.None, 0);

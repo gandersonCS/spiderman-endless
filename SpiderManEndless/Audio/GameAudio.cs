@@ -633,6 +633,11 @@ public sealed class GameAudio
                     case BossMove.DarkPylons:
                         _spiderSense.Play(volume: 0.4f, pitch: -0.2f, pan: pan);
                         break;
+                    case BossMove.MechLaser:
+                        // the mech out in the city turning its eyes on him
+                        _spiderSense.Play(volume: 0.5f, pitch: -0.5f, pan: 0.8f);
+                        _zipTension.Play(volume: 0.5f, pitch: -0.4f, pan: 0.8f);
+                        break;
                 }
                 break;
         }

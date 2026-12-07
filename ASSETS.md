@@ -152,9 +152,18 @@ only for this class project. It isn't for sale and isn't meant to be published o
   flipped to face left and packed by `Textures/Originals/build_dark_spider.py` (which also writes
   `SpiderManEndless/Views/BossSheets.DarkSpider.Generated.cs`). Peter Parker at the end is the
   "Level Entrance" frames of the same sheet.
-- `Textures/suit_darkspider.png` (the Outfits card) and `Textures/Credits/dark_spider_lineup.png` (shown
-  in the credits) - put together by the same script from my sheet and logo.
-- `Textures/Credits/` - pictures shown during the credits (any .png dropped in here is shown).
+- `Textures/suit_darkspider.png` (the Outfits card) and `Textures/Credits/darkspiderman.jpeg` - a
+  comic panel of Spider-Man in his black and red suit, found on a ComicVine forum thread
+  (https://comicvine.gamespot.com/forums/battles-7/spider-man-new-suit-vs-black-panther-and-wolverine-1813819/).
+  Marvel's, not mine; used only for this class project. The card is a crop of it.
+- `Textures/Credits/dark_spider_lineup.png` (shown in the credits) - put together by
+  `build_dark_spider.py` from my sheet and logo.
+- `Textures/Credits/` - pictures shown during the credits (any .png, .jpg or .jpeg dropped in here is shown).
+- `Textures/webnet.png` - Spider-Man's web net, shot over each boss in the credits' ending. **Made by me**.
+- `Textures/Bosses/spider_mech.png` - the final boss's spider mech (head, body, and the two halves of a
+  leg; the game puts the eight legs together and walks it). **Made by me**.
+- `Textures/Bosses/peter_unmasked.png` - Peter Parker knocked flying at the end of the final boss.
+  **Made by me** (scaled back down to 1x from a screenshot of the original).
 
 - `Textures/background.png` (submenu background) and `Textures/gradient.png` (message box fill) -
   procedurally generated placeholders that came with the starter project, public domain.

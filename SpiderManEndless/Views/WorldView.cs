@@ -228,6 +228,7 @@ public partial class WorldView : WorldLayer
         }
 
         UpdateDarkWorld((float)gameTime.ElapsedGameTime.TotalSeconds);
+        UpdateMech((float)gameTime.ElapsedGameTime.TotalSeconds);
         if (_backdrop != null)
             BackgroundColor = DarkenFill(StageFillColor(_session.World.Track.DistanceMeters));
 
@@ -271,6 +272,7 @@ public partial class WorldView : WorldLayer
         {
             DrawStageBackdrop(track, left, right);
             DrawDarkSky(track, left, right, top, bottom);               // 2099 taken over by the final boss
+            DrawMech(track);                                            // ...and his spider mech, out in the city
         }
         DrawBossFlyby(track);                                           // the boss waiting in the next stage
         if (!sky && _session.World.Boss == null)     // not over a boss fight (they'd hide what he's doing)
@@ -484,6 +486,12 @@ public partial class WorldView : WorldLayer
                 var kind = ending.EndingHits % 2 == 0 ? AttackKind.Uppercut : AttackKind.Jab;
                 float progress = Math.Clamp(ending.EndingSinceHit / BossFight.EndingHitEvery, 0f, 1f);
                 DrawFrame(SpiderFrames.AttackFrame(kind, progress * Runner.DurationOf(kind)), feet);
+            }
+            else if (ending.EndingKnockSeconds is >= 0 and < 0.35f)
+            {
+                // the last punch, that sends Peter flying
+                float progress = ending.EndingKnockSeconds / 0.35f;
+                DrawFrame(SpiderFrames.AttackFrame(AttackKind.Uppercut, progress * Runner.DurationOf(AttackKind.Uppercut)), feet);
             }
             else
                 DrawFrame(ending.EndingBeatdown || ending.Unmasked ? SpiderFrames.Standing : SpiderFrames.Running[0], feet);

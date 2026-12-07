@@ -24,7 +24,7 @@ namespace SpiderManEndless.UI;
 /// <item>on the left, a little ending plays in a window: Spider-Man going round every place in the
 /// game, tearing down the final boss's branded pylons and scrubbing his dark spider off the walls,
 /// then locking up that place's boss (and, in 2099, Peter Parker)</item>
-/// <item>under it, pictures: the suits' art, and anything in Textures/Credits/ (sprites, comics,
+/// <item>under it, pictures: everything in Textures/Credits/ (sprites, comics,
 /// concept art: drop a .png in that folder and it's in)</item>
 /// </list>
 /// Hold any button to speed it up; Esc (or Back) skips to the end. At the end: THE END, the outro
@@ -54,6 +54,7 @@ public sealed class CreditsLayer : Layer
     private static readonly Color Red = new(232, 60, 60);
     private static readonly Color Body = new(225, 225, 232);
     private static readonly Color Dim = new(150, 150, 165);
+    private static readonly Color SkyBlue = new(120, 195, 255);
     private static readonly Color WebWhite = new(235, 240, 245);
 
     /// <summary>Every place in the game, in the order he cleans them up (2099 last: where it ended)</summary>
@@ -72,6 +73,7 @@ public sealed class CreditsLayer : Layer
 
     private SpriteFont _font;
     private SpriteFont _titleFont;
+    private Texture2D _webnet;           // his web net (Textures/webnet.png), shot over each boss in the ending
     private readonly List<Texture2D> _pictures = new();
     private readonly List<(string Text, SpriteFont Font, float Scale, Color Color, float Y)> _lines = new();
     private float _textHeight;
@@ -80,7 +82,6 @@ public sealed class CreditsLayer : Layer
     private bool _ended;
     private float _endedAt;
     private int _selected;
-    private Rectangle _continueButton, _menuButton;
 
     /// <param name="musicLength">How long the credits' song is (the credits end with it)</param>
     /// <param name="spidey">His suit's sprite sheet</param>
@@ -108,6 +109,15 @@ public sealed class CreditsLayer : Layer
         var content = Game.Content;
         _font = content.Load<SpriteFont>("Fonts/gamefont");
         _titleFont = content.Load<SpriteFont>("Fonts/titlefont");
+        try
+        {
+            _webnet = content.Load<Texture2D>("Textures/webnet");
+        }
+        catch (ContentLoadException)
+        {
+            _webnet = null;
+        }
+        _lastWheel = Input.Current.Mouse.ScrollWheelValue;
         LoadPictures(content);
         LayOutCredits(ReadCredits());
     }
@@ -118,8 +128,9 @@ public sealed class CreditsLayer : Layer
 
     private void LoadPictures(ContentManager content)
     {
-        var names = new List<string> { "Textures/suit_classic", "Textures/suit_symbiote", "Textures/suit_ironspider", "Textures/suit_darkspider" };
-        // anything dropped in Textures/Credits (built to Content/Textures/Credits/*.xnb)
+        // everything dropped in Textures/Credits (built to Content/Textures/Credits/*.xnb); only if
+        // that's empty, the suits' cards instead
+        var names = new List<string>();
         try
         {
             string folder = Path.Combine(content.RootDirectory, "Textures", "Credits");
@@ -129,8 +140,10 @@ public sealed class CreditsLayer : Layer
         }
         catch (Exception)
         {
-            // (no folder: just the suits)
+            // (no folder: the suits, below)
         }
+        if (names.Count == 0)
+            names.AddRange(new[] { "Textures/suit_classic", "Textures/suit_symbiote", "Textures/suit_ironspider", "Textures/suit_darkspider" });
         foreach (var name in names)
         {
             try
@@ -155,7 +168,7 @@ public sealed class CreditsLayer : Layer
     // the credits text (ASSETS.md)
     // ================================================================================
 
-    private enum LineKind { Title, Heading, Subheading, Body, Gap }
+    private enum LineKind { Title, Heading, Subheading, Body, Gap, Closing }
 
     /// <summary>ASSETS.md, built into the game (see SpiderManEndless.csproj), as (kind, text) lines</summary>
     private static List<(LineKind Kind, string Text)> ReadCredits()
@@ -216,7 +229,9 @@ public sealed class CreditsLayer : Layer
         }
         Flush();
         items.Add((LineKind.Gap, ""));
+        items.Add((LineKind.Gap, ""));
         items.Add((LineKind.Heading, "THANKS FOR PLAYING"));
+        items.Add((LineKind.Closing, "New York is safe. For now."));
         return items;
     }
 
@@ -252,6 +267,10 @@ public sealed class CreditsLayer : Layer
                     break;
                 case LineKind.Heading:
                     y = AddWrapped(text, _font, HeadingScale, Gold, y) + 8;
+                    break;
+                case LineKind.Closing:
+                    // the last line, in blue so it stands out on the black
+                    y = AddWrapped(text, _font, HeadingScale * 0.9f, SkyBlue, y) + 8;
                     break;
                 case LineKind.Subheading:
                     y = AddWrapped(text, _font, HeadingScale * 0.8f, Red, y) + 4;
@@ -306,31 +325,117 @@ public sealed class CreditsLayer : Layer
     // update and input
     // ================================================================================
 
-    /// <summary>True while any key or button is held (the credits go faster)</summary>
-    private bool Holding()
+    /// <summary>
+    /// Where the credits are scrolled to: how far the text has moved up from just under the bottom
+    /// of the screen. It moves on its own, timed to end with the song (with "THE END" in the
+    /// middle of the right side), until the player scrolls it themselves (mouse wheel, up/down,
+    /// the stick): then it's theirs, to read at their own pace
+    /// </summary>
+    private float _scroll;
+
+    /// <summary>True once the player has scrolled: it stops moving on its own</summary>
+    private bool _manual;
+
+    /// <summary>
+    /// True from when the buttons come up until it's glided down to the end (THANKS FOR PLAYING,
+    /// New York is safe and THE END over the buttons), wherever the player had scrolled it to.
+    /// Scrolling again takes it back
+    /// </summary>
+    private bool _settling;
+
+    private int _lastWheel;
+
+    /// <summary>
+    /// How far the credits travel: from under the bottom until "THE END" sits just above where the
+    /// buttons come up, with THANKS FOR PLAYING and New York is safe right over it
+    /// </summary>
+    private float Travel => _textHeight + 40 + 110;
+
+    /// <summary>How far one notch of the mouse wheel, and holding up/down for a second, scroll</summary>
+    private const float WheelStep = 60f, HoldSpeed = 360f;
+
+    /// <summary>True while confirm / space / A is held (the credits go faster)</summary>
+    private bool FastForwarding()
     {
-        if (Input.Current.Keyboard.GetPressedKeys().Length > 0)
+        var keys = Input.Current.Keyboard;
+        if (keys.IsKeyDown(Keys.Space) || keys.IsKeyDown(Keys.Enter))
             return true;
         for (int pad = 0; pad < InputState.MaxGamePads; pad++)
         {
             var state = Input.Current.GamePad(pad);
-            if (state.IsConnected && (state.IsButtonDown(Buttons.A) || state.IsButtonDown(Buttons.B) || state.IsButtonDown(Buttons.X)))
+            if (state.IsConnected && state.IsButtonDown(Buttons.A))
                 return true;
         }
         return false;
     }
 
+    /// <summary>Up/down held right now: -1 (scroll back up), +1 (on down), or 0</summary>
+    private float HeldScroll()
+    {
+        var keys = Input.Current.Keyboard;
+        float held = 0;
+        if (keys.IsKeyDown(Keys.Up) || keys.IsKeyDown(Keys.W) || keys.IsKeyDown(Keys.PageUp))
+            held -= keys.IsKeyDown(Keys.PageUp) ? 3 : 1;
+        if (keys.IsKeyDown(Keys.Down) || keys.IsKeyDown(Keys.S) || keys.IsKeyDown(Keys.PageDown))
+            held += keys.IsKeyDown(Keys.PageDown) ? 3 : 1;
+        for (int pad = 0; pad < InputState.MaxGamePads; pad++)
+        {
+            var state = Input.Current.GamePad(pad);
+            if (!state.IsConnected)
+                continue;
+            if (state.IsButtonDown(Buttons.DPadUp))
+                held -= 1;
+            if (state.IsButtonDown(Buttons.DPadDown))
+                held += 1;
+            float stick = -state.ThumbSticks.Left.Y;
+            if (MathF.Abs(stick) > 0.25f)
+                held += stick;
+        }
+        return held;
+    }
+
     public override void Update(GameTime gameTime)
     {
         float dt = MathF.Min((float)gameTime.ElapsedGameTime.TotalSeconds, 0.1f);
-        if (!_ended)
+        bool fast = !_ended && FastForwarding() && _time > 1;
+        _time += dt * (fast ? 5 : 1);
+
+        // the player scrolling it themselves
+        int wheel = Input.Current.Mouse.ScrollWheelValue;
+        int notches = (_lastWheel - wheel) / 120;
+        if (_time > 0.2f && wheel != _lastWheel)
         {
-            _time += dt * (Holding() && _time > 1 ? 5 : 1);
-            if (_time >= _length)
-                End();
+            _scroll += (_lastWheel - wheel) / 120f * WheelStep;
+            _manual = true;
+            _settling = false;
         }
-        else
-            _time += dt;
+        _lastWheel = wheel;
+        _ = notches;
+        float held = HeldScroll();
+        if (held != 0)
+        {
+            _scroll += held * HoldSpeed * dt;
+            _manual = true;
+            _settling = false;
+        }
+
+        // or on its own, timed to the song
+        if (_settling)
+        {
+            // gliding down to the end once the buttons are up
+            _scroll += (Travel - _scroll) * (1 - MathF.Exp(-5 * dt));
+            if (Travel - _scroll < 0.5f)
+            {
+                _scroll = Travel;
+                _settling = false;
+            }
+        }
+        else if (!_manual)
+            _scroll = Math.Clamp(_time / _length, 0f, 1f) * Travel;
+        _scroll = Math.Clamp(_scroll, 0, Travel);
+
+        if (!_ended && _time >= _length)
+            End();
     }
 
     private void End()
@@ -338,55 +443,74 @@ public sealed class CreditsLayer : Layer
         if (_ended)
             return;
         _ended = true;
+        _settling = true;
         _time = MathF.Max(_time, _length);
         _endedAt = _time;
+        _selected = 0;
         _onFinished?.Invoke();
+    }
+
+    /// <summary>The buttons at the end: Continue Run and Main Menu after the final boss, just Back from the menu</summary>
+    private (Rectangle Bounds, string Text, Action Pressed)[] EndButtons()
+    {
+        float center = TextLeft + TextWidth / 2;
+        if (_onContinue == null)
+            return new[] { (new Rectangle((int)(center - 75), ScreenHeight - 58, 150, 40), "Back", _onMenu) };
+        return new[]
+        {
+            (new Rectangle((int)(center - 160), ScreenHeight - 58, 150, 40), "Continue Run", _onContinue),
+            (new Rectangle((int)(center + 10), ScreenHeight - 58, 150, 40), "Main Menu", _onMenu),
+        };
     }
 
     public override void HandleInput(GameTime gameTime)
     {
-        if (!_ended)
+        if (Ui.WasPressed(UiControl.Cancel))
         {
-            if (Ui.WasPressed(UiControl.Cancel))
+            if (_onContinue == null)
+            {
+                // from the menu: Back, any time
+                Theme.Sounds.Play(UiSound.Cancel);
+                _onMenu?.Invoke();
+                return;
+            }
+            if (!_ended)
             {
                 Theme.Sounds.Play(UiSound.Cancel);
                 End();
+                return;
             }
-            return;
         }
-        if (_time - _endedAt < 0.8f)
+        if (!_ended || _time - _endedAt < 0.8f)
             return;     // (so a held button doesn't pick something the moment they show up)
 
-        if (Ui.WasPressed(UiControl.Left) || Ui.WasPressed(UiControl.Up))
+        var buttons = EndButtons();
+        if (Ui.WasPressed(UiControl.Left))
         {
-            _selected = 0;
+            _selected = Math.Max(0, _selected - 1);
             Theme.Sounds.Play(UiSound.Move);
         }
-        if (Ui.WasPressed(UiControl.Right) || Ui.WasPressed(UiControl.Down))
+        if (Ui.WasPressed(UiControl.Right))
         {
-            _selected = 1;
+            _selected = Math.Min(buttons.Length - 1, _selected + 1);
             Theme.Sounds.Play(UiSound.Move);
         }
 
         var mouse = Input.MousePosition;
-        if (Input.MouseMoved)
+        int over = Array.FindIndex(buttons, b => b.Bounds.Contains(mouse));
+        if (over >= 0)
         {
-            if (_continueButton.Contains(mouse))
-                _selected = 0;
-            else if (_menuButton.Contains(mouse))
-                _selected = 1;
-        }
-        bool overButton = _continueButton.Contains(mouse) || _menuButton.Contains(mouse);
-        if (overButton)
             Stack.RequestHandCursor();
+            if (Input.MouseMoved)
+                _selected = over;
+        }
 
-        if (Ui.WasPressed(UiControl.Confirm) || (overButton && Input.WasLeftClicked))
+        if (Ui.WasPressed(UiControl.Confirm) || (over >= 0 && Input.WasLeftClicked))
         {
+            if (over >= 0 && Input.WasLeftClicked)
+                _selected = over;
             Theme.Sounds.Play(UiSound.Confirm);
-            if (_selected == 0)
-                _onContinue?.Invoke();
-            else
-                _onMenu?.Invoke();
+            buttons[Math.Clamp(_selected, 0, buttons.Length - 1)].Pressed?.Invoke();
         }
     }
 
@@ -403,64 +527,69 @@ public sealed class CreditsLayer : Layer
         DrawPictures(alpha);
         DrawCredits(alpha);
         if (_ended)
-            DrawTheEnd(alpha);
+            DrawButtons(alpha);
     }
 
-    // ---- the credits scrolling up on the right ----
+    // ---- the credits scrolling up on the right (ending with THE END) ----
 
     private void DrawCredits(float alpha)
     {
-        float travel = _textHeight + ScreenHeight;
-        float scroll = Math.Clamp(_time / _length, 0f, 1f) * travel;
-        float fadeOut = _ended ? Math.Clamp(1 - (_time - _endedAt) / 0.6f, 0f, 1f) : 1f;
-        if (fadeOut <= 0)
-            return;
-
         SpriteBatch.Begin(samplerState: SamplerState.LinearClamp);
         float center = TextLeft + TextWidth / 2;
+        // leave room at the bottom for the buttons once they're up
+        float bottom = _ended ? ScreenHeight - 70 : ScreenHeight;
         foreach (var (text, font, scale, color, y) in _lines)
         {
-            float screenY = ScreenHeight - scroll + y;
-            if (screenY < -40 || screenY > ScreenHeight + 10)
+            float screenY = ScreenHeight - _scroll + y;
+            if (screenY < -40 || screenY > bottom + 10)
                 continue;
             // fading in at the bottom, out at the top
-            float edge = Math.Clamp(MathF.Min(screenY / 40f, (ScreenHeight - screenY) / 40f), 0f, 1f);
+            float edge = Math.Clamp(MathF.Min(screenY / 40f, (bottom - screenY) / 40f), 0f, 1f);
             float width = Measure(font, text) * scale;
             try
             {
                 SpriteBatch.DrawString(font, text, new Vector2(MathF.Round(center - width / 2), MathF.Round(screenY)),
-                    color * (alpha * edge * fadeOut), 0, Vector2.Zero, scale, SpriteEffects.None, 0);
+                    color * (alpha * edge), 0, Vector2.Zero, scale, SpriteEffects.None, 0);
             }
             catch (ArgumentException)
             {
                 // (a character the font doesn't have: skip the line rather than crash)
             }
         }
+
+        // THE END, after the last line
+        {
+            float screenY = ScreenHeight - _scroll + _textHeight + 40;
+            const string end = "THE END";
+            var size = _titleFont.MeasureString(end);
+            if (screenY > -60 && screenY < bottom + 40)
+                SpriteBatch.DrawString(_titleFont, end, new Vector2(center, screenY), Red * alpha, 0, size / 2, 1.3f, SpriteEffects.None, 0);
+        }
+
+        // how to scroll, until they have (and a little bar showing where they are)
+        float progress = Travel > 0 ? _scroll / Travel : 0;
+        Fill(new RectangleF(ScreenWidth - 8, 20 + (ScreenHeight - 120) * progress, 3, 60), Dim * (0.5f * alpha));
+        if (!_manual && _time < 8)
+        {
+            const string hint = "Mouse wheel / Up / Down: scroll at your own pace     Hold Space: faster";
+            float hintAlpha = Math.Clamp(MathF.Min(_time - 0.5f, 8 - _time), 0f, 1f);
+            var hintSize = _font.MeasureString(hint) * 0.32f;
+            SpriteBatch.DrawString(_font, hint, new Vector2(center - hintSize.X / 2, 8), Dim * (alpha * hintAlpha), 0,
+                Vector2.Zero, 0.32f, SpriteEffects.None, 0);
+        }
         SpriteBatch.End();
     }
 
-    // ---- THE END, and the buttons ----
+    // ---- the buttons at the end ----
 
-    private void DrawTheEnd(float alpha)
+    private void DrawButtons(float alpha)
     {
         float t = _time - _endedAt;
-        float show = Math.Clamp((t - 0.3f) / 0.8f, 0f, 1f) * alpha;
-        float center = TextLeft + TextWidth / 2;
-
+        float show = Math.Clamp((t - 0.3f) / 0.5f, 0f, 1f) * alpha;
         SpriteBatch.Begin(samplerState: SamplerState.LinearClamp);
-        const string end = "THE END";
-        var size = _titleFont.MeasureString(end);
-        SpriteBatch.DrawString(_titleFont, end, new Vector2(center, 150), Red * show, 0, size / 2, 1.3f, SpriteEffects.None, 0);
-        const string line = "New York is safe. For now.";
-        var lineSize = _font.MeasureString(line) * 0.5f;
-        SpriteBatch.DrawString(_font, line, new Vector2(center - lineSize.X / 2, 196), Dim * show, 0, Vector2.Zero, 0.5f,
-            SpriteEffects.None, 0);
-
-        float buttonsShow = Math.Clamp((t - 0.8f) / 0.5f, 0f, 1f) * alpha;
-        _continueButton = new Rectangle((int)(center - 160), 270, 150, 44);
-        _menuButton = new Rectangle((int)(center + 10), 270, 150, 44);
-        DrawButton(_continueButton, "Continue Run", _selected == 0, buttonsShow);
-        DrawButton(_menuButton, "Main Menu", _selected == 1, buttonsShow);
+        var buttons = EndButtons();
+        for (int i = 0; i < buttons.Length; i++)
+            DrawButton(buttons[i].Bounds, buttons[i].Text, i == _selected, show);
         SpriteBatch.End();
     }
 
@@ -661,13 +790,26 @@ public sealed class CreditsLayer : Layer
             SpriteBatch.Draw(sheet, feet, layout.Cell(frame), Color.White, 0, layout.Anchor, layout.Scale * fit, SpriteEffects.None, 0);
         }
 
-        // webbed up: strands wrapped round him
-        float wrap = Math.Clamp(k / 0.3f, 0f, 1f);
-        for (int i = 0; i < 6; i++)
+        // webbed up: Spider-Man shoots a web net at him, and it pins him there
+        var hand = new Vector2(330, Floor - 52);
+        var body = new Vector2(feet.X, Floor - 70);
+        const float shot = 0.22f;
+        if (k < shot)
         {
-            float y = Floor - 20 - i * 26;
-            float w = 46 + 8 * MathF.Sin(i * 1.7f);
-            Line(new Vector2(feet.X - w, y + 6), new Vector2(feet.X - w + 2 * w * wrap, y - 6), WebWhite * 0.9f, 3);
+            float s = Math.Clamp((k - 0.04f) / (shot - 0.04f), 0f, 1f);
+            if (s > 0)
+            {
+                var at = Vector2.Lerp(hand, body, s) - new Vector2(0, 40 * MathF.Sin(s * MathF.PI));
+                Line(hand, at, WebWhite * 0.8f, 2);
+                WebNet(at, 1.4f + 1.6f * s, s * 10, 1);
+            }
+        }
+        else
+        {
+            // stuck over him, settling with a little wobble
+            float settle = Math.Clamp((k - shot) / 0.08f, 0f, 1f);
+            float wobble = (1 - settle) * 0.15f * MathF.Sin(k * 120);
+            WebNet(body, 4.2f + wobble, 0.1f, 1);
         }
 
         // the cell coming down over him
@@ -696,6 +838,23 @@ public sealed class CreditsLayer : Layer
     private void Sprite(SpiderFrames.Frame frame, Vector2 at)
         => SpriteBatch.Draw(_spidey, new Vector2(MathF.Round(at.X), MathF.Round(at.Y)), frame.Source, Color.White, 0, frame.Origin, 2f,
             SpriteEffects.None, 0);
+
+    /// <summary>His web net (or, if the picture's missing, a web drawn with lines)</summary>
+    private void WebNet(Vector2 center, float scale, float rotation, float alpha)
+    {
+        if (_webnet != null)
+        {
+            SpriteBatch.Draw(_webnet, center, null, Color.White * alpha, rotation, new Vector2(_webnet.Width / 2f, _webnet.Height / 2f),
+                scale, SpriteEffects.None, 0);
+            return;
+        }
+        float r = 16 * scale;
+        for (int i = 0; i < 8; i++)
+        {
+            float a = rotation + i * MathF.PI / 4;
+            Line(center, center + new Vector2(MathF.Cos(a), MathF.Sin(a)) * r, WebWhite * alpha, 2);
+        }
+    }
 
     /// <summary>A little burst of white lines, for something being scrubbed off or slamming down</summary>
     private void Sparkle(Vector2 at, float radius, float alpha)

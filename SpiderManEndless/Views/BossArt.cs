@@ -144,14 +144,9 @@ public sealed class BossArt
         }
         _bodyBottoms[BossId.DocOck] = FindBodyBottoms(_sheets[BossId.DocOck], BossSheets.DoctorOctopus);
         _tops[BossId.Venom] = FindTops(_sheets[BossId.Venom], BossSheets.Venom);
-        try
-        {
-            DarkLogo = content.Load<Texture2D>("Textures/dark_spider_logo");
-        }
-        catch (ContentLoadException)
-        {
-            DarkLogo = null;
-        }
+        DarkLogo = TryLoad(content, "Textures/dark_spider_logo");
+        MechParts = TryLoad(content, "Textures/Bosses/spider_mech");
+        PeterUnmasked = TryLoad(content, "Textures/Bosses/peter_unmasked");
         BarFrame = content.Load<Texture2D>("Textures/Bosses/boss_bar_frame");
         BarFill = content.Load<Texture2D>("Textures/Bosses/boss_bar_fill");
         ElectroBeam = content.Load<Texture2D>("Textures/Bosses/electro_beam");
@@ -163,6 +158,24 @@ public sealed class BossArt
 
     /// <summary>The final boss's dark spider logo (dark_spider_logo.png, 32x64), branding his obstacles and 2099; null if it's missing</summary>
     public Texture2D DarkLogo { get; }
+
+    /// <summary>His spider mech's parts (Bosses/spider_mech.png: head, body, shin, thigh, 32x32 each); null if missing</summary>
+    public Texture2D MechParts { get; }
+
+    /// <summary>Peter Parker, the moment the suit comes off and he's punched away (Bosses/peter_unmasked.png); null if missing</summary>
+    public Texture2D PeterUnmasked { get; }
+
+    private static Texture2D TryLoad(ContentManager content, string name)
+    {
+        try
+        {
+            return content.Load<Texture2D>(name);
+        }
+        catch (ContentLoadException)
+        {
+            return null;
+        }
+    }
 
     /// <summary>The chunk of rubble Rhino throws (rock_pile.png)</summary>
     public Texture2D RockPile { get; }

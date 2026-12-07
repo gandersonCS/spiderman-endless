@@ -1596,13 +1596,21 @@ public sealed class HazardField
         return true;
     }
 
-    /// <summary>The roof y at a landing spot if there's a few tiles of roof around it, else null</summary>
-    private static float? DropSpot(RooftopTrack track, double x)
+    /// <summary>
+    /// The roof y at a landing spot if there's a few tiles of roof around it, else null. After a
+    /// gap it has to be as far in as anything else on a roof (see <see cref="LandingTiles"/>):
+    /// he can come down off a jump or a swing right at the start of the roof, with no time to jump
+    /// a pylon that's just landed there
+    /// </summary>
+    private float? DropSpot(RooftopTrack track, double x)
     {
         const int size = RooftopTrack.TileSize;
-        if (BuildingAt(track, x, out _) is not Building building)
+        if (BuildingAt(track, x, out int gap) is not Building building)
             return null;
-        if (x - building.StartColumn * (double)size < 3 * size || building.EndColumn * (double)size - x < 3 * size)
+        float margin = Profile.RoofMarginScale;
+        double fromStart = x - building.StartColumn * (double)size;
+        double needed = FlushWithPrevious(track, building) ? 3 * size : MathF.Max(3, LandingTiles(gap) * margin) * size;
+        if (fromStart < needed || building.EndColumn * (double)size - x < 3 * size)
             return null;
         return building.TopRow * size;
     }

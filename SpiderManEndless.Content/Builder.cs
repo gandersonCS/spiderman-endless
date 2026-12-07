@@ -55,6 +55,8 @@ public class Builder : ContentBuilder
         content.Include<WildcardRule>("Textures/Stages/*.png");     // each stage's art (see StageArt.cs)
         content.Include<WildcardRule>("Textures/Bosses/*.png");     // the bosses and their health bar (see BossArt.cs)
         content.Include<WildcardRule>("Textures/Credits/*.png");    // pictures shown during the credits (see CreditsLayer.cs)
+        content.Include<WildcardRule>("Textures/Credits/*.jpg");    // (photos and comic panels too)
+        content.Include<WildcardRule>("Textures/Credits/*.jpeg");
 
         // Both sound effects and music are built as SoundEffects (.wav files import that way by
         // default), so music tracks can be cross-faded by the CIS580.Audio music player.
