@@ -227,6 +227,9 @@ license wasn't on its page, its use follows the license file that came with it.
 - `png_bg.png` (the cave tunnel behind the subway, `subway1`) and `cave_texture_nucron.png` (the
   gravel under the track). Source: TODO. The stalactites (`subway_stalactite`) and
   the rubble they leave (`subway_rubble`) are drawn by the script in the cave's colors.
+- `Textures/Stages/underwater_breakwall.png` - the wall at the end of the subway he breaks through
+  into the base under the bay, tiled from `Textures/Originals/UnderwaterWall/underwater_tiles.png`
+  (underwater tiles supplied by the developer, source TODO).
 - Subway train (`subway_train`): `train_engine`, `passenger_car` and `cargo_car` GIFs by
   fivebrosstopmosyt (first frame of each). Source: TODO.
 - `Water.png` (Water+ tileset). Source: TODO. Not used in the end, kept with the originals.

@@ -170,6 +170,16 @@ public sealed class HazardField
     public const float HardRunnerSpeed = 150f;
 
     /// <summary>Flyers hover this high above the roof (their feet) when he's been on the roofs</summary>
+    /// <summary>
+    /// Highest a flyer's feet can be: a bit under the top of a swing (<see cref="Runner.SwingCeilingFeetY"/>),
+    /// so a swing or a jump off something high can always reach him
+    /// </summary>
+    public const float HighestFlyerFeetY = Runner.SwingCeilingFeetY + 45f;
+
+    /// <summary>A flyer's feet height kept between the highest he can reach and the lowest it flies over the roof</summary>
+    internal static float ClampFlyerFeet(float feetY, float lowest)
+        => Math.Clamp(feetY, MathF.Min(HighestFlyerFeetY, lowest), lowest);
+
     public const float MinFlyerAboveRoof = 95f;
     public const float MaxFlyerAboveRoof = 185f;
 
@@ -1327,7 +1337,9 @@ public sealed class HazardField
         float overRoof = roof - _random.NextFloat(MinFlyerAboveRoof, MaxFlyerAboveRoof);
         float atHisHeight = _averageFeetY + _random.NextFloat(-FlyerHeightSpread, FlyerHeightSpread);
         float feetY = Lerp(overRoof, atHisHeight, AirShare);
-        feetY = Math.Clamp(feetY, Enemy.BodyHeight + 20, roof - MinFlyerAboveRoof);
+        // never above where he can get to (it used to be able to spawn right up at the top edge of
+        // the screen after a few high swings, out of reach of everything)
+        feetY = ClampFlyerFeet(feetY, roof - MinFlyerAboveRoof);
 
         float speed = Lerp(EasyFlyerSpeed, HardFlyerSpeed, d) * _random.NextFloat(0.8f, 1.15f);
         _enemies.Add(new Enemy(_nextId++, EnemyKind.Flyer, shooter, x, feetY, speed) { HasBazooka = Profile.OscorpGuards });
@@ -1337,7 +1349,7 @@ public sealed class HazardField
         for (int i = 1; i < Profile.FlyerGroup; i++)
         {
             float offset = (i % 2 == 1 ? -1 : 1) * SwarmSpread * ((i + 1) / 2);
-            float y = Math.Clamp(feetY + offset, Enemy.BodyHeight + 20, roof - MinFlyerAboveRoof * 0.6f);
+            float y = ClampFlyerFeet(feetY + offset, roof - MinFlyerAboveRoof * 0.6f);
             _enemies.Add(new Enemy(_nextId++, EnemyKind.Flyer, false, x + SwarmSpacing * i, y, speed * 1.05f)
             {
                 HasBazooka = Profile.OscorpGuards,

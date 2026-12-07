@@ -188,7 +188,8 @@ public sealed class GameSession : ISimulation
             World.UpdateBoss(Events, context.Tick, dt);
 
         // do this after the runner moves so he picks up what he actually went through
-        World.Essence.Update(World.Track, World.Runner, Events, context.Tick, dt);
+        // (in a transition, everything he passes is collected: see EssenceField.Update)
+        World.Essence.Update(World.Track, World.Runner, Events, context.Tick, dt, sweepUp: cutscene);
 
         // powerups last: grabbing one, and running whichever one's on (the shield's hit and the
         // magnet's pull happen in the hazards and the essence, this just tells them)

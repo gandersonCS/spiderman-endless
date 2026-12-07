@@ -83,6 +83,12 @@ public sealed class GameAudio
     private readonly SoundEffect[] _tensionSounds;
     private int _lastTension = -1;
     private SoundEffectInstance _tension;
+
+    // the subway train's horn: one instance, its volume follows the train (see UpdateTrainHorn)
+    private SoundEffect _hornSound;
+    private SoundEffectInstance _horn;
+    private float _hornLevel;
+    private int _hornTrain = -1;
     private float _tensionLevel;          // current fade level, 0 to 1
 
     /// <summary>
@@ -163,6 +169,9 @@ public sealed class GameAudio
         {
             MaxInstances = 1,
         };
+
+        // its horn, blaring louder as it closes in and fading off once it's gone by
+        _hornSound = content.Load<SoundEffect>("Audio/Sfx/TrainHorn");
 
         // Doc Ock's missile lifting off: a giant takeoff roar over a deep rumble
         _missileRumble = LoadCue(content, audio, "Audio/Sfx/Missile Rumble");
@@ -934,7 +943,95 @@ public sealed class GameAudio
 
         Audio.Update(gameTime.ElapsedGameTime);
         UpdateSwingSounds((float)gameTime.ElapsedGameTime.TotalSeconds);
+        UpdateTrainHorn((float)gameTime.ElapsedGameTime.TotalSeconds);
     }
+
+    // ---- train horn ----
+
+    /// <summary>How far ahead of him (world units) a train's horn starts to be heard</summary>
+    private const float HornHearDistance = 1500f;
+
+    /// <summary>Loudest the horn gets (it's a loud file), and how quick it fades once the train's gone by</summary>
+    private const float HornVolume = 0.9f;
+    private const float HornFadeOutSeconds = 1.1f;
+
+    /// <summary>
+    /// The horn follows the train coming down the tracks: quiet far off, louder and louder as it
+    /// gets to him, loudest as the engine goes by, dropping a little in pitch once it's past (like
+    /// a real one going by), then fading out after the last car passes
+    /// </summary>
+    private void UpdateTrainHorn(float dt)
+    {
+        var bus = Audio.Effects;
+        if (bus.IsPaused)
+        {
+            Pause(_horn);
+            return;
+        }
+        Resume(_horn);
+
+        // the nearest train that hasn't gone all the way past him yet
+        float target = 0f, pitch = 0f;
+        int trainId = _hornTrain;
+        if (_world?.Hazards is HazardField hazards && _world.Runner.State != RunnerState.Dead)
+        {
+            double him = _world.Track.RunnerTrackX;
+            Train nearest = null;
+            foreach (var train in hazards.Trains)
+            {
+                if (train.X + train.Length > him && (nearest == null || train.X < nearest.X))
+                    nearest = train;
+            }
+            if (nearest != null)
+            {
+                trainId = nearest.Id;
+                double ahead = nearest.X - him;
+                if (ahead > 0)
+                {
+                    // coming: from nothing at the edge of hearing up to full as it reaches him
+                    float closeness = Math.Clamp(1f - (float)(ahead / HornHearDistance), 0f, 1f);
+                    target = closeness * closeness;
+                }
+                else
+                {
+                    // going by: full, easing down a bit toward the last car, pitch dropping
+                    float through = Math.Clamp((float)(-ahead / nearest.Length), 0f, 1f);
+                    target = 1f - 0.35f * through;
+                    pitch = -0.12f * MathF.Min(1f, through * 3f);
+                }
+            }
+        }
+
+        // a new train: start its horn fresh
+        if (trainId != _hornTrain && target > 0f)
+        {
+            _horn?.Dispose();
+            _horn = null;
+            _hornTrain = trainId;
+        }
+        if (target > 0f && _horn == null)
+        {
+            _horn = _hornSound.CreateInstance();
+            _horn.Volume = 0f;
+            _horn.Play();
+            _hornLevel = 0f;
+        }
+
+        // rise straight to where it should be; fall off smoothly once it's past
+        _hornLevel = target >= _hornLevel ? target : MathF.Max(target, _hornLevel - dt / HornFadeOutSeconds);
+        if (_horn == null)
+            return;
+        if (_hornLevel <= 0f || _horn.State == SoundState.Stopped)
+        {
+            _horn.Dispose();
+            _horn = null;
+            _hornLevel = 0f;
+            return;
+        }
+        _horn.Volume = Math.Clamp(_hornLevel * HornVolume * bus.EffectiveVolume, 0f, 1f);
+        _horn.Pitch = pitch;
+    }
+
 
     /// <summary>
     /// Stops every gameplay sound right away, including the swing sounds (which aren't on the
@@ -951,6 +1048,10 @@ public sealed class GameAudio
         _tension?.Dispose();
         _tension = null;
         _tensionLevel = 0f;
+        _horn?.Dispose();
+        _horn = null;
+        _hornLevel = 0f;
+        _hornTrain = -1;
     }
 
     /// <summary>

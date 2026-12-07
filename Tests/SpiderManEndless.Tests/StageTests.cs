@@ -72,7 +72,7 @@ public class StageTests
         Assert.Equal(TransitionKind.Portal, StageDirector.TransitionBetween(StageId.NewYork, StageId.VenomWorld));
         Assert.Equal(TransitionKind.Portal, StageDirector.TransitionBetween(StageId.Grid, StageId.Future));
         Assert.Equal(TransitionKind.ZipUp, StageDirector.TransitionBetween(StageId.Underwater, StageId.NewYork));
-        Assert.Equal(TransitionKind.TileBlend, StageDirector.TransitionBetween(StageId.Subway, StageId.Underwater));
+        Assert.Equal(TransitionKind.BreakIn, StageDirector.TransitionBetween(StageId.Subway, StageId.Underwater));
         Assert.Equal(TransitionKind.BreakWall, StageDirector.TransitionBetween(StageId.Oscorp, StageId.NewYork));
     }
 

@@ -211,6 +211,12 @@ public sealed class StageArt
     /// <summary>What a dropped one looks like once it has landed, if that's different (stalactites smash into rubble)</summary>
     public PylonArt LandedPylon { get; init; }
 
+    /// <summary>
+    /// The floating pylon, recolored for the stage (the city one's red lights in the stage's
+    /// color, its metal tinted to fit). Null = the city one
+    /// </summary>
+    public Texture2D AerialPylon { get; init; }
+
     /// <summary>The title card's color</summary>
     public Color Theme { get; init; } = Color.White;
 
@@ -271,6 +277,9 @@ public sealed class StageArt
     /// <summary>The Grid's lightning beam bolts (see WorldView.Beams.cs)</summary>
     public static Texture2D Beam { get; private set; }
 
+    /// <summary>The brick wall at the end of the subway he breaks through into the base under the bay (144x240, drawn at 2x)</summary>
+    public static Texture2D BreakInWall { get; private set; }
+
     /// <summary>The portal to VenomWorld: the same machine, glowing red</summary>
     public static Texture2D PortalRed { get; private set; }
 
@@ -291,6 +300,7 @@ public sealed class StageArt
         Texture2D Load(string name) => content.Load<Texture2D>(dir + name);
         Portal = Load("portal");
         Beam = Load("grid_beam");
+        BreakInWall = Load("underwater_breakwall");
         PortalRed = Load("portal_red");
         SymbioteTentacles = Load("tentacles_symbiote");
         TechTentacles = Load("tentacles_tech");
@@ -298,6 +308,7 @@ public sealed class StageArt
         var cityPylon = new PylonArt(hazards.Pylon, HazardSprites.PylonFrameSize, HazardSprites.PylonFrameSize,
             HazardSprites.PylonScale);
         PylonArt Pylon32(string name) => new(Load(name), 32, 32, 2f);
+        Texture2D Aerial(Color light, Vector3 metal) => RecolorAerial(hazards.AerialPylon, light, metal);
         var taskForce = SoldierArt.TaskForce(hazards.Soldier);
 
         var art = new Dictionary<StageId, StageArt>
@@ -329,6 +340,7 @@ public sealed class StageArt
                 Bullet = Load("venom_bullet"),
                 BulletSilhouette = HazardSprites.Silhouette(Load("venom_bullet")),
                 Pylon = Pylon32("venom_pod"),
+                AerialPylon = Aerial(new Color(235, 235, 250), new Vector3(0.55f, 0.55f, 0.62f)),
                 Theme = new Color(225, 225, 240),
                 Goo = Load("venom_goo"),
                 Pumpkin = Load("venom_flying_goo"),
@@ -348,6 +360,7 @@ public sealed class StageArt
                 },
                 Soldier = taskForce,
                 Pylon = Pylon32("subway_turnstile"),
+                AerialPylon = Aerial(new Color(255, 205, 40), new Vector3(1.05f, 0.95f, 0.78f)),
                 DroppedPylon = new PylonArt(Load("subway_stalactite"), 32, 64, 1.5f),
                 LandedPylon = new PylonArt(Load("subway_rubble"), 40, 32, 1.5f),
                 Theme = new Color(255, 210, 40),
@@ -367,6 +380,7 @@ public sealed class StageArt
                 Soldier = SoldierArt.Guard(Load("oscorp_guard_beta")),
                 Flyer = SoldierArt.GuardFlyer(Load("oscorp_guard_beta_flyer")),
                 Pylon = new PylonArt(Load("oscorp_tank"), 48, 66, 1f, variants: true),
+                AerialPylon = Aerial(new Color(110, 235, 80), new Vector3(0.9f, 1.05f, 0.95f)),
                 Theme = new Color(110, 230, 80),
             },
 
@@ -381,6 +395,7 @@ public sealed class StageArt
                     new CityBackdrop.SetSpec(TimeOfDay.Night, dir + "grid_night", 5, new Color(10, 14, 36))),
                 Soldier = taskForce,
                 Pylon = Pylon32("grid_pylon"),
+                AerialPylon = Aerial(new Color(60, 215, 255), new Vector3(0.8f, 0.92f, 1.15f)),
                 Theme = new Color(60, 210, 255),
             },
 
@@ -398,6 +413,7 @@ public sealed class StageArt
                 Soldier = SoldierArt.Guard(Load("oscorp_guard")),
                 Flyer = SoldierArt.GuardFlyer(Load("oscorp_guard_flyer")),
                 Pylon = Pylon32("underwater_pylon"),
+                AerialPylon = Aerial(new Color(70, 230, 200), new Vector3(0.78f, 1.02f, 0.98f)),
                 Theme = new Color(70, 225, 200),
             },
 
@@ -412,9 +428,42 @@ public sealed class StageArt
                     new CityBackdrop.SetSpec(TimeOfDay.Night, dir + "future_night", 10, new Color(40, 24, 70))),
                 Soldier = SoldierArt.TaskForce(Load("future_soldier")),
                 Pylon = Pylon32("future_pylon"),
+                AerialPylon = Aerial(new Color(160, 120, 255), new Vector3(0.9f, 0.85f, 1.15f)),
                 Theme = new Color(150, 120, 255),
             },
         };
         return art;
+    }
+
+    /// <summary>
+    /// Makes a stage's floating pylon from the city one: the red lights become <paramref name="light"/>
+    /// (keeping how bright each red pixel was) and the gray metal gets multiplied by <paramref name="metal"/>
+    /// </summary>
+    private static Texture2D RecolorAerial(Texture2D source, Color light, Vector3 metal)
+    {
+        var pixels = new Color[source.Width * source.Height];
+        source.GetData(pixels);
+        for (int i = 0; i < pixels.Length; i++)
+        {
+            var p = pixels[i];
+            if (p.A == 0)
+                continue;
+            if (p.R > 0 && p.G == 0 && p.B == 0)
+            {
+                // a light: same brightness, new color
+                float bright = p.R / 255f;
+                pixels[i] = new Color((int)(light.R * bright), (int)(light.G * bright), (int)(light.B * bright), p.A);
+            }
+            else
+            {
+                pixels[i] = new Color(
+                    (int)MathHelper.Clamp(p.R * metal.X, 0, 255),
+                    (int)MathHelper.Clamp(p.G * metal.Y, 0, 255),
+                    (int)MathHelper.Clamp(p.B * metal.Z, 0, 255), p.A);
+            }
+        }
+        var texture = new Texture2D(source.GraphicsDevice, source.Width, source.Height);
+        texture.SetData(pixels);
+        return texture;
     }
 }

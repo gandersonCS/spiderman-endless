@@ -131,6 +131,7 @@ public partial class WorldView : WorldLayer
         _tileset = tileset;
         _backdrop = backdrop;
         _spidey = spidey;
+        SpiderFrames.MendSwingFrames(spidey);
         _save = save;
 
         // a new game (from the menu) starts at a random time of day. retries carry on from where
@@ -519,13 +520,28 @@ public partial class WorldView : WorldLayer
 
                 // web shoots out to the anchor quickly, then he hangs from it. pose depends on the
                 // rope angle (or he kicks while hanging on)
-                var tip = Vector2.Lerp(hand, anchorOnScreen, MathF.Min(1f, runner.SwingSeconds / 0.07f));
-                DrawLine(hand, tip, Color.Black * 0.35f, 5);
-                DrawLine(hand, tip, RopeColor, 2.5f);
                 if (runner.IsAttacking)
+                {
+                    var tip = Vector2.Lerp(hand, anchorOnScreen, MathF.Min(1f, runner.SwingSeconds / 0.07f));
+                    DrawLine(hand, tip, Color.Black * 0.35f, 5);
+                    DrawLine(hand, tip, RopeColor, 2.5f);
                     DrawAttack(SpiderFrames.AttackFrame(runner.Attack, runner.AttackSeconds), feet);
+                }
                 else
-                    DrawFrame(SpiderFrames.SwingFor(runner.RopeAngleDegrees(track)), hand);
+                {
+                    // the web comes out of his hand: drawn over him, up the line the original
+                    // sprite's web left in it, then out to the anchor
+                    var frame = SpiderFrames.SwingFor(runner.RopeAngleDegrees(track));
+                    DrawFrame(frame, hand);
+                    var (palm, exit) = SpiderFrames.WebPathFor(frame);
+                    var palmOnScreen = hand + (palm - frame.Origin) * PixelScale;
+                    var exitOnScreen = hand + (exit - frame.Origin) * PixelScale;
+                    var tip = Vector2.Lerp(exitOnScreen, anchorOnScreen, MathF.Min(1f, runner.SwingSeconds / 0.07f));
+                    DrawLine(exitOnScreen, tip, Color.Black * 0.35f, 5);
+                    if (palmOnScreen != exitOnScreen)
+                        DrawLine(palmOnScreen, exitOnScreen, RopeColor, PixelScale + 0.5f);
+                    DrawLine(exitOnScreen, tip, RopeColor, 2.5f);
+                }
                 break;
             }
 
@@ -924,6 +940,77 @@ public static class SpiderFrames
         Frame.Hanging(459, 2268, 42, 34),
         Frame.Hanging(44, 2427, 43, 33),
     };
+
+    /// <summary>
+    /// Where the web runs in each swing pose, in sheet pixels from the frame's top left: from his
+    /// hand (the low one, by the web spray) up to where it leaves his body. The original sprite had
+    /// its web drawn along here; it was erased, which left a see-through line across him, so the
+    /// game draws its web along the same line. The first pose holds the web in its raised hand
+    /// </summary>
+    private static readonly (Vector2 Palm, Vector2 Exit)[] SwingWebPaths =
+    {
+        (new Vector2(40.5f, 1.5f), new Vector2(40.5f, 1.5f)),
+        (new Vector2(11.5f, 29.5f), new Vector2(20.5f, 6.5f)),
+        (new Vector2(11.5f, 29.5f), new Vector2(16.5f, 6.5f)),
+        (new Vector2(10.5f, 29.5f), new Vector2(6.5f, 2.5f)),
+    };
+
+    /// <summary>Where the web runs over a swing pose (see <see cref="SwingWebPaths"/>)</summary>
+    public static (Vector2 Palm, Vector2 Exit) WebPathFor(Frame frame)
+    {
+        int index = Array.IndexOf(Swing, frame);
+        return index >= 0 ? SwingWebPaths[index] : (frame.Origin, frame.Origin);
+    }
+
+    /// <summary>
+    /// The see-through line the erased web left in the swing poses (sheet pixels from each frame's
+    /// top left). Every suit's sheet has the same layout, so the same pixels
+    /// </summary>
+    private static readonly Point[][] SwingHoles =
+    {
+        Array.Empty<Point>(),
+        new Point[] { new(20, 7), new(20, 8), new(19, 10), new(18, 11), new(18, 12), new(18, 13), new(17, 14),
+            new(17, 15), new(16, 16), new(16, 17), new(16, 18), new(15, 19), new(15, 20), new(14, 21), new(14, 22),
+            new(14, 23), new(13, 24), new(13, 25), new(12, 26), new(12, 27), new(11, 29) },
+        new Point[] { new(16, 7), new(16, 8), new(16, 9), new(16, 10), new(15, 11), new(15, 12), new(15, 13),
+            new(15, 14), new(14, 15), new(14, 16), new(14, 17), new(14, 18), new(13, 19), new(13, 20), new(13, 21),
+            new(13, 22), new(12, 23), new(12, 24), new(12, 25), new(12, 26), new(11, 27), new(11, 28), new(11, 29) },
+        new Point[] { new(6, 3), new(6, 4), new(6, 5), new(8, 14), new(8, 15), new(8, 16), new(8, 17), new(8, 18),
+            new(8, 19), new(8, 20), new(9, 21), new(9, 22), new(9, 23), new(9, 25), new(9, 26), new(9, 27),
+            new(10, 28), new(10, 29) },
+    };
+
+    private static readonly HashSet<Texture2D> Mended = new();
+
+    /// <summary>
+    /// Fills in the see-through line in a suit sheet's swing poses with the pixel beside it (so it's
+    /// gone even when there's no web over it, like climbing a wall). Once per sheet
+    /// </summary>
+    public static void MendSwingFrames(Texture2D sheet)
+    {
+        if (sheet == null || !Mended.Add(sheet))
+            return;
+        for (int f = 0; f < Swing.Length; f++)
+        {
+            var source = Swing[f].Source;
+            if (SwingHoles[f].Length == 0)
+                continue;
+            var pixels = new Color[source.Width * source.Height];
+            sheet.GetData(0, source, pixels, 0, pixels.Length);
+            foreach (var hole in SwingHoles[f])
+            {
+                int i = hole.Y * source.Width + hole.X;
+                if (pixels[i].A != 0)
+                    continue;
+                // the suit color beside it (not the black outline, or it'd be a dark line instead)
+                var left = pixels[i - 1];
+                var right = pixels[i + 1];
+                static bool Suit(Color c) => c.A != 0 && c.R + c.G + c.B > 60;
+                pixels[i] = Suit(left) ? left : Suit(right) ? right : left.A != 0 ? left : right;
+            }
+            sheet.SetData(0, source, pixels, 0, pixels.Length);
+        }
+    }
 
     /// <summary>Picks the swing pose for a rope angle from straight up (positive = anchor ahead)</summary>
     public static Frame SwingFor(float ropeAngleDegrees)

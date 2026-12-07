@@ -1122,3 +1122,27 @@ if __name__ == "__main__":
     guards()
     train()
     transitions()
+
+
+def break_in_wall():
+    """
+    The wall at the end of the subway tunnel that Spider-Man slingshots through into Doc Ock's
+    base under the bay (Originals/UnderwaterWall/underwater_tiles.png): rows of its brick tile in
+    a brick bond (every other row shifted half a tile), with a grate low down. 144 wide (3 tiles),
+    240 tall; the game draws it at 2x, so it fills the screen top to bottom
+    """
+    tiles = load(os.path.join(HERE, "UnderwaterWall", "underwater_tiles.png"))
+    brick = tiles.crop((32, 80, 80, 96))          # 48x16
+    grate = tiles.crop((32, 160, 64, 192))        # 32x32
+    W2, H2 = 144, 240
+    wall = Image.new("RGBA", (W2, H2))
+    for row in range(H2 // 16):
+        for x in range(0, W2, 48):
+            wall.alpha_composite(brick, (x, row * 16))
+    wall.alpha_composite(grate, (W2 // 2 - 16, H2 - 64))
+    # its left face in shadow, so it reads as a wall across the tunnel
+    a = arr(wall)
+    for x in range(10):
+        a[:, x, :3] *= 0.55 + 0.045 * x
+    save(img(a), "underwater_breakwall.png")
+

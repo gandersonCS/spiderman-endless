@@ -135,8 +135,13 @@ public enum TransitionKind
     /// clouds, into the next stage's rooftops
     /// </summary>
     SkyDive,
-    /// <summary>He keeps running while the tiles and the backdrop change around him (the subway sinking under the bay)</summary>
+    /// <summary>He keeps running while the tiles and the backdrop change around him (not used now)</summary>
     TileBlend,
+    /// <summary>
+    /// Web slingshot through a cracked brick wall at the end of the tunnel, breaking into Doc Ock's
+    /// base under the bay
+    /// </summary>
+    BreakIn,
 }
 
 /// <summary>
@@ -199,7 +204,7 @@ public sealed class StageDirector
         (StageId.NewYork, StageId.Oscorp) => TransitionKind.ZipIntoBuilding,
         (StageId.Subway, StageId.NewYork) => TransitionKind.ZipUp,
         (StageId.Underwater, StageId.NewYork) => TransitionKind.ZipUp,
-        (StageId.Subway, StageId.Underwater) => TransitionKind.TileBlend,
+        (StageId.Subway, StageId.Underwater) => TransitionKind.BreakIn,
         (StageId.Grid, StageId.NewYork) => TransitionKind.ZipAcross,
         (StageId.Oscorp, _) => TransitionKind.BreakWall,
         // everything else (New York to VenomWorld or 2099 and back, the Grid out to them, and the

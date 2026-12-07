@@ -186,6 +186,16 @@ public partial class WorldView
         float height = obstacle.BodyHeight;
         switch (obstacle.Skin)
         {
+            case ObstacleSkin.VenomPod when VenomPodArt is PylonArt pod:
+            {
+                // VenomWorld's symbiote pods, pulsing (still in Venom's throw: see DrawThrownPods)
+                if (obstacle.Age < ThrownPodSeconds)
+                    break;
+                for (int k = 0; k < obstacle.Stack; k++)
+                    SpriteBatch.Draw(pod.Texture, foot - new Vector2(0, k * Pylon.Height), pod.Frame(pod.FrameFor(obstacle)),
+                        Color.White, 0, pod.Bottom, pod.Scale, SpriteEffects.None, 0);
+                break;
+            }
             case ObstacleSkin.RockPile when _bossArt != null:
             {
                 var rock = _bossArt.RockPile;
@@ -208,7 +218,13 @@ public partial class WorldView
             }
             case ObstacleSkin.SandMound:
             {
-                // a heap of sand: wide at the bottom, grains sliding down it
+                // a heap of sand, the size of what you have to clear, grains sliding down it
+                if (DrawSandBlock(foot.X - Pylon.HalfWidth, foot.Y - height, Pylon.HalfWidth * 2, height, Color.White))
+                {
+                    float slideBy = _clock * 40 % height;
+                    Fill(new RectangleF(foot.X - 6, foot.Y - height + slideBy, 2, 2), SandDark * 0.8f);
+                    break;
+                }
                 for (int i = 0; i < 4; i++)
                 {
                     float k = i / 4f;
@@ -258,6 +274,15 @@ public partial class WorldView
     {
         if (obstacle.Skin == ObstacleSkin.ChargedPylon || obstacle.Skin == ObstacleSkin.TaskForce)
             return;     // (the charged pylon has its yellow glow)
+        if (obstacle.Skin == ObstacleSkin.VenomPod && VenomPodArt is PylonArt pod)
+        {
+            if (obstacle.Age < ThrownPodSeconds)
+                return;
+            for (int k = 0; k < obstacle.Stack; k++)
+                DrawSpriteOutline(pod.Silhouette, new Vector2(MathF.Round(x), MathF.Round(obstacle.Y - k * Pylon.Height)),
+                    pod.Frame(pod.FrameFor(obstacle)), 0, pod.Bottom, pod.Scale, SpriteEffects.None, color);
+            return;
+        }
         var box = obstacle.Box;
         float left = x - (float)(obstacle.X - box.Left) - 3, width = (float)(box.Right - box.Left) + 6;
         float top = box.Top - 3, h = box.Bottom - box.Top + 3;
@@ -310,8 +335,9 @@ public partial class WorldView
                         0.16f, SpriteEffects.None, 0);
                 continue;
             }
+            var aerialArt = ArtAt(track.MetersAt(aerial.X))?.AerialPylon ?? _hazardSprites.AerialPylon;
             foreach (var (at, frame, rotation) in AerialSegments(aerial, x))
-                SpriteBatch.Draw(_hazardSprites.AerialPylon, at, HazardSprites.PylonFrame(frame), Color.White, rotation,
+                SpriteBatch.Draw(aerialArt, at, HazardSprites.PylonFrame(frame), Color.White, rotation,
                     HazardSprites.AerialPylonCenter, HazardSprites.AerialPylonScale, SpriteEffects.None, 0);
         }
 

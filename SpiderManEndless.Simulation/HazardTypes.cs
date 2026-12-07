@@ -710,6 +710,11 @@ public enum ObstacleSkin
     SymbioteTentacle,
     /// <summary>Venom: a low patch of goo (a small hop)</summary>
     Goo,
+    /// <summary>
+    /// Venom: a symbiote pod he throws onto the roof ahead (VenomWorld's pods; one to jump, or two
+    /// stacked: a tall jump, hold it)
+    /// </summary>
+    VenomPod,
     /// <summary>Sandman: a mound of sand (jump it)</summary>
     SandMound,
 }

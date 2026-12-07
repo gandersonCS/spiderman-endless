@@ -158,13 +158,19 @@ public sealed class EssenceField
     /// Spawns new packs, picks up any the runner touches, and cleans up old ones. Call once per
     /// tick after the runner updates.
     /// </summary>
-    public void Update(RooftopTrack track, Runner runner, EventQueue<GameEvent> events, long tick, float dt = 1f / 60f)
+    /// <param name="sweepUp">
+    /// During a transition cutscene: every orb he passes is his, however high or low it is (the
+    /// Spider-Man you see then is acted out, not where he really is, so whether an orb counted
+    /// would look random)
+    /// </param>
+    public void Update(RooftopTrack track, Runner runner, EventQueue<GameEvent> events, long tick, float dt = 1f / 60f,
+        bool sweepUp = false)
     {
         Generate(track);
         if (runner.State != RunnerState.Dead && MagnetRadius > 0)
             PullIn(track, runner);
         if (runner.State != RunnerState.Dead)
-            Collect(track, runner, events, tick);
+            Collect(track, runner, events, tick, sweepUp);
         UpdateHoming(track, runner, events, tick, dt);
         UpdatePayout(track, runner, events, tick, dt);
         Discard(track);
@@ -323,6 +329,9 @@ public sealed class EssenceField
     /// pickup box would stretch across the jump and grab orbs he never went near.
     /// </summary>
     internal void Resume() => _hasLast = false;
+
+    /// <summary>Puts an orb in the world (for tests)</summary>
+    internal void Add(EssenceOrb orb) => _orbs.Add(orb);
 
     /// <summary>
     /// How far right of his usual spot Spider-Man is on screen (in a boss's finisher he's leapt up
@@ -500,7 +509,7 @@ public sealed class EssenceField
         return highest;
     }
 
-    private void Collect(RooftopTrack track, Runner runner, EventQueue<GameEvent> events, long tick)
+    private void Collect(RooftopTrack track, Runner runner, EventQueue<GameEvent> events, long tick, bool sweepUp)
     {
         double x = track.RunnerTrackX;
         float feetY = runner.FeetY;
@@ -516,6 +525,11 @@ public sealed class EssenceField
         double right = Math.Max(_lastRunnerX, x) + CollectRadius;
         float top = MathF.Min(_lastFeetY, feetY) - Runner.HandHeight - CollectRadius;
         float bottom = MathF.Max(_lastFeetY, feetY) + CollectRadius;
+        if (sweepUp)
+        {
+            top = float.MinValue;
+            bottom = float.MaxValue;
+        }
 
         for (int i = 0; i < _orbs.Count; i++)
         {

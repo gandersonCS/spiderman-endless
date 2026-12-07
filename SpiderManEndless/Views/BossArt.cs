@@ -133,12 +133,19 @@ public sealed class BossArt
         BarFill = content.Load<Texture2D>("Textures/Bosses/boss_bar_fill");
         ElectroBeam = content.Load<Texture2D>("Textures/Bosses/electro_beam");
         RockPile = content.Load<Texture2D>("Textures/Bosses/rock_pile");
+        SandTiles = content.Load<Texture2D>("Textures/Bosses/sand_tiles");
     }
 
     public Texture2D Sheet(BossId boss) => _sheets[boss];
 
     /// <summary>The chunk of rubble Rhino throws (rock_pile.png)</summary>
     public Texture2D RockPile { get; }
+
+    /// <summary>
+    /// Sandman's sand, a 3x3 sheet of 16x16 tiles (1 pixel apart): the mounds, walls and his column
+    /// get built out of these (see WorldView.DrawSandBlock)
+    /// </summary>
+    public Texture2D SandTiles { get; }
 
     /// <summary>
     /// The bottom of his body (his boots) in a frame's cell, above his tentacles: Doc Ock's body is

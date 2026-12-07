@@ -128,6 +128,9 @@ public partial class WorldView
             case TransitionKind.SkyDive:
                 DrawSkyDive(track, cutscene, ground, t);
                 break;
+            case TransitionKind.BreakIn:
+                DrawBreakIn(track, cutscene, ground, t);
+                break;
             default:
                 // he just keeps running while it all changes around him
                 DrawPose(RunFrame(track), ground);
@@ -729,6 +732,184 @@ public partial class WorldView
     }
 
     // ================================================================================
+    // breaking in under the bay (subway -> Doc Ock's base)
+    // ================================================================================
+
+    /// <summary>Where the wall's face stops, on screen, once it's come up (he's run up to it)</summary>
+    private const float BreakWallX = 470;
+
+    /// <summary>How wide the wall is on screen (its art at 2x)</summary>
+    private const float BreakWallWidth = 288;
+
+    /// <summary>How tall the crack is above his feet (chest height)</summary>
+    private const float CrackHeight = 46;
+
+    private static readonly Color BrickLight = new(104, 140, 108);
+    private static readonly Color BrickDark = new(38, 56, 44);
+    private static readonly Color BayWater = new(16, 58, 66);
+
+    /// <summary>
+    /// The end of the subway: a cracked brick wall comes up ahead. He stops, shoots two webs at the
+    /// wall either side of the crack, pulls back like a slingshot and flings himself at it. It
+    /// bursts, and on the other side he lands running in Doc Ock's base under the bay
+    /// </summary>
+    private void DrawBreakIn(RooftopTrack track, Cutscene cutscene, Vector2 ground, float t)
+    {
+        float S = cutscene.SwitchSeconds, D = cutscene.Duration, hit = Cutscene.BreakInImpactSeconds;
+        var crack = new Vector2(BreakWallX + 30, ground.Y - CrackHeight);
+
+        if (t < S)
+        {
+            // the wall slides up to him as he runs, then he's stopped in front of it
+            float wallX = MathHelper.Lerp(World.Width + 40, BreakWallX, Smooth(Phase(t, 0, 0.35f)));
+            DrawBreakWall(wallX, ground, t >= hit ? t - hit : -1);
+
+            var anchorA = new Vector2(wallX + 6, crack.Y - 52);
+            var anchorB = new Vector2(wallX + 6, crack.Y + 34);
+            var pullTo = ground + new Vector2(-46, 2);
+            Vector2 feet;
+            SpiderFrames.Frame frame;
+            if (t < PlantEnd)
+            {
+                feet = ground;
+                frame = HaltPose;
+            }
+            else if (t < PullEnd)
+            {
+                // two webs out, then leaning back on them until they're taut
+                float pull = Smooth(Phase(t, ShootEnd, PullEnd));
+                feet = Vector2.Lerp(ground, pullTo, pull);
+                frame = t < ShootEnd ? ShootPose : CrouchPose;
+                var hands = feet + (t < ShootEnd ? HandsForward : HandsBack);
+                float shot = Phase(t, PlantEnd, ShootEnd);
+                DrawShootingWeb(hands, anchorA, shot);
+                DrawShootingWeb(hands + new Vector2(0, 6), anchorB, shot);
+            }
+            else if (t < hit)
+            {
+                // flung at the crack, the webs going slack behind him
+                float fly = Phase(t, PullEnd, hit);
+                feet = Vector2.Lerp(pullTo, crack + new Vector2(-10, 24), fly * fly);
+                frame = FlipFrame(t);
+                DrawZipTrail(feet + new Vector2(0, -24), new Vector2(-1, 0), 1, fly);
+                if (fly < 0.5f)
+                {
+                    DrawWeb(feet + HandsForward * 0.4f, anchorA, 1 - fly * 2);
+                    DrawWeb(feet + HandsForward * 0.4f, anchorB, 1 - fly * 2);
+                }
+            }
+            else
+            {
+                // through it
+                _cutsceneSpidey = crack;
+                return;
+            }
+            DrawPose(frame, feet);
+            _cutsceneSpidey = feet;
+            return;
+        }
+
+        // the other side: the back of the wall going by on the left with the hole in it, and him
+        // tumbling out of the hole down onto the floor of the base
+        float since = t - S;
+        float backX = ground.X - BreakWallWidth - 10 - since * MathF.Max(200, track.Speed);
+        DrawBreakWall(backX, ground, t - hit, holeOnRight: true);
+        float land = D - 0.35f;
+        if (t >= land)
+        {
+            DrawPose(t < land + 0.16f ? CrouchPose : RunFrame(track), ground);
+            _cutsceneSpidey = ground;
+            return;
+        }
+        float a = Phase(t, S, land);
+        var hole = new Vector2(backX + BreakWallWidth - 30, ground.Y - CrackHeight);
+        var from = hole + new Vector2(0, 20);
+        var pos = Vector2.Lerp(from, ground + new Vector2(60, 0), Smooth(a)) + new Vector2(0, -60 * MathF.Sin(MathF.PI * a));
+        if (t >= land - 0.2f)
+            pos = Vector2.Lerp(pos, ground, Phase(t, land - 0.2f, land));
+        DrawBrickBurst(hole, new Vector2(1, -0.2f), since + 0.15f, 0.8f);
+        DrawPose(a < 0.75f ? FlipFrame(t) : SpiderFrames.Falling, pos);
+        _cutsceneSpidey = pos;
+    }
+
+    /// <summary>
+    /// The brick wall across the tunnel, its face at <paramref name="x"/>, with a crack at his chest
+    /// height. Once he's hit it (<paramref name="broken"/> >= 0, seconds since), a hole with the
+    /// water-green dark of the base through it, and the bricks bursting out
+    /// </summary>
+    private void DrawBreakWall(float x, Vector2 ground, float broken, bool holeOnRight = false)
+    {
+        var sheet = StageArt.BreakInWall;
+        var crack = new Vector2(holeOnRight ? x + BreakWallWidth - 30 : x + 30, ground.Y - CrackHeight);
+        if (sheet != null)
+            SpriteBatch.Draw(sheet, new Vector2(MathF.Round(x), 0), null, Color.White, 0, Vector2.Zero, 2f, SpriteEffects.None, 0);
+        else
+            Fill(new RectangleF(x, 0, 288, World.Height), BrickDark);
+
+        if (broken < 0)
+        {
+            // the crack: jagged lines out from a dark split
+            var dark = new Color(10, 16, 12);
+            DrawLine(crack + new Vector2(-8, -30), crack + new Vector2(2, -12), dark, 3);
+            DrawLine(crack + new Vector2(2, -12), crack + new Vector2(-4, 2), dark, 3);
+            DrawLine(crack + new Vector2(-4, 2), crack + new Vector2(6, 18), dark, 3);
+            DrawLine(crack + new Vector2(6, 18), crack + new Vector2(-2, 34), dark, 3);
+            DrawLine(crack + new Vector2(2, -12), crack + new Vector2(22, -20), dark, 2);
+            DrawLine(crack + new Vector2(-4, 2), crack + new Vector2(-24, 8), dark, 2);
+            DrawLine(crack + new Vector2(6, 18), crack + new Vector2(26, 26), dark, 2);
+            return;
+        }
+
+        // the hole, opening out fast: the water-dark of the base through it, ragged at the edges
+        float size = 58 * Smooth(Phase(broken, 0, 0.12f));
+        for (float dy = -size; dy <= size; dy += 4)
+        {
+            float half = MathF.Sqrt(MathF.Max(0, size * size - dy * dy)) * 0.8f;
+            uint hash = (uint)((int)(dy + 200) * 2654435761u);
+            half += (hash % 9) - 4;
+            if (half <= 0)
+                continue;
+            Fill(new RectangleF(crack.X - half, crack.Y + dy, half * 2, 4), BayWater);
+        }
+        if (broken < 0.8f && !holeOnRight)
+            DrawBrickBurst(crack, new Vector2(1, -0.1f), broken, 1.2f);
+    }
+
+    /// <summary>Chunks of brick bursting out from where the wall broke, tumbling and falling</summary>
+    private void DrawBrickBurst(Vector2 at, Vector2 direction, float since, float scale)
+    {
+        if (since < 0)
+            return;
+        float fade = 1 - Phase(since, 0.6f, 1.1f);
+        if (fade <= 0)
+            return;
+        for (int i = 0; i < 22; i++)
+        {
+            uint hash = (uint)((i + 13) * 2654435761u);
+            float speed = (160 + (hash >> 4) % 300) * scale;
+            float spread = ((hash >> 12) % 100 / 100f - 0.5f) * 2.2f;
+            var dir = Vector2.Normalize(direction + new Vector2(-direction.Y, direction.X) * spread);
+            var p = at + dir * speed * since + new Vector2(0, 700 * since * since);
+            float size = (6 + (hash >> 20) % 9) * scale;
+            var color = (hash & 1) == 0 ? BrickLight : BrickDark;
+            SpriteBatch.Draw(Stack.BlankTexture, p, null, color * fade, since * 7 * ((hash & 2) == 0 ? 1 : -1) + i,
+                new Vector2(0.5f), new Vector2(size, size * 0.55f), SpriteEffects.None, 0);
+        }
+        // and a cloud of dust
+        var puff = _essenceArt?.Glow;
+        if (puff == null)
+            return;
+        for (int i = 0; i < 6; i++)
+        {
+            uint hash = (uint)((i + 3) * 2654435761u);
+            var p = at + new Vector2((hash % 60) - 20f, ((hash >> 8) % 50) - 25f) + new Vector2(60, -20) * since;
+            float r = (40 + 90 * since) * scale;
+            SpriteBatch.Draw(puff, p, null, new Color(170, 180, 165) * (0.5f * fade), 0,
+                new Vector2(puff.Width / 2f, puff.Height / 2f), r / puff.Width * 2, SpriteEffects.None, 0);
+        }
+    }
+
+    // ================================================================================
     // covers: hiding the change of scenery
     // ================================================================================
 
@@ -801,6 +982,17 @@ public partial class WorldView
                     : t < S ? Phase(t, S - 0.12f, S) : 1 - Phase(t, S + 0.05f, S + 0.35f);
                 if (a > 0)
                     Fill(screen, Color.White * (0.95f * a));
+                break;
+            }
+            case TransitionKind.BreakIn:
+            {
+                // the bricks going, in a flash and a cloud of dust, white while the scenery changes
+                float hit = Cutscene.BreakInImpactSeconds;
+                float a = t < hit ? 0
+                    : t < S ? 0.55f + 0.45f * Phase(t, hit, S)
+                    : 1 - Phase(t, S, S + 0.4f);
+                if (a > 0)
+                    Fill(screen, new Color(225, 240, 230) * (0.95f * Smooth(a)));
                 break;
             }
             case TransitionKind.TileBlend:

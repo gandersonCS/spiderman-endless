@@ -137,4 +137,40 @@ public class CutsceneTests
         Assert.False(home.Beats.Any(b => b.Beat == CutsceneBeat.Grab));
         Assert.True(new Cutscene(StageId.NewYork, StageId.VenomWorld, TransitionKind.Portal).Beats.Any(b => b.Beat == CutsceneBeat.Grab));
     }
+    [Fact]
+    public void InACutscene_EveryOrbHePasses_IsCollected_HoweverHighOrLow()
+    {
+        var session = new GameSession(2);
+        var world = session.World;
+        var runner = new SessionRunner(session);
+        runner.AddPlayer(One, new DelegateCommandSource(tick => new PlayerCommand { Actions = Autopilot(world, tick) }));
+        world.Hazards.StartMeters = double.MaxValue;
+        session.RequestStageSkip();
+        for (int i = 0; i < 60 * 20 && world.Cutscene == null && world.Runner.State != RunnerState.Dead; i++)
+            runner.Step();
+        Assert.NotNull(world.Cutscene);
+
+        // the orbs that pass him during the cutscene (on screen ahead of him now, and nearer than
+        // where he'll be when it ends)
+        double from = world.Track.RunnerTrackX;
+        // (some way above him and below him, where he'd never have touched them)
+        var ahead = new[]
+        {
+            new EssenceOrb(from + 150, world.Runner.FeetY - 260, 900),
+            new EssenceOrb(from + 260, world.Runner.FeetY + 120, 900),
+            new EssenceOrb(from + 380, 20, 900),
+        };
+        foreach (var orb in ahead)
+            world.Essence.Add(orb);
+        var collected = new System.Collections.Generic.HashSet<double>();
+        for (int i = 0; i < 60 * 6 && world.Cutscene != null; i++)
+        {
+            runner.Step();
+            foreach (var e in session.Events.Pending)
+                if (e is EssenceCollected got)
+                    collected.Add(got.X);
+        }
+        foreach (var orb in ahead)
+            Assert.True(collected.Contains(orb.X), $"the orb at height {orb.Y} wasn't collected");
+    }
 }

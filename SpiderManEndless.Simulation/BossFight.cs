@@ -2116,11 +2116,11 @@ public sealed class BossFight
                 hazards.Add(new Pylon(x, roof, roof, fallSeconds: 0) { Skin = ObstacleSkin.Tentacle, CustomHeight = 100 });
                 break;
             case BossId.Venom:
-                bool tall = _random.Chance(0.5f);
+                // throws a symbiote pod onto the roof ahead: one (jump it) or two stacked (hold it)
                 hazards.Add(new Pylon(x, roof, roof, fallSeconds: 0)
                 {
-                    Skin = tall ? ObstacleSkin.SymbioteTentacle : ObstacleSkin.Goo,
-                    CustomHeight = tall ? 100 : 22,
+                    Skin = ObstacleSkin.VenomPod,
+                    Stack = _random.Chance(0.5f) ? 2 : 1,
                 });
                 break;
             case BossId.GreenGoblin:

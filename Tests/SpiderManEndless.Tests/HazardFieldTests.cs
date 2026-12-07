@@ -650,6 +650,46 @@ public class HazardFieldTests
     }
 
     [Fact]
+    public void Flyers_NeverSpawnAboveWhereHeCanReach()
+    {
+        // he's been swinging way up high: they still come in low enough to hit
+        Assert.True(HazardField.HighestFlyerFeetY > Runner.SwingCeilingFeetY);
+        Assert.Equal(HazardField.HighestFlyerFeetY, HazardField.ClampFlyerFeet(0f, 400f));
+        Assert.Equal(300f, HazardField.ClampFlyerFeet(300f, 400f));
+        Assert.Equal(400f, HazardField.ClampFlyerFeet(470f, 400f));
+
+        // and in real runs, none ever shows up above that (they bob a few pixels)
+        for (ulong seed = 1; seed <= 4; seed++)
+        {
+            var (session, runner) = Start(tick => tick % 90 < 60 ? ActionSet.Empty.With(GameAction.Jump) : default, seed);
+            var seen = new HashSet<Enemy>();
+            for (int i = 0; i < 60 * 90; i++)
+            {
+                session.World.Hazards.GrantInvulnerability(1f);
+                if (session.World.Runner.State == RunnerState.Dead)
+                    session.RequestFreeContinue();
+                runner.Step();
+                session.Events.Clear();
+                // (over a tall building it has to stay clear of that roof, which he can jump from)
+                var track = session.World.Track;
+                foreach (var enemy in session.World.Hazards.Enemies)
+                {
+                    if (enemy.Kind != EnemyKind.Flyer || enemy.IsKnocked || !seen.Add(enemy))
+                        continue;
+                    float highestRoof = float.MaxValue;
+                    for (double x = enemy.X - 700; x <= enemy.X; x += RooftopTrack.TileSize)
+                    {
+                        if (track.RoofAt(x) is float roof)
+                            highestRoof = MathF.Min(highestRoof, roof);
+                    }
+                    float highestAllowed = MathF.Min(HazardField.HighestFlyerFeetY, highestRoof - HazardField.MinFlyerAboveRoof);
+                    Assert.True(enemy.Y >= highestAllowed - 10, $"flyer at {enemy.Y}, roofs up to {highestRoof}");
+                }
+            }
+        }
+    }
+
+    [Fact]
     public void TheTaskForce_StaysMixed_ForTheFirst500Meters()
     {
         var track = new RooftopTrack(new DeterministicRandom(4));

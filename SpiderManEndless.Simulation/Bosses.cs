@@ -73,6 +73,7 @@ public static class Bosses
         [BossId.Electro] = new(BossId.Electro, "ELECTRO", StageId.Grid, 2, Flies: true, 16, 76, ArenaGaps: false),
         [BossId.Venom] = new(BossId.Venom, "VENOM", StageId.VenomWorld, 3, Flies: true, 22, 112, ArenaGaps: true),
         [BossId.DocOck] = new(BossId.DocOck, "DOCTOR OCTOPUS", StageId.Underwater, 3, Flies: false, 25, 92, ArenaGaps: false),
+        [BossId.FinalBoss] = new(BossId.FinalBoss, "SPIDER-MAN", StageId.Future, 4, Flies: true, 16, 76, ArenaGaps: true),
     };
 
     /// <summary>The bosses that can turn up in a run, in codex order</summary>
@@ -83,7 +84,7 @@ public static class Bosses
 
     public static BossInfo InfoFor(BossId id) => All[id];
 
-    /// <summary>The boss whose stage this is, or null (2099 has none)</summary>
+    /// <summary>The boss whose stage this is, or null</summary>
     public static BossId? ForStage(StageId stage)
     {
         foreach (var info in All.Values)

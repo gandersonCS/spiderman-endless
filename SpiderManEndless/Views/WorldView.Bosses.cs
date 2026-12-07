@@ -554,6 +554,9 @@ public partial class WorldView
         var layout = BossSheets.For(boss.Id);
         var sheet = _bossArt.Sheet(boss.Id);
         string animation = BossArt.AnimationFor(boss.Id, boss.Pose, boss.Move);
+        // Venom flinging one of his pods onto the roof ahead
+        if (boss.Id == BossId.Venom && boss.Move == BossMove.None && boss.Mode == BossMode.Fighting && VenomJustThrew())
+            animation = "fling";
         // Doc Ock up on his tentacles: his body (from whatever he's doing) held up on the two long
         // tentacles from his stilts frame, stretched down to the roof
         bool stilts = boss.Id == BossId.DocOck && boss.StiltLift > 6 && animation is not ("hurt" or "down");
@@ -711,9 +714,69 @@ public partial class WorldView
         }
     }
 
+    // ---- Sandman's sand, built from the sand tile sheet ----
+
+    private const int SandTile = 16;
+    private const float SandScale = 2f;
+    private static Rectangle SandSource(int column, int row) => new(column * 17, row * 17, SandTile, SandTile);
+    private static readonly Rectangle SandFill = SandSource(1, 1), SandTop = SandSource(1, 0),
+        SandTopLeft = SandSource(2, 0), SandTopRight = SandSource(2, 1), SandLeft = SandSource(0, 1), SandRight = SandSource(0, 2);
+
+    /// <summary>
+    /// A block of sand from the tile sheet: rounded top corners, edges down the sides, sand in the
+    /// middle. The sides are half tiles so even a narrow block (a mound the size of a pylon) has
+    /// both edges. Drawn at 2x like everything else; the bottom row is cut off at the floor.
+    /// False if the sheet isn't loaded
+    /// </summary>
+    private bool DrawSandBlock(float left, float top, float width, float height, Color tint)
+    {
+        var sheet = _bossArt?.SandTiles;
+        if (sheet == null || width <= 0 || height <= 0)
+            return false;
+
+        const float tile = SandTile * SandScale;
+        const int half = SandTile / 2;
+        left = MathF.Round(left);
+        top = MathF.Round(top);
+        for (float y = 0; y < height; y += tile)
+        {
+            bool topRow = y == 0;
+            int rows = (int)MathF.Min(SandTile, MathF.Ceiling((height - y) / SandScale));
+            var at = new Vector2(left, top + y);
+
+            // left edge: the left half of its tile
+            var piece = topRow ? SandTopLeft : SandLeft;
+            SpriteBatch.Draw(sheet, at, new Rectangle(piece.X, piece.Y, half, rows), tint, 0, Vector2.Zero, SandScale,
+                SpriteEffects.None, 0);
+
+            // middle: whole tiles, the last one cut to fit
+            float middle = width - 2 * half * SandScale;
+            for (float x = 0; x < middle; x += tile)
+            {
+                int columns = (int)MathF.Min(SandTile, MathF.Ceiling((middle - x) / SandScale));
+                piece = topRow ? SandTop : SandFill;
+                SpriteBatch.Draw(sheet, at + new Vector2(half * SandScale + x, 0), new Rectangle(piece.X, piece.Y, columns, rows),
+                    tint, 0, Vector2.Zero, SandScale, SpriteEffects.None, 0);
+            }
+
+            // right edge: the right half of its tile
+            piece = topRow ? SandTopRight : SandRight;
+            SpriteBatch.Draw(sheet, at + new Vector2(width - half * SandScale, 0), new Rectangle(piece.X + half, piece.Y, half, rows),
+                tint, 0, Vector2.Zero, SandScale, SpriteEffects.None, 0);
+        }
+        return true;
+    }
+
     /// <summary>Sandman's column of sand, from under his feet down to the roof</summary>
     private void DrawSandColumn(float x, float top, float floor)
     {
+        if (DrawSandBlock(x - 22, top - 4, 44, floor - top + 4, Color.White))
+        {
+            // grains pouring down it
+            for (float gy = top + (_clock * 70 % 16); gy < floor; gy += 16)
+                Fill(new RectangleF(x - 14 + (int)(gy * 7) % 24, MathF.Round(gy), 2, 2), SandDark * 0.8f);
+            return;
+        }
         float height = floor - top;
         Fill(new RectangleF(x - 22, top - 4, 44, height + 4), SandDark);
         Fill(new RectangleF(x - 16, top - 4, 30, height + 4), SandLight);
@@ -763,6 +826,12 @@ public partial class WorldView
                 Fill(new RectangleF(x + 8 + wobble, y, 6, 16), GooBlue);
                 Fill(new RectangleF(x + 26 - wobble, y + 10, 5, 12), GooBlue * 0.8f);
             }
+        }
+        else if (DrawSandBlock(x, top, w, bottom - top, Color.White))
+        {
+            // a pillar of sand, grains pouring down it
+            for (float y = top + (_clock * 70 % 16); y < bottom; y += 16)
+                Fill(new RectangleF(x + 8 + (int)(y * 7) % (int)(w - 16), MathF.Round(y), 3, 3), SandDark * 0.7f);
         }
         else
         {
@@ -826,8 +895,50 @@ public partial class WorldView
     }
 
     /// <summary>What he throws and shoots (in the air, then sitting on the roof once it's landed)</summary>
+    /// <summary>VenomWorld's symbiote pod (what Venom throws), or null before the art's loaded</summary>
+    private PylonArt VenomPodArt => _stageArt != null && _stageArt.TryGetValue(StageId.VenomWorld, out var art) ? art.Pylon : null;
+
+    /// <summary>VenomWorld's flying goo (Venom's web shot), or null before the art's loaded</summary>
+    private Texture2D VenomGoo => _stageArt != null && _stageArt.TryGetValue(StageId.VenomWorld, out var art) ? art.Pumpkin : null;
+
+    /// <summary>How long Venom's thrown pod is in the air before it sits on the roof</summary>
+    private const float ThrownPodSeconds = 0.5f;
+
+    /// <summary>
+    /// Venom's pods on their way: from his hand, spinning up and over, out to where they land on
+    /// the roof ahead (just past the right of the screen)
+    /// </summary>
+    private void DrawThrownPods(RooftopTrack track)
+    {
+        var boss = _session.World.Boss;
+        if (boss == null || boss.Id != BossId.Venom || VenomPodArt is not PylonArt pod)
+            return;
+        var hand = new Vector2(boss.X - 10, boss.Y - boss.Info.Height * 0.75f);
+        foreach (var obstacle in _session.World.Hazards.Pylons)
+        {
+            if (obstacle.Skin != ObstacleSkin.VenomPod || obstacle.Age >= ThrownPodSeconds)
+                continue;
+            float k = obstacle.Age / ThrownPodSeconds;
+            var land = new Vector2((float)(obstacle.X - track.ScrollX), obstacle.Y);
+            var at = Vector2.Lerp(hand, land, k) - new Vector2(0, 140 * MathF.Sin(MathF.PI * k));
+            for (int i = 0; i < obstacle.Stack; i++)
+                SpriteBatch.Draw(pod.Texture, at - new Vector2(0, i * Pylon.Height * 0.8f), pod.Frame(pod.FrameFor(obstacle)),
+                    Color.White, k * 7, new Vector2(pod.FrameWidth / 2f, pod.FrameHeight / 2f), pod.Scale, SpriteEffects.None, 0);
+        }
+    }
+
+    /// <summary>True for a moment after Venom's thrown a pod (he's drawn throwing)</summary>
+    private bool VenomJustThrew()
+    {
+        foreach (var obstacle in _session.World.Hazards.Pylons)
+            if (obstacle.Skin == ObstacleSkin.VenomPod && obstacle.Age < 0.35f)
+                return true;
+        return false;
+    }
+
     private void DrawBossShots(RooftopTrack track)
     {
+        DrawThrownPods(track);
         var boss = _session.World.Boss;
         if (boss == null || boss.Shots.Count == 0)
             return;
@@ -880,6 +991,32 @@ public partial class WorldView
                     for (int i = 1; i <= 4; i++)
                         Fill(new RectangleF(at.X - direction.X * i * 7, at.Y - direction.Y * i * 7, 3, 3), SandLight * (1 - i / 5f));
                     break;
+
+                case BossShotKind.Web when !shot.IsLanded && shot.Gravity == 0 && VenomGoo is Texture2D goo:
+                {
+                    // his web shot: VenomWorld's flying goo, its round top leading the way it's going
+                    float heading = MathF.Atan2(shot.VelocityY, shot.VelocityX) + MathF.PI / 2;
+                    var frame = new Rectangle((int)(shot.Age * 6) % StageArt.PumpkinFrames * StageArt.PumpkinFrameWidth, 0,
+                        StageArt.PumpkinFrameWidth, StageArt.PumpkinFrameHeight);
+                    SpriteBatch.Draw(goo, at, frame, Color.White, heading,
+                        new Vector2(StageArt.PumpkinFrameWidth / 2f, StageArt.PumpkinFrameHeight * 0.6f), 1.4f, SpriteEffects.None, 0);
+                    break;
+                }
+
+                case BossShotKind.Web when VenomPodArt is PylonArt pod:
+                {
+                    // thrown onto the roof ahead: a symbiote pod, spinning through the air, then sat
+                    // on the roof pulsing (drawn the size of what you have to clear)
+                    float scale = shot.Radius * 2.6f / pod.FrameHeight;
+                    int frame = (int)(shot.Age * 7) % HazardSprites.PylonFrames;
+                    if (shot.IsLanded)
+                        SpriteBatch.Draw(pod.Texture, at + new Vector2(0, shot.Radius), pod.Frame(frame), Color.White, 0, pod.Bottom,
+                            scale, SpriteEffects.None, 0);
+                    else
+                        SpriteBatch.Draw(pod.Texture, at, pod.Frame(frame), Color.White, shot.Age * 8,
+                            new Vector2(pod.FrameWidth / 2f, pod.FrameHeight / 2f), scale, SpriteEffects.None, 0);
+                    break;
+                }
 
                 case BossShotKind.Web:
                 {
