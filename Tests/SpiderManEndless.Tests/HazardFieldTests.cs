@@ -508,7 +508,9 @@ public class HazardFieldTests
 
                 // clear of a real edge (a gap to land over or jump across). Where one roof runs
                 // straight on into the next at the same height there's no edge to keep clear of
-                bool gapBefore = i == 0 || buildings[i - 1].EndColumn != building.StartColumn;
+                // (a step up or down counts as an edge too: nothing tucked in the corner at its foot)
+                bool gapBefore = i == 0 || buildings[i - 1].EndColumn != building.StartColumn
+                                 || buildings[i - 1].TopRow != building.TopRow;
                 bool flushAfter = i + 1 < buildings.Count && buildings[i + 1].StartColumn == building.EndColumn
                                   && buildings[i + 1].TopRow == building.TopRow;
                 if (gapBefore)

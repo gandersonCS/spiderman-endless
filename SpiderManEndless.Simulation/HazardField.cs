@@ -1905,6 +1905,22 @@ public sealed class HazardField
         return null;
     }
 
+    /// <summary>
+    /// True if the roof before this one ends right where it starts, at the same height (no gap, no
+    /// step). A step down still counts as an edge: something standing at the foot of it is tucked
+    /// in the corner, under where he drops off the higher roof, out of reach
+    /// </summary>
+    private static bool FlushWithPrevious(RooftopTrack track, Building building)
+    {
+        var buildings = track.Buildings;
+        for (int i = 1; i < buildings.Count; i++)
+        {
+            if (ReferenceEquals(buildings[i], building))
+                return buildings[i - 1].EndColumn == building.StartColumn && buildings[i - 1].TopRow == building.TopRow;
+        }
+        return false;
+    }
+
     /// <summary>True if the next roof starts right where this one ends, at the same height (no gap, no step)</summary>
     private static bool FlushWithNext(RooftopTrack track, Building building)
     {
@@ -1938,7 +1954,8 @@ public sealed class HazardField
             // the edge margins are for real gaps (landing, jumping off). Where one roof runs
             // straight into the next (a flat floor like Oscorp's lab) there's no edge to keep clear of
             if (BuildingAt(track, candidate, out int gap) is Building building
-                && (gap == 0 || candidate - building.StartColumn * (double)size >= LandingTiles(gap) * size * margin)
+                && (FlushWithPrevious(track, building)
+                    || candidate - building.StartColumn * (double)size >= LandingTiles(gap) * size * margin)
                 && (FlushWithNext(track, building)
                     || building.EndColumn * (double)size - candidate >= MinTilesFromRoofEnd * size * margin)
                 && !GroundClutterNear(candidate, MinGroundSpacing))
