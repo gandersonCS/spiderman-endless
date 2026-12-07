@@ -34,6 +34,13 @@ public partial class WorldView
     private const float TimerWidth = 90f;
     private const float TimerHeight = 8f;
 
+    private static readonly string[] SmashWords = { "POW!", "WHAM!", "SMASH!", "KRAK!", "THWIP-POW!", "BAM!" };
+    private static readonly Color SmashColor = new(255, 220, 60);
+    private int _smashCount;
+
+    /// <summary>How far in front of him the Web Fists icon rides (screen units, from his feet)</summary>
+    private static readonly Vector2 FistsOffset = new(34, -32);
+
     /// <summary>The name shown when he grabs one</summary>
     private static string PowerupName(PowerUpType type) => type switch
     {
@@ -51,6 +58,14 @@ public partial class WorldView
             case PowerupCollected collected:
                 _bursts.Add(new Burst(collected.X, collected.Y, _clock));
                 _popups.Add(new Popup(PowerupName(collected.Type), collected.X, collected.Y - 30, _clock, PowerupShieldColor));
+                break;
+            case FistsSmashed smashed:
+                _effects.Add(new HazardEffect(EffectKind.HitFlash, smashed.X, smashed.Y, _clock, 0.16f));
+                if (smashed.Kind is SmashKind.Pylon or SmashKind.AerialPylon)
+                    _effects.Add(new HazardEffect(EffectKind.RockShatter, smashed.X, smashed.Y, _clock, 0.8f));
+                // a comic-book sound word, a different one each time
+                _popups.Add(new Popup(SmashWords[_smashCount++ % SmashWords.Length], smashed.X, smashed.Y - 24, _clock,
+                    SmashColor));
                 break;
             case ShieldBroken broken:
                 var runner = _session.World.Runner;
@@ -110,13 +125,30 @@ public partial class WorldView
     }
 
     /// <summary>
-    /// What's on him: a bubble while he has a shield. (Web Fists use the invulnerable glow the
-    /// hazards already draw.) Drawn over Spider-Man
+    /// What's on him: the Web Fists out in front of him (jabbing), and a bubble while he has a
+    /// shield. (The fists also get the invulnerable glow the hazards already draw.) Drawn over Spider-Man
     /// </summary>
     private void DrawPowerupsOnHim(Camera2D camera, Runner runner)
     {
         var powerups = _session.World.Powerups;
-        if (!powerups.HasShield || _essenceArt == null || runner.State == RunnerState.Dead)
+        if (_hazardSprites == null || runner.State == RunnerState.Dead)
+            return;
+
+        if (powerups.Active == PowerUpType.WebFists && _session.World.ReadySeconds <= 0)
+        {
+            float fistShift = _session.World.Boss?.RunnerShiftX ?? 0;
+            // jabbing forward and back, faster while he's actually punching something
+            float rate = runner.IsAttacking ? 40 : 14;
+            float jab = MathF.Max(0, MathF.Sin(_clock * rate)) * (runner.IsAttacking ? 10 : 4);
+            var fists = new Vector2(RooftopTrack.RunnerX + fistShift + FistsOffset.X + jab, runner.FeetY + FistsOffset.Y);
+            // blinking as it runs out, like the HUD
+            float alpha = powerups.SecondsLeft < RunningOutSeconds && (int)(_clock * 8) % 2 == 0 ? 0.4f : 1f;
+            Rebegin(camera, BlendState.AlphaBlend, SamplerState.PointClamp);
+            SpriteBatch.Draw(_hazardSprites.PowerupIcons, fists, HazardSprites.PowerupIcon(PowerUpType.WebFists),
+                Color.White * alpha, 0, HazardSprites.PowerupCenter, 1.1f, SpriteEffects.None, 0);
+        }
+
+        if (!powerups.HasShield || _essenceArt == null)
             return;
 
         float shift = _session.World.Boss?.RunnerShiftX ?? 0;

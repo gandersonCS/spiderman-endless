@@ -456,7 +456,7 @@ public sealed class HazardField
     public float Difficulty => _difficulty;
 
     /// <summary>Most spider-sense threats allowed at once right now</summary>
-    public int MaxThreats => MaxThreatsAt(_difficulty);
+    public int MaxThreats => Barrage ? BarrageMaxThreats : MaxThreatsAt(_difficulty);
 
     /// <summary>
     /// How much he's been swinging lately (on a web, or flying off one until he lands): 0 = only
@@ -946,7 +946,8 @@ public sealed class HazardField
         // was about). After that, the director picks
         var profile = Profile;
         // (only in New York: a run that starts anywhere else, like a test, just gets the stage's mix)
-        var kind = !_firstSpawnDone && profile.Id == StageId.NewYork ? SpawnKind.RooftopSoldier : PickSpawn(d, profile);
+        var kind = Barrage ? PickBarrageSpawn(profile)
+            : !_firstSpawnDone && profile.Id == StageId.NewYork ? SpawnKind.RooftopSoldier : PickSpawn(d, profile);
 
         // fairness: whatever's out there has to reach him at least a reaction time apart from
         // this, so dodging one thing never drops him straight into the next with nothing he can do
@@ -966,7 +967,8 @@ public sealed class HazardField
             _ => false,
         };
 
-        if (spawned && kind is not SpawnKind.FallingPylon and not SpawnKind.Train
+        // (a barrage doesn't care about fair spacing: he's punching through all of it)
+        if (spawned && !Barrage && kind is not SpawnKind.FallingPylon and not SpawnKind.Train
             && NewArrivalClashes(track, enemiesBefore, pylonsBefore, pumpkinsBefore, aerialsBefore))
         {
             // too close behind (or in front of) something else: take it back and try again shortly
@@ -985,6 +987,122 @@ public sealed class HazardField
         float gap = Lerp(EasySpawnSeconds, HardSpawnSeconds, d) * _random.NextFloat(0.75f, 1.25f)
                     * profile.SpawnIntervalScale;
         _spawnIn = !spawned ? 0.2f : gap;
+        if (Barrage)
+            _spawnIn = !spawned ? 0.1f : BarrageSpawnSeconds * _random.NextFloat(0.7f, 1.3f);
+    }
+
+    // ---- the Web Fists powerup: a barrage to plow through, and smashing whatever's in reach ----
+
+    /// <summary>
+    /// True while he has the Web Fists on (set by <see cref="Powerups"/>): the task force throws
+    /// everything at him, way more often, with no fair spacing, since he can punch through it all
+    /// </summary>
+    internal bool Barrage { get; set; }
+
+    /// <summary>Seconds between spawns in a barrage (about)</summary>
+    public const float BarrageSpawnSeconds = 0.3f;
+
+    /// <summary>Most things coming at him at once in a barrage</summary>
+    public const int BarrageMaxThreats = 8;
+
+    /// <summary>How far in front of him the Web Fists reach</summary>
+    public const float FistsReach = 40f;
+
+    /// <summary>Mostly soldiers (they pay out essence), plus things to smash</summary>
+    private SpawnKind PickBarrageSpawn(StageProfile profile)
+    {
+        float roll = _random.NextFloat(0, 1);
+        if (roll < 0.35f) return SpawnKind.RooftopSoldier;
+        if (roll < 0.6f) return SpawnKind.Flyer;
+        if (roll < 0.75f) return SpawnKind.GroundPylon;
+        if (roll < 0.88f) return SpawnKind.AerialPylon;
+        return profile.Beams ? SpawnKind.Flyer : SpawnKind.PumpkinBomb;
+    }
+
+    /// <summary>The box the Web Fists hit: his body, stretched out in front of him</summary>
+    public static HitBox FistsBox(RooftopTrack track, Runner runner)
+    {
+        var body = RunnerBox(track, runner);
+        return new HitBox(body.Left - 10, body.Top - 12, body.Right + FistsReach, body.Bottom + 6);
+    }
+
+    /// <summary>
+    /// The Web Fists: punches to pieces anything in reach - soldiers, bullets, pylons (on the roof,
+    /// falling or floating), pumpkin bombs and the boss's projectiles. Call once a tick while
+    /// they're on
+    /// </summary>
+    internal void Smash(RooftopTrack track, Runner runner, EventQueue<GameEvent> events, long tick)
+    {
+        if (runner.State == RunnerState.Dead)
+            return;
+        var reach = FistsBox(track, runner);
+        bool hit = false;
+        float hitY = runner.FeetY - RunnerHeight / 2;
+
+        foreach (var enemy in _enemies)
+        {
+            if (enemy.IsKnocked || !reach.Overlaps(enemy.Body))
+                continue;
+            Defeat(enemy, events, tick, shieldBroken: enemy.IsShielded);
+            hit = true;
+            hitY = (enemy.Body.Top + enemy.Body.Bottom) / 2;
+        }
+        for (int i = _bullets.Count - 1; i >= 0; i--)
+        {
+            var bullet = _bullets[i];
+            if (reach.DistanceTo(bullet.X, bullet.Y) > BulletRadius + 4)
+                continue;
+            _bullets.RemoveAt(i);
+            events.Raise(new FistsSmashed(tick, SmashKind.Bullet, bullet.X, bullet.Y));
+            hit = true;
+        }
+        for (int i = _pylons.Count - 1; i >= 0; i--)
+        {
+            var pylon = _pylons[i];
+            if (!reach.Overlaps(pylon.Box))
+                continue;
+            _pylons.RemoveAt(i);
+            events.Raise(new FistsSmashed(tick, SmashKind.Pylon, pylon.X, (pylon.Box.Top + pylon.Box.Bottom) / 2));
+            hit = true;
+        }
+        for (int i = _aerials.Count - 1; i >= 0; i--)
+        {
+            var aerial = _aerials[i];
+            var box = aerial.Box;
+            if (!reach.Overlaps(box))
+                continue;
+            _aerials.RemoveAt(i);
+            events.Raise(new FistsSmashed(tick, SmashKind.AerialPylon, (box.Left + box.Right) / 2, (box.Top + box.Bottom) / 2));
+            hit = true;
+        }
+        for (int i = _pumpkins.Count - 1; i >= 0; i--)
+        {
+            var bomb = _pumpkins[i];
+            if (reach.DistanceTo(bomb.X, bomb.Y) > PumpkinBomb.Radius)
+                continue;
+            _pumpkins.RemoveAt(i);
+            // it goes off in his fist (harmless: he's invulnerable) - the usual blast, so it looks and sounds right
+            events.Raise(new PumpkinExploded(tick, bomb.X, bomb.Y));
+            events.Raise(new FistsSmashed(tick, SmashKind.Pumpkin, bomb.X, bomb.Y));
+            hit = true;
+        }
+        if (Boss != null)
+        {
+            foreach (var (x, y) in Boss.SmashShots(reach))
+            {
+                events.Raise(new FistsSmashed(tick, SmashKind.BossShot, x, y));
+                hit = true;
+            }
+        }
+
+        // throw a punch (or a kick in the air) for it, if he isn't already mid-attack
+        if (hit && !runner.IsAttacking)
+            runner.AutoAttack(runner.State switch
+            {
+                RunnerState.Running => AttackKind.Jab,
+                RunnerState.Swinging => AttackKind.SwingKick,
+                _ => ContactAttack(false, runner.FeetY - RunnerHeight / 2, hitY),
+            });
     }
 
 

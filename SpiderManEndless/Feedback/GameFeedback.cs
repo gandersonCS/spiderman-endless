@@ -36,6 +36,10 @@ public sealed class GameFeedback
     private readonly Rumble _rumble;
     private readonly HitStop _hitStop;
 
+    // with the Web Fists on he's knocking soldiers out several a second, so the hit-stop gets
+    // much shorter or the game would keep freezing
+    private bool _fistsOn;
+
     /// <summary>Tick of the last spider-sense jolt, so a burst of threats only jolts once</summary>
     private long _lastSenseTick = long.MinValue / 2;
 
@@ -62,6 +66,7 @@ public sealed class GameFeedback
         switch (gameEvent)
         {
             case RunEnded:
+                _fistsOn = false;
                 // big rumble when you die
                 _world.Shake(0.6f);
                 _hitStop.Start(TimeSpan.FromMilliseconds(90));
@@ -78,7 +83,7 @@ public sealed class GameFeedback
                 // the punch: a jolt that gets bigger as the combo builds, and a tiny freeze to sell it
                 int combo = Math.Min(defeated.Combo, 4);
                 _world.Shake(0.4f + 0.06f * combo);
-                _hitStop.Start(TimeSpan.FromMilliseconds(70 + 10 * combo));
+                _hitStop.Start(TimeSpan.FromMilliseconds(_fistsOn ? 20 : 70 + 10 * combo));
                 foreach (var local in _players)
                     _rumble.Play(local, 0.5f, 0.3f, TimeSpan.FromMilliseconds(90));
                 break;
@@ -131,6 +136,22 @@ public sealed class GameFeedback
                 _hitStop.Start(TimeSpan.FromMilliseconds(50));
                 foreach (var local in _players)
                     _rumble.Play(local, 0.5f, 0.2f, TimeSpan.FromMilliseconds(120));
+                break;
+            case PowerupCollected { Type: PowerUpType.WebFists }:
+                _fistsOn = true;
+                break;
+            case PowerupEnded { Type: PowerUpType.WebFists }:
+                _fistsOn = false;
+                break;
+            case ShieldBroken:
+                _world.Shake(0.5f);
+                foreach (var local in _players)
+                    _rumble.Play(local, 0.7f, 0.4f, TimeSpan.FromMilliseconds(200));
+                break;
+            case FistsSmashed:
+                _world.Shake(0.25f);
+                foreach (var local in _players)
+                    _rumble.Play(local, 0.4f, 0.3f, TimeSpan.FromMilliseconds(70));
                 break;
             case PumpkinExploded:
                 _world.Shake(0.35f);

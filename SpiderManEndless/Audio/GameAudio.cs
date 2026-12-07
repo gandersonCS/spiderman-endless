@@ -793,6 +793,11 @@ public sealed class GameAudio
                 _pylonSlam.Play(volume: 0.7f, pitch: 0.5f, pan: PanFor(world, broken.X));
                 _punchLight.Play(volume: 0.6f, pitch: 0.3f, pan: PanFor(world, broken.X));
                 break;
+            case FistsSmashed smashed when smashed.Kind != SmashKind.Pumpkin:     // (a bomb has its own blast)
+                PlayPunch(heavy: true, pan: PanFor(world, smashed.X));
+                if (smashed.Kind is SmashKind.Pylon or SmashKind.AerialPylon)
+                    _pylonSlam.Play(volume: 0.5f, pitch: 0.4f, pan: PanFor(world, smashed.X));
+                break;
             case WebShotFired fired:
                 _webShoot.Play(volume: 0.45f, pitch: 0.35f, pan: PanFor(world, fired.X));
                 break;

@@ -471,6 +471,14 @@ public partial class WorldView : WorldLayer
             return;
         }
 
+        // shooting a web (the Web Shooters powerup's attack) replaces it the same way
+        var powerups = _session.World.Powerups;
+        if (powerups.IsShooting && runner.State is RunnerState.Running or RunnerState.Airborne)
+        {
+            DrawFrame(SpiderFrames.WebShootFrame(powerups.ShootSeconds), feet);
+            return;
+        }
+
         switch (runner.State)
         {
             case RunnerState.Running:
@@ -864,6 +872,25 @@ public static class SpiderFrames
         Frame.Feet(328, 1515, 30, 68), Frame.Feet(391, 1510, 30, 75), Frame.Feet(454, 1515, 31, 72),
         Frame.Feet(510, 1529, 29, 66),
     };
+
+    /// <summary>
+    /// "Web Shoot (any web)" on the sheet: winds up with both arms, then thrusts his right hand out
+    /// (the last frame, when the web leaves: see <see cref="Powerups.WebReleaseSeconds"/>, and
+    /// <see cref="Powerups.WebHandX"/> for where his hand is). Anchored at his feet
+    /// </summary>
+    public static readonly Frame[] WebShoot =
+    {
+        Frame.Feet(12, 1764, 34, 39), Frame.Feet(61, 1764, 38, 41), Frame.Feet(108, 1769, 38, 38),
+        Frame.Feet(160, 1769, 45, 37),
+    };
+
+    /// <summary>The web-shooting frame this far into a shot: a quick wind-up, then he holds the thrust</summary>
+    public static Frame WebShootFrame(float seconds)
+    {
+        int windUp = WebShoot.Length - 1;
+        int index = Math.Min(windUp, (int)(seconds / Powerups.WebReleaseSeconds * windUp));
+        return WebShoot[index];
+    }
 
     /// <summary>How long the air kick's first frame shows before he holds the kick pose</summary>
     private const float AirKickWindUpSeconds = 0.08f;

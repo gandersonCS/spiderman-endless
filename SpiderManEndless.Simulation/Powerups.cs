@@ -10,11 +10,14 @@ namespace SpiderManEndless.Simulation
     /// </summary>
     public enum PowerUpType
     {
-        /// <summary>Punches through everything: nothing can hurt him (falling and walls still can)</summary>
+        /// <summary>
+        /// Punches through everything: soldiers, pylons, bombs, even bullets get smashed before they
+        /// reach him, and the task force throws a barrage at him to plow through (falling and walls still kill)
+        /// </summary>
         WebFists,
         /// <summary>Takes one hit for him, then breaks</summary>
         Shield,
-        /// <summary>Fires webs at the soldiers ahead on its own, taking them down from range</summary>
+        /// <summary>The attack button shoots a web instead of punching, taking soldiers (and bosses) down from range</summary>
         WebShooters,
         /// <summary>Pulls in any Spider-Essence nearby</summary>
         Magnet,
@@ -60,10 +63,13 @@ namespace SpiderManEndless.Simulation
     /// what city, orbs or soldiers a seed makes.
     /// <para>What each one does, and where:</para>
     /// <list type="bullet">
-    /// <item>Web Fists: keeps <see cref="HazardField.IsInvulnerable"/> on. The hazards already let
-    /// him plow through soldiers and pass through bullets, pylons and bombs while that's on.</item>
+    /// <item>Web Fists: keeps <see cref="HazardField.IsInvulnerable"/> on, calls
+    /// <see cref="HazardField.Smash"/> every tick (breaks anything in reach) and turns on
+    /// <see cref="HazardField.Barrage"/> (lots more spawns).</item>
     /// <item>Shield: <see cref="HazardField"/> asks <see cref="TryBlockHit"/> before ending the run.</item>
-    /// <item>Web Shooters: the webs live here; a hit calls <see cref="HazardField.WebHit"/>.</item>
+    /// <item>Web Shooters: <see cref="GameSession"/> keeps the attack press from the runner and
+    /// hands it here instead. The webs live here; a hit calls <see cref="HazardField.WebHit"/>
+    /// (or <see cref="BossFight.WebHit"/>).</item>
     /// <item>Magnet: sets <see cref="EssenceField.MagnetRadius"/>, which pulls orbs in.</item>
     /// </list>
     /// </remarks>
@@ -115,8 +121,17 @@ namespace SpiderManEndless.Simulation
 
         // ---- web shooters ----
 
-        /// <summary>Seconds between webs</summary>
-        public const float WebCooldown = 0.4f;
+        /// <summary>Least time between webs (mashing the button can't go faster than this)</summary>
+        public const float WebCooldown = 0.22f;
+
+        /// <summary>
+        /// The web leaves his hand this long after the press, when the shooting animation thrusts
+        /// his arm out (see the "Web Shoot" frames in WorldView)
+        /// </summary>
+        public const float WebReleaseSeconds = 0.08f;
+
+        /// <summary>How long the shooting animation plays</summary>
+        public const float WebShootAnimSeconds = 0.26f;
 
         /// <summary>How fast a web flies (relative to the screen)</summary>
         public const float WebSpeed = 950f;
@@ -133,15 +148,15 @@ namespace SpiderManEndless.Simulation
         /// <summary>Only soldiers at least this far in front of him get shot at (closer ones he just punches)</summary>
         public const float WebMinRange = 40f;
 
-        /// <summary>Where the web leaves his hand, from his feet</summary>
-        public const float WebHandX = 14f, WebHandY = -40f;
+        /// <summary>Where the web leaves his hand (in the last "Web Shoot" frame), from his feet</summary>
+        public const float WebHandX = 31f, WebHandY = -46f;
 
         private readonly DeterministicRandom _random;
         private readonly List<PowerupPickup> _pickups = new();
         private readonly List<WebShot> _webs = new();
         private double _nextSlotX = double.NaN;
         private int _spawned;
-        private float _webCooldown;
+        private bool _webPending;
 
         // last tick's runner position so fast swings don't skip over a pickup
         private bool _hasLast;
@@ -171,6 +186,15 @@ namespace SpiderManEndless.Simulation
         /// <summary>How much of <see cref="Active"/> is left, 1 (just grabbed) to 0</summary>
         public float FractionLeft => Active == null ? 0 : SecondsLeft / ActiveTime;
 
+        /// <summary>
+        /// Seconds since he last pressed attack with the Web Shooters on (for the shooting
+        /// animation), or -1 if he hasn't
+        /// </summary>
+        public float ShootSeconds { get; private set; } = -1;
+
+        /// <summary>True while the web-shooting animation should play</summary>
+        public bool IsShooting => ShootSeconds >= 0 && ShootSeconds < WebShootAnimSeconds;
+
         /// <summary>True while he has a shield that'll take the next hit</summary>
         public bool HasShield { get; private set; }
 
@@ -181,7 +205,9 @@ namespace SpiderManEndless.Simulation
         /// Spawns new pickups, grabs any he touches, and runs whichever powerup is on. Call once a
         /// tick after the hazards, the boss and the essence have moved.
         /// </summary>
-        public void Update(World world, EventQueue<GameEvent> events, long tick, float dt)
+        /// <param name="attackPressed">True if attack was pressed this tick and he's free to act
+        /// (with the Web Shooters on, that's a web instead of a punch)</param>
+        public void Update(World world, EventQueue<GameEvent> events, long tick, float dt, bool attackPressed = false)
         {
             var track = world.Track;
             var runner = world.Runner;
@@ -200,6 +226,7 @@ namespace SpiderManEndless.Simulation
                 // the run's over: everything he had is gone (a continue starts him with nothing)
                 EndAll();
                 world.Essence.MagnetRadius = 0;
+                hazards.Barrage = false;
                 Discard(track);
                 return;
             }
@@ -211,13 +238,20 @@ namespace SpiderManEndless.Simulation
             {
                 SecondsLeft -= dt;
                 if (SecondsLeft <= 0)
+                {
                     End(type, hazards, events, tick);
+                    // (if he's mid-shot when they run out, the web he already threw still goes)
+                    if (type == PowerUpType.WebShooters)
+                        UpdateShooting(world, events, tick, dt, false);
+                }
                 else
-                    Run(type, world, events, tick, dt);
+                    Run(type, world, events, tick, dt, attackPressed);
             }
+            // the task force throws everything at him while he has the fists on
+            hazards.Barrage = Active == PowerUpType.WebFists;
             // the magnet pulls while it's on (the essence does the pulling, see EssenceField)
             world.Essence.MagnetRadius = Active == PowerUpType.Magnet ? MagnetRadius : 0;
-            UpdateWebs(track, hazards, events, tick, dt);
+            UpdateWebs(world, events, tick, dt);
             Discard(track);
         }
 
@@ -334,12 +368,13 @@ namespace SpiderManEndless.Simulation
             }
             Active = type;
             SecondsLeft = ActiveTime;
-            _webCooldown = 0;
+            ShootSeconds = -1;
+            _webPending = false;
         }
 
         // ---- running them ----
 
-        private void Run(PowerUpType type, World world, EventQueue<GameEvent> events, long tick, float dt)
+        private void Run(PowerUpType type, World world, EventQueue<GameEvent> events, long tick, float dt, bool attackPressed)
         {
             switch (type)
             {
@@ -347,17 +382,38 @@ namespace SpiderManEndless.Simulation
                     // just a little each tick: the hazards count it down, so it runs out on its own
                     // a moment after the fists do
                     world.Hazards.GrantInvulnerability(0.1f);
+                    // and anything that gets in reach gets punched to pieces, bullets included
+                    if (world.PlayerInControl)
+                        world.Hazards.Smash(world.Track, world.Runner, events, tick);
                     break;
 
                 case PowerUpType.WebShooters:
-                    _webCooldown -= dt;
-                    if (_webCooldown <= 0 && world.PlayerInControl && FireWeb(world.Track, world.Runner, world.Hazards))
-                    {
-                        _webCooldown = WebCooldown;
-                        var web = _webs[^1];
-                        events.Raise(new WebShotFired(tick, web.X, web.Y));
-                    }
+                    UpdateShooting(world, events, tick, dt, attackPressed);
                     break;
+            }
+        }
+
+        /// <summary>
+        /// The Web Shooters: a press starts the shooting animation, and the web leaves his hand when
+        /// the arm thrusts out (<see cref="WebReleaseSeconds"/> later)
+        /// </summary>
+        private void UpdateShooting(World world, EventQueue<GameEvent> events, long tick, float dt, bool attackPressed)
+        {
+            if (ShootSeconds >= 0)
+                ShootSeconds += dt;
+
+            bool ready = ShootSeconds < 0 || ShootSeconds >= WebCooldown;
+            if (attackPressed && ready && world.PlayerInControl)
+            {
+                ShootSeconds = 0;
+                _webPending = true;
+            }
+
+            if (_webPending && ShootSeconds >= WebReleaseSeconds)
+            {
+                _webPending = false;
+                var web = FireWeb(world.Track, world.Runner, world.Hazards, world.Boss);
+                events.Raise(new WebShotFired(tick, web.X, web.Y));
             }
         }
 
@@ -372,6 +428,8 @@ namespace SpiderManEndless.Simulation
 
         private void EndAll()
         {
+            ShootSeconds = -1;
+            _webPending = false;
             Active = null;
             SecondsLeft = 0;
             HasShield = false;
@@ -394,9 +452,15 @@ namespace SpiderManEndless.Simulation
 
         // ---- web shooters ----
 
-        /// <summary>Shoots a web at the closest soldier ahead on screen. Returns false if there's nobody to shoot</summary>
-        private bool FireWeb(RooftopTrack track, Runner runner, HazardField hazards)
+        /// <summary>
+        /// Shoots a web from his hand: at the closest soldier ahead on screen (that isn't already
+        /// being shot at), else at the boss if there is one, else straight ahead
+        /// </summary>
+        private WebShot FireWeb(RooftopTrack track, Runner runner, HazardField hazards, BossFight boss)
         {
+            double x = track.RunnerTrackX + WebHandX;
+            float y = runner.FeetY + WebHandY;
+
             double from = track.RunnerTrackX + WebMinRange;
             double to = track.ScrollX + World.Width - 10;
             Enemy target = null;
@@ -407,14 +471,19 @@ namespace SpiderManEndless.Simulation
                 if (target == null || enemy.X < target.X)
                     target = enemy;
             }
-            if (target == null)
-                return false;
 
-            double x = track.RunnerTrackX + WebHandX;
-            float y = runner.FeetY + WebHandY;
-            var (dx, dy) = Toward(target, x, y);
-            _webs.Add(new WebShot(x, y, dx * WebSpeed, dy * WebSpeed, target));
-            return true;
+            float dx = 1, dy = 0;
+            if (target != null)
+                (dx, dy) = Toward(target, x, y);
+            else if (boss?.WebTarget(track) is (double bx, float by) && bx > x)
+            {
+                float ddx = (float)(bx - x), ddy = by - y;
+                float length = MathF.Max(1f, MathF.Sqrt(ddx * ddx + ddy * ddy));
+                (dx, dy) = (ddx / length, ddy / length);
+            }
+            var web = new WebShot(x, y, dx * WebSpeed, dy * WebSpeed, target);
+            _webs.Add(web);
+            return web;
         }
 
         // one web per soldier, so it moves on to the next one instead of wasting webs
@@ -438,8 +507,10 @@ namespace SpiderManEndless.Simulation
             return (dx / length, dy / length);
         }
 
-        private void UpdateWebs(RooftopTrack track, HazardField hazards, EventQueue<GameEvent> events, long tick, float dt)
+        private void UpdateWebs(World world, EventQueue<GameEvent> events, long tick, float dt)
         {
+            var track = world.Track;
+            var hazards = world.Hazards;
             for (int i = 0; i < _webs.Count; i++)
             {
                 var web = _webs[i];
@@ -476,6 +547,15 @@ namespace SpiderManEndless.Simulation
                     continue;
                 }
 
+                // the boss: lands like a punch when he's open, bounces off when he isn't
+                if (world.Boss != null && world.Boss.WebHit(track, world.Runner, hazards, world.Essence, events, tick,
+                        web.X, web.Y, WebHitRadius))
+                {
+                    _webs.RemoveAt(i--);
+                    events.Raise(new WebShotHit(tick, web.X, web.Y));
+                    continue;
+                }
+
                 double onScreen = web.X - track.ScrollX;
                 if (web.Age >= WebMaxSeconds || onScreen > World.Width + 40 || onScreen < -40 || web.Y < -40 || web.Y > World.Height + 40)
                     _webs.RemoveAt(i--);
@@ -497,6 +577,15 @@ namespace SpiderManEndless.Simulation
     /// <summary>The Web Shooters fired a web (from his hand)</summary>
     public sealed record WebShotFired(long Tick, double X, float Y) : GameEvent(Tick);
 
-    /// <summary>A web from the Web Shooters hit a soldier</summary>
+    /// <summary>A web from the Web Shooters hit a soldier or the boss</summary>
     public sealed record WebShotHit(long Tick, double X, float Y) : GameEvent(Tick);
+}
+
+namespace SpiderManEndless.Simulation
+{
+    /// <summary>What the Web Fists smashed</summary>
+    public enum SmashKind { Bullet, Pylon, AerialPylon, Pumpkin, BossShot }
+
+    /// <summary>The Web Fists punched something to pieces (not a soldier: those raise <see cref="EnemyDefeated"/>)</summary>
+    public sealed record FistsSmashed(long Tick, SmashKind Kind, double X, float Y) : GameEvent(Tick);
 }

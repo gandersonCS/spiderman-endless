@@ -158,7 +158,10 @@ public sealed class GameSession : ISimulation
         bool bossScene = World.Boss?.LaunchCinematic == true;
         // a boss's finisher: he's up there with the boss, and every press is a hit
         bool finisher = World.Boss?.InFinisher == true;
-        var runnerInput = cutscene || bossScene || finisher ? default : new RunnerInput(jumpPressed, jumpDown, attackPressed);
+        // with the Web Shooters on, attack shoots a web instead of punching (the powerups handle it below)
+        bool webShooters = World.Powerups.Active == PowerUpType.WebShooters;
+        bool freeToAct = !cutscene && !bossScene && !finisher;
+        var runnerInput = !freeToAct ? default : new RunnerInput(jumpPressed, jumpDown, attackPressed && !webShooters);
         bool wantsContinue = false;
         if (finisher)
         {
@@ -190,7 +193,7 @@ public sealed class GameSession : ISimulation
         // powerups last: grabbing one, and running whichever one's on (the shield's hit and the
         // magnet's pull happen in the hazards and the essence, this just tells them)
         if (!cutscene)
-            World.Powerups.Update(World, Events, context.Tick, dt);
+            World.Powerups.Update(World, Events, context.Tick, dt, attackPressed && freeToAct && webShooters);
 
         // pressing jump after dying picks the run back up where it ended (if there are continues
         // left - the game only lets the press through if the player can afford it)

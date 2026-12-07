@@ -46,7 +46,8 @@ public class HazardFieldTests
     public void Difficulty_StartsAtZero_AndReachesOne()
     {
         Assert.Equal(0f, HazardField.DifficultyAt(0));
-        Assert.Equal(0f, HazardField.DifficultyAt(HazardField.GraceMeters));
+        // a little already once the grace distance is up, so the start of a run isn't empty
+        Assert.InRange(HazardField.DifficultyAt(HazardField.GraceMeters), 0.01f, 0.15f);
         Assert.Equal(1f, HazardField.DifficultyAt(HazardField.GraceMeters + HazardField.RampMeters));
         Assert.Equal(1f, HazardField.DifficultyAt(1_000_000));
         Assert.True(HazardField.DifficultyAt(500) < HazardField.DifficultyAt(800));
@@ -500,10 +501,20 @@ public class HazardFieldTests
                 if (!hazards.FindGroundSpot(track, from, out double x, out float roof))
                     continue;
 
-                var building = track.Buildings.Single(b => x >= b.StartColumn * size && x < b.EndColumn * size);
+                var buildings = track.Buildings;
+                int i = buildings.ToList().FindIndex(b => x >= b.StartColumn * size && x < b.EndColumn * size);
+                var building = buildings[i];
                 Assert.Equal(building.TopRow * size, roof);
-                Assert.True(x - building.StartColumn * size >= HazardField.MinTilesFromRoofStart * size);
-                Assert.True(building.EndColumn * size - x >= HazardField.MinTilesFromRoofEnd * size);
+
+                // clear of a real edge (a gap to land over or jump across). Where one roof runs
+                // straight on into the next at the same height there's no edge to keep clear of
+                bool gapBefore = i == 0 || buildings[i - 1].EndColumn != building.StartColumn;
+                bool flushAfter = i + 1 < buildings.Count && buildings[i + 1].StartColumn == building.EndColumn
+                                  && buildings[i + 1].TopRow == building.TopRow;
+                if (gapBefore)
+                    Assert.True(x - building.StartColumn * size >= HazardField.MinTilesFromRoofStart * size);
+                if (!flushAfter)
+                    Assert.True(building.EndColumn * size - x >= HazardField.MinTilesFromRoofEnd * size);
             }
         }
     }

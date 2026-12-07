@@ -2209,6 +2209,55 @@ public sealed class BossFight
 
     private long _lastBlocked = -1;
 
+    // ---- the powerups ----
+
+    /// <summary>Where the Web Shooters aim at him (the middle of where he can be hit), or null if he's not on screen to shoot</summary>
+    internal (double X, float Y)? WebTarget(RooftopTrack track)
+    {
+        if (IsOver || InFinisher)
+            return null;
+        var hurt = HurtBoxOn(track);
+        double x = (hurt.Left + hurt.Right) / 2;
+        if (x - track.ScrollX > World.Width + 20)
+            return null;
+        return (x, (hurt.Top + hurt.Bottom) / 2);
+    }
+
+    /// <summary>
+    /// A web from the Web Shooters at (x, y). If it touches him it lands like a punch when he's
+    /// open, or bounces off (it says so) when he isn't. Returns true if it touched him
+    /// </summary>
+    internal bool WebHit(RooftopTrack track, Runner runner, HazardField hazards, EssenceField essence,
+        EventQueue<GameEvent> events, long tick, double x, float y, float radius)
+    {
+        if (IsOver || InFinisher || runner.State == RunnerState.Dead)
+            return false;
+        var hurt = HurtBoxOn(track);
+        if (hurt.DistanceTo(x, y) > radius)
+            return false;
+        float middleY = (hurt.Top + hurt.Bottom) / 2;
+        if (IsOpen)
+            TakeHit(track, runner, hazards, essence, events, tick, (hurt.Left + hurt.Right) / 2, middleY);
+        else
+            events.Raise(new BossBlocked(tick, Id, hurt.Left, middleY));
+        return true;
+    }
+
+    /// <summary>The Web Fists: breaks any of his projectiles in reach, and returns where each one was</summary>
+    internal List<(double X, float Y)> SmashShots(in HitBox reach)
+    {
+        var smashed = new List<(double X, float Y)>();
+        for (int i = _shots.Count - 1; i >= 0; i--)
+        {
+            var shot = _shots[i];
+            if (reach.DistanceTo(shot.X, shot.Y) > shot.HitRadius)
+                continue;
+            _shots.RemoveAt(i);
+            smashed.Add((shot.X, shot.Y));
+        }
+        return smashed;
+    }
+
     private void TakeHit(RooftopTrack track, Runner runner, HazardField hazards, EssenceField essence,
         EventQueue<GameEvent> events, long tick, double x, float y)
     {
