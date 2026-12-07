@@ -187,6 +187,11 @@ public sealed class GameSession : ISimulation
         // do this after the runner moves so he picks up what he actually went through
         World.Essence.Update(World.Track, World.Runner, Events, context.Tick, dt);
 
+        // powerups last: grabbing one, and running whichever one's on (the shield's hit and the
+        // magnet's pull happen in the hazards and the essence, this just tells them)
+        if (!cutscene)
+            World.Powerups.Update(World, Events, context.Tick, dt);
+
         // pressing jump after dying picks the run back up where it ended (if there are continues
         // left - the game only lets the press through if the player can afford it)
         if (wantsContinue)

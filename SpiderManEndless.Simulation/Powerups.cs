@@ -1,25 +1,502 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
-using System.Threading.Tasks;
+using CIS580.Simulation;
 
 namespace SpiderManEndless.Simulation
 {
-public enum PowerUpType
-{
-    WebFists,
-    Shield,
-    WebShooters,
-    Magnet
-
-}
-
-public static class Powerups
+    /// <summary>
+    /// The four powerups. Shield is held until something hits him; the other three run on a timer
+    /// (<see cref="Powerups.ActiveTime"/>)
+    /// </summary>
+    public enum PowerUpType
     {
-        public const float spawnChance = .2f;
-
-        public const float powerupTime = 7;
-
-        public const float gracePeriod = 1;
+        /// <summary>Punches through everything: nothing can hurt him (falling and walls still can)</summary>
+        WebFists,
+        /// <summary>Takes one hit for him, then breaks</summary>
+        Shield,
+        /// <summary>Fires webs at the soldiers ahead on its own, taking them down from range</summary>
+        WebShooters,
+        /// <summary>Pulls in any Spider-Essence nearby</summary>
+        Magnet,
     }
+
+    /// <summary>A powerup floating in the city waiting to be grabbed (track space, like the orbs)</summary>
+    /// <param name="Id">Counts up from 0, so the view can tell them apart</param>
+    public readonly record struct PowerupPickup(double X, float Y, PowerUpType Type, int Id);
+
+    /// <summary>A web fired by the Web Shooters (track space)</summary>
+    public sealed class WebShot
+    {
+        internal WebShot(double x, float y, float vx, float vy, Enemy target)
+        {
+            X = x;
+            Y = y;
+            VelocityX = vx;
+            VelocityY = vy;
+            Target = target;
+        }
+
+        public double X { get; internal set; }
+        public float Y { get; internal set; }
+
+        /// <summary>Velocity relative to the screen (units/sec), so the view can point it the right way</summary>
+        public float VelocityX { get; internal set; }
+        public float VelocityY { get; internal set; }
+
+        /// <summary>Seconds since it was fired</summary>
+        public float Age { get; internal set; }
+
+        /// <summary>The soldier it's going for (it curves after him)</summary>
+        internal Enemy Target { get; set; }
+    }
+
+    /// <summary>
+    /// Powerups: spawns the pickups ahead of him, picks them up when he touches one, and runs
+    /// whichever one is on.
+    /// </summary>
+    /// <remarks>
+    /// Works like <see cref="EssenceField"/>: it only changes in <see cref="Update"/> (once a tick,
+    /// after everything else has moved) and has its own seeded RNG, so adding powerups didn't change
+    /// what city, orbs or soldiers a seed makes.
+    /// <para>What each one does, and where:</para>
+    /// <list type="bullet">
+    /// <item>Web Fists: keeps <see cref="HazardField.IsInvulnerable"/> on. The hazards already let
+    /// him plow through soldiers and pass through bullets, pylons and bombs while that's on.</item>
+    /// <item>Shield: <see cref="HazardField"/> asks <see cref="TryBlockHit"/> before ending the run.</item>
+    /// <item>Web Shooters: the webs live here; a hit calls <see cref="HazardField.WebHit"/>.</item>
+    /// <item>Magnet: sets <see cref="EssenceField.MagnetRadius"/>, which pulls orbs in.</item>
+    /// </list>
+    /// </remarks>
+    public sealed class Powerups
+    {
+        // ---- spawning ----
+
+        /// <summary>Chance each stretch of <see cref="SlotMeters"/> gets a powerup (so about one every 600 m)</summary>
+        public const float SpawnChance = 0.2f;
+
+        /// <summary>How long Web Fists, Web Shooters and the Magnet last, in seconds</summary>
+        public const float ActiveTime = 7f;
+
+        /// <summary>
+        /// Seconds he stays invulnerable after the shield breaks or the Web Fists run out, so he
+        /// doesn't get hit by whatever he's in the middle of
+        /// </summary>
+        public const float GracePeriod = 1f;
+
+        /// <summary>The city is split into stretches this long; each rolls <see cref="SpawnChance"/></summary>
+        public const double SlotMeters = 120;
+
+        /// <summary>None before this far into a run (same as the hazards' quiet start)</summary>
+        public const double FirstMeters = HazardField.GraceMeters;
+
+        /// <summary>Chance one goes just above a roof (grab it running) instead of up in the air (jump or swing for it)</summary>
+        public const float RoofChance = 0.5f;
+
+        /// <summary>Middle of a roof one, above the roof</summary>
+        public const float AboveRoof = 42f;
+
+        // a floating one sits this far above the tallest roof nearby
+        public const float MinAirAboveRoof = 110f;
+        public const float MaxAirAboveRoof = 170f;
+
+        /// <summary>Highest one can be placed (keeps it on screen)</summary>
+        public const float MinY = 50f;
+
+        /// <summary>Pickup radius around his body (like the orbs', a bit bigger since it's a bigger icon)</summary>
+        public const float PickupRadius = 26f;
+
+        // drop pickups once they're this far off the left side
+        private const double DiscardMargin = 200;
+
+        // ---- magnet ----
+
+        /// <summary>Orbs this close to his chest get pulled in</summary>
+        public const float MagnetRadius = 260f;
+
+        // ---- web shooters ----
+
+        /// <summary>Seconds between webs</summary>
+        public const float WebCooldown = 0.4f;
+
+        /// <summary>How fast a web flies (relative to the screen)</summary>
+        public const float WebSpeed = 950f;
+
+        /// <summary>How hard a web curves after its soldier (higher = tighter)</summary>
+        public const float WebSteer = 10f;
+
+        /// <summary>A web hits a soldier when it gets this close to his body</summary>
+        public const float WebHitRadius = 14f;
+
+        /// <summary>A web that hasn't hit anything is gone after this long</summary>
+        public const float WebMaxSeconds = 1.2f;
+
+        /// <summary>Only soldiers at least this far in front of him get shot at (closer ones he just punches)</summary>
+        public const float WebMinRange = 40f;
+
+        /// <summary>Where the web leaves his hand, from his feet</summary>
+        public const float WebHandX = 14f, WebHandY = -40f;
+
+        private readonly DeterministicRandom _random;
+        private readonly List<PowerupPickup> _pickups = new();
+        private readonly List<WebShot> _webs = new();
+        private double _nextSlotX = double.NaN;
+        private int _spawned;
+        private float _webCooldown;
+
+        // last tick's runner position so fast swings don't skip over a pickup
+        private bool _hasLast;
+        private double _lastRunnerX;
+        private float _lastFeetY;
+
+        // where the shield took a hit this tick (the event goes out in Update)
+        private (double X, float Y)? _shieldBrokeAt;
+
+        public Powerups(DeterministicRandom random)
+        {
+            _random = random ?? throw new ArgumentNullException(nameof(random));
+        }
+
+        /// <summary>Powerups out in the city that haven't been grabbed</summary>
+        public IReadOnlyList<PowerupPickup> Pickups => _pickups;
+
+        /// <summary>Webs in the air from the Web Shooters</summary>
+        public IReadOnlyList<WebShot> Webs => _webs;
+
+        /// <summary>The timed powerup that's on (Web Fists, Web Shooters or Magnet), or null</summary>
+        public PowerUpType? Active { get; private set; }
+
+        /// <summary>Seconds left on <see cref="Active"/></summary>
+        public float SecondsLeft { get; private set; }
+
+        /// <summary>How much of <see cref="Active"/> is left, 1 (just grabbed) to 0</summary>
+        public float FractionLeft => Active == null ? 0 : SecondsLeft / ActiveTime;
+
+        /// <summary>True while he has a shield that'll take the next hit</summary>
+        public bool HasShield { get; private set; }
+
+        /// <summary>True if this powerup is on right now</summary>
+        public bool IsOn(PowerUpType type) => type == PowerUpType.Shield ? HasShield : Active == type;
+
+        /// <summary>
+        /// Spawns new pickups, grabs any he touches, and runs whichever powerup is on. Call once a
+        /// tick after the hazards, the boss and the essence have moved.
+        /// </summary>
+        public void Update(World world, EventQueue<GameEvent> events, long tick, float dt)
+        {
+            var track = world.Track;
+            var runner = world.Runner;
+            var hazards = world.Hazards;
+            bool alive = runner.State != RunnerState.Dead;
+
+            if (_shieldBrokeAt is var (bx, by))
+            {
+                _shieldBrokeAt = null;
+                events.Raise(new ShieldBroken(tick, bx, by));
+            }
+
+            Generate(track, world.Stages);
+            if (!alive)
+            {
+                // the run's over: everything he had is gone (a continue starts him with nothing)
+                EndAll();
+                world.Essence.MagnetRadius = 0;
+                Discard(track);
+                return;
+            }
+
+            if (world.PlayerInControl)
+                Collect(track, runner, hazards, events, tick);
+
+            if (Active is PowerUpType type)
+            {
+                SecondsLeft -= dt;
+                if (SecondsLeft <= 0)
+                    End(type, hazards, events, tick);
+                else
+                    Run(type, world, events, tick, dt);
+            }
+            // the magnet pulls while it's on (the essence does the pulling, see EssenceField)
+            world.Essence.MagnetRadius = Active == PowerUpType.Magnet ? MagnetRadius : 0;
+            UpdateWebs(track, hazards, events, tick, dt);
+            Discard(track);
+        }
+
+        // ---- spawning ----
+
+        private void Generate(RooftopTrack track, StageDirector stages)
+        {
+            if (double.IsNaN(_nextSlotX))
+                _nextSlotX = track.RunnerTrackX + SlotMeters * RooftopTrack.UnitsPerMeter;
+
+            // wait until the buildings under it have been made
+            double coveredTo = track.Buildings[^1].EndColumn * (double)RooftopTrack.TileSize;
+            double slot = SlotMeters * RooftopTrack.UnitsPerMeter;
+            while (_nextSlotX + 200 < coveredTo)
+            {
+                // one roll per slot, every slot, so the pattern doesn't depend on where they can go
+                double x = _nextSlotX + _random.NextFloat(0, (float)slot * 0.8f);
+                bool spawn = _random.Chance(SpawnChance);
+                var type = (PowerUpType)_random.NextInt(0, 4);
+                bool onRoof = _random.Chance(RoofChance);
+                float air = _random.NextFloat(MinAirAboveRoof, MaxAirAboveRoof);
+                _nextSlotX += slot;
+
+                double meters = track.MetersAt(x);
+                if (!spawn || meters < FirstMeters)
+                    continue;
+                // not near a stage change or in a boss fight (nothing else spawns there either)
+                if (stages != null && (stages.IsCalm(meters) || stages.IsArena(meters) || stages.BossFightActive))
+                    continue;
+
+                float y;
+                if (onRoof && track.RoofAt(x) is float roof)
+                    y = roof - AboveRoof;
+                else
+                    y = MathF.Max(MinY, HighestRoof(track, x - 150, x + 150) - air);
+                _pickups.Add(new PowerupPickup(x, y, type, _spawned++));
+            }
+        }
+
+        /// <summary>Y of the tallest roof in a range (smallest y), or the lowest possible roof if it's all gap</summary>
+        private static float HighestRoof(RooftopTrack track, double from, double to)
+        {
+            float highest = RooftopTrack.MaxTopRow * RooftopTrack.TileSize;
+            for (double x = from; x <= to; x += RooftopTrack.TileSize / 2)
+            {
+                if (track.RoofAt(x) is float roof)
+                    highest = MathF.Min(highest, roof);
+            }
+            return highest;
+        }
+
+        private void Discard(RooftopTrack track)
+        {
+            double behind = track.ScrollX - DiscardMargin;
+            _pickups.RemoveAll(p => p.X < behind);
+        }
+
+        /// <summary>
+        /// A continue moves him to a new spot, so forget where he was last tick (otherwise the
+        /// pickup box would stretch across the jump)
+        /// </summary>
+        internal void Resume() => _hasLast = false;
+
+        // ---- picking up ----
+
+        private void Collect(RooftopTrack track, Runner runner, HazardField hazards, EventQueue<GameEvent> events, long tick)
+        {
+            double x = track.RunnerTrackX;
+            float feetY = runner.FeetY;
+            if (!_hasLast)
+            {
+                _lastRunnerX = x;
+                _lastFeetY = feetY;
+                _hasLast = true;
+            }
+
+            // box his body swept through since last tick, padded by the pickup radius
+            double left = Math.Min(_lastRunnerX, x) - PickupRadius;
+            double right = Math.Max(_lastRunnerX, x) + PickupRadius;
+            float top = MathF.Min(_lastFeetY, feetY) - Runner.HandHeight - PickupRadius;
+            float bottom = MathF.Max(_lastFeetY, feetY) + PickupRadius;
+
+            for (int i = 0; i < _pickups.Count; i++)
+            {
+                var pickup = _pickups[i];
+                if (pickup.X < left || pickup.X > right || pickup.Y < top || pickup.Y > bottom)
+                    continue;
+                _pickups.RemoveAt(i--);
+                Activate(pickup.Type, hazards, events, tick);
+                events.Raise(new PowerupCollected(tick, pickup.Type, pickup.X, pickup.Y));
+            }
+
+            _lastRunnerX = x;
+            _lastFeetY = feetY;
+        }
+
+        /// <summary>
+        /// Turns a powerup on. A shield just gets added; a timed one replaces whatever timed one
+        /// was on (grabbing the same one again starts its timer over)
+        /// </summary>
+        internal void Activate(PowerUpType type, HazardField hazards, EventQueue<GameEvent> events, long tick)
+        {
+            if (type == PowerUpType.Shield)
+            {
+                HasShield = true;
+                return;
+            }
+            if (Active is PowerUpType old && old != type)
+            {
+                // swapping off the fists: still give him the grace period
+                if (old == PowerUpType.WebFists)
+                    hazards.GrantInvulnerability(GracePeriod);
+                events.Raise(new PowerupEnded(tick, old));
+            }
+            Active = type;
+            SecondsLeft = ActiveTime;
+            _webCooldown = 0;
+        }
+
+        // ---- running them ----
+
+        private void Run(PowerUpType type, World world, EventQueue<GameEvent> events, long tick, float dt)
+        {
+            switch (type)
+            {
+                case PowerUpType.WebFists:
+                    // just a little each tick: the hazards count it down, so it runs out on its own
+                    // a moment after the fists do
+                    world.Hazards.GrantInvulnerability(0.1f);
+                    break;
+
+                case PowerUpType.WebShooters:
+                    _webCooldown -= dt;
+                    if (_webCooldown <= 0 && world.PlayerInControl && FireWeb(world.Track, world.Runner, world.Hazards))
+                    {
+                        _webCooldown = WebCooldown;
+                        var web = _webs[^1];
+                        events.Raise(new WebShotFired(tick, web.X, web.Y));
+                    }
+                    break;
+            }
+        }
+
+        private void End(PowerUpType type, HazardField hazards, EventQueue<GameEvent> events, long tick)
+        {
+            Active = null;
+            SecondsLeft = 0;
+            if (type == PowerUpType.WebFists)
+                hazards.GrantInvulnerability(GracePeriod);
+            events.Raise(new PowerupEnded(tick, type));
+        }
+
+        private void EndAll()
+        {
+            Active = null;
+            SecondsLeft = 0;
+            HasShield = false;
+            _webs.Clear();
+        }
+
+        /// <summary>
+        /// Something's about to end the run. If he has a shield it takes the hit instead: it breaks,
+        /// he gets <see cref="GracePeriod"/> to get clear, and this returns true (don't end the run)
+        /// </summary>
+        internal bool TryBlockHit(HazardField hazards, double x, float y)
+        {
+            if (!HasShield)
+                return false;
+            HasShield = false;
+            hazards.GrantInvulnerability(GracePeriod);
+            _shieldBrokeAt = (x, y);
+            return true;
+        }
+
+        // ---- web shooters ----
+
+        /// <summary>Shoots a web at the closest soldier ahead on screen. Returns false if there's nobody to shoot</summary>
+        private bool FireWeb(RooftopTrack track, Runner runner, HazardField hazards)
+        {
+            double from = track.RunnerTrackX + WebMinRange;
+            double to = track.ScrollX + World.Width - 10;
+            Enemy target = null;
+            foreach (var enemy in hazards.Enemies)
+            {
+                if (enemy.IsKnocked || enemy.X < from || enemy.X > to || IsTargeted(enemy))
+                    continue;
+                if (target == null || enemy.X < target.X)
+                    target = enemy;
+            }
+            if (target == null)
+                return false;
+
+            double x = track.RunnerTrackX + WebHandX;
+            float y = runner.FeetY + WebHandY;
+            var (dx, dy) = Toward(target, x, y);
+            _webs.Add(new WebShot(x, y, dx * WebSpeed, dy * WebSpeed, target));
+            return true;
+        }
+
+        // one web per soldier, so it moves on to the next one instead of wasting webs
+        private bool IsTargeted(Enemy enemy)
+        {
+            foreach (var web in _webs)
+            {
+                if (web.Target == enemy)
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>Unit direction from a point to the middle of a soldier</summary>
+        private static (float X, float Y) Toward(Enemy enemy, double x, float y)
+        {
+            var body = enemy.Body;
+            float dx = (float)(enemy.X - x);
+            float dy = (body.Top + body.Bottom) / 2 - y;
+            float length = MathF.Max(1f, MathF.Sqrt(dx * dx + dy * dy));
+            return (dx / length, dy / length);
+        }
+
+        private void UpdateWebs(RooftopTrack track, HazardField hazards, EventQueue<GameEvent> events, long tick, float dt)
+        {
+            for (int i = 0; i < _webs.Count; i++)
+            {
+                var web = _webs[i];
+                web.Age += dt;
+
+                // curve after its soldier while he's still up
+                if (web.Target is Enemy target && !target.IsKnocked)
+                {
+                    var (wantX, wantY) = Toward(target, web.X, web.Y);
+                    float steer = 1f - MathF.Exp(-WebSteer * dt);
+                    web.VelocityX += (wantX * WebSpeed - web.VelocityX) * steer;
+                    web.VelocityY += (wantY * WebSpeed - web.VelocityY) * steer;
+                }
+
+                // velocity is relative to the screen, so the scroll gets added on top
+                web.X += (web.VelocityX + track.Speed) * dt;
+                web.Y += web.VelocityY * dt;
+
+                // hit anybody it touches on the way (not just its target)
+                Enemy hit = null;
+                foreach (var enemy in hazards.Enemies)
+                {
+                    if (!enemy.IsKnocked && enemy.Body.DistanceTo(web.X, web.Y) <= WebHitRadius)
+                    {
+                        hit = enemy;
+                        break;
+                    }
+                }
+                if (hit != null)
+                {
+                    _webs.RemoveAt(i--);
+                    hazards.WebHit(hit, events, tick);
+                    events.Raise(new WebShotHit(tick, web.X, web.Y));
+                    continue;
+                }
+
+                double onScreen = web.X - track.ScrollX;
+                if (web.Age >= WebMaxSeconds || onScreen > World.Width + 40 || onScreen < -40 || web.Y < -40 || web.Y > World.Height + 40)
+                    _webs.RemoveAt(i--);
+            }
+        }
+    }
+
+    // ---- events ----
+
+    /// <summary>He grabbed a powerup (where it was, so the view can burst there)</summary>
+    public sealed record PowerupCollected(long Tick, PowerUpType Type, double X, float Y) : GameEvent(Tick);
+
+    /// <summary>A timed powerup ran out (or got replaced by a different one)</summary>
+    public sealed record PowerupEnded(long Tick, PowerUpType Type) : GameEvent(Tick);
+
+    /// <summary>His shield took a hit for him and broke (where the hit came from)</summary>
+    public sealed record ShieldBroken(long Tick, double X, float Y) : GameEvent(Tick);
+
+    /// <summary>The Web Shooters fired a web (from his hand)</summary>
+    public sealed record WebShotFired(long Tick, double X, float Y) : GameEvent(Tick);
+
+    /// <summary>A web from the Web Shooters hit a soldier</summary>
+    public sealed record WebShotHit(long Tick, double X, float Y) : GameEvent(Tick);
 }

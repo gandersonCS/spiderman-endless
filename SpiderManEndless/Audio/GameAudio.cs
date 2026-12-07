@@ -784,6 +784,18 @@ public sealed class GameAudio
             case NearMiss:
                 _closeCall.Play();
                 break;
+            // powerups (reusing sounds the game already has)
+            case PowerupCollected collected:
+                _essenceBurst.Play(volume: 1f, pitch: 0.3f, pan: PanFor(world, collected.X));
+                _zipWhoosh.Play(volume: 0.5f, pitch: 0.4f);
+                break;
+            case ShieldBroken broken:
+                _pylonSlam.Play(volume: 0.7f, pitch: 0.5f, pan: PanFor(world, broken.X));
+                _punchLight.Play(volume: 0.6f, pitch: 0.3f, pan: PanFor(world, broken.X));
+                break;
+            case WebShotFired fired:
+                _webShoot.Play(volume: 0.45f, pitch: 0.35f, pan: PanFor(world, fired.X));
+                break;
             case CutsceneBeatReached beat:
                 PlayCutsceneBeat(beat);
                 break;

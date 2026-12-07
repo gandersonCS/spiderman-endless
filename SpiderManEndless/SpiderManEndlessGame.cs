@@ -29,7 +29,7 @@ namespace SpiderManEndless;
 /// <item>draw the layers</item>
 /// </list>
 /// <para>
-/// The layers lay everything out on an 800x480 "virtual screen" (<see cref="CanvasWidth"/> x
+/// The layers lay everything out on an 800x480 "virtual screen" (<see cref="CanvasWidth"/> x 
 /// <see cref="CanvasHeight"/>), the size the game was designed for, but it's DRAWN at the
 /// window's real resolution: the LayerStack scales every SpriteBatch up to fit (keeping the shape,
 /// centered, black bars if needed), and text uses big "_hd" copies of the fonts. So it looks the

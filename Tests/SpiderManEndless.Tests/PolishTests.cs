@@ -387,3 +387,98 @@ public class AerialPylonTests
         Assert.Equal(RunEndReason.HitPylon, world.Runner.EndReason);
     }
 }
+
+public class StackedPylonTests
+{
+    /// <summary>Runs at a pylon on a flat stretch and jumps in front of it, holding for holdTicks. True if he got past alive</summary>
+    private static bool JumpPast(int stack, int holdTicks)
+    {
+        for (ulong seed = 1; seed <= 40; seed++)
+        {
+            var session = new GameSession(seed);
+            session.AddPlayer(new PlayerId(1));
+            var world = session.World;
+            world.Hazards.StartMeters = double.MaxValue;
+            session.Tick(new TickContext(0, 1f / 60f, Array.Empty<PlayerInput>()));
+            float roof = world.Runner.FeetY;
+            double x = world.Track.RunnerTrackX + 260;
+            // needs a flat roof from here to well past the pylon
+            bool flat = true;
+            for (double probe = world.Track.RunnerTrackX; probe < x + 220; probe += 8)
+                flat &= world.Track.RoofAt(probe) == roof;
+            if (!flat)
+                continue;
+            world.Hazards.Add(new Pylon(x, roof, roof, fallSeconds: 0) { Stack = stack });
+            var previous = default(PlayerCommand);
+            int held = -1;
+            for (long t = 1; t < 120 && world.Runner.State != RunnerState.Dead; t++)
+            {
+                double ahead = x - world.Track.RunnerTrackX;
+                // (a taller stack needs an earlier jump, as well as a held one)
+                if (held < 0 && ahead < (stack == 2 ? 140 : 95))
+                    held = 0;
+                bool jump = held >= 0 && held < holdTicks;
+                if (held >= 0)
+                    held++;
+                var command = new PlayerCommand { Actions = jump ? ActionSet.Empty.With(GameAction.Jump) : ActionSet.Empty };
+                session.Tick(new TickContext(t, 1f / 60f, new[] { new PlayerInput(new PlayerId(1), command, previous) }));
+                previous = command;
+                if (world.Track.RunnerTrackX > x + 60)
+                    return world.Runner.State != RunnerState.Dead;
+            }
+            return false;
+        }
+        throw new InvalidOperationException("no flat stretch found");
+    }
+
+    [Fact]
+    public void ATapJump_ClearsOnePylon_ButNotAStackOfTwo()
+    {
+        Assert.True(JumpPast(stack: 1, holdTicks: 30));
+        Assert.False(JumpPast(stack: 2, holdTicks: 2));
+    }
+
+    [Fact]
+    public void AHeldJump_ClearsAStackOfTwo()
+    {
+        Assert.True(JumpPast(stack: 2, holdTicks: 30));
+    }
+}
+
+public class AerialPlatformTests
+{
+    [Fact]
+    public void LandingOnAFlatFloatingPylon_IsSafe_AndHeRunsAlongIt()
+    {
+        var session = new GameSession(3);
+        session.AddPlayer(new PlayerId(1));
+        var world = session.World;
+        world.Hazards.StartMeters = double.MaxValue;
+        session.Tick(new TickContext(0, 1f / 60f, Array.Empty<PlayerInput>()));
+        float roof = world.Runner.FeetY;
+        // a long flat beam just under the top of a jump, right where he'll come down
+        float beamTop = roof - 100;
+        var beam = new AerialPylon(world.Track.RunnerTrackX + 290, beamTop + AerialPylon.Thickness / 2, 4, vertical: false);
+        world.Hazards.AddAerial(beam);
+        var previous = default(PlayerCommand);
+        bool stoodOnIt = false;
+        for (long t = 1; t < 120 && world.Runner.State != RunnerState.Dead; t++)
+        {
+            bool jump = t < 20;
+            var command = new PlayerCommand { Actions = jump ? ActionSet.Empty.With(GameAction.Jump) : ActionSet.Empty };
+            session.Tick(new TickContext(t, 1f / 60f, new[] { new PlayerInput(new PlayerId(1), command, previous) }));
+            previous = command;
+            stoodOnIt |= world.Runner.State == RunnerState.Running && MathF.Abs(world.Runner.FeetY - beam.Top) < 1;
+        }
+        Assert.NotEqual(RunnerState.Dead, world.Runner.State);
+        Assert.True(stoodOnIt, "never stood on the beam");
+    }
+
+    [Fact]
+    public void ThePumpkinMines_AreStillDeadlyOnTop()
+    {
+        var mine = new AerialPylon(0, 0, 1, vertical: true) { Skin = ObstacleSkin.PumpkinMine };
+        Assert.False(mine.IsStandable);
+        Assert.True(new AerialPylon(0, 0, 2, vertical: false).IsStandable);
+    }
+}

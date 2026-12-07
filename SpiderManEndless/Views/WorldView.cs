@@ -182,6 +182,7 @@ public partial class WorldView : WorldLayer
             && (collected.Pack != EssenceField.PayoutPack || collected.CollectedThisRun % 6 == 0))
             _bursts.Add(new Burst(collected.X, collected.Y, _clock));
         OnHazardEvent(gameEvent);
+        OnPowerupEvent(gameEvent);
         OnStageEvent(gameEvent);
         OnBossEvent(gameEvent);
     }
@@ -290,6 +291,7 @@ public partial class WorldView : WorldLayer
         DrawBoss(track);
         DrawStrikes(track);
         DrawEssence(camera, track, left, right);
+        DrawPowerupPickups(camera, track, left, right);
         DrawHazardGlows(camera, hazards, track, left, right);
         UpdateSpeedFeel(track, runner);
         if (cutscene != null)
@@ -311,9 +313,11 @@ public partial class WorldView : WorldLayer
             RecordAfterimage();
         }
         DrawInvulnerableGlow(camera, hazards, runner);
+        DrawPowerupsOnHim(camera, runner);
         DrawBeams(hazards, left, right);
         DrawPitBeams(hazards, track, runner, top, bottom);
         DrawBullets(camera, hazards, track);
+        DrawWebs(camera, track);
         DrawBossShots(track);
         DrawEffects(camera, track);
         DrawSpeedLines(track, runner, left, right, top, bottom);
@@ -562,6 +566,8 @@ public partial class WorldView : WorldLayer
                 new Color(255, 225, 60), 0.65f);
         }
         DrawEssenceIcon(camera, EssenceIconCenter, EssenceIconRadius);
+        DrawPowerupHud(camera);
+        Rebegin(camera, BlendState.AlphaBlend, SamplerState.LinearClamp);
         DrawCombo(_session.World.Hazards);
         DrawPopups(track);
         DrawFinisherHud(track);

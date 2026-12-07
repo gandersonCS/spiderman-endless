@@ -171,6 +171,104 @@ public partial class WorldView
         }
     }
 
+    // ---- the bosses' own obstacles (see BossFight.UpdateObstacles) ----
+
+    private static readonly Color GooDark = new(18, 18, 30);
+    private static readonly Color GooShine = new(120, 140, 220);
+
+    private const float MineScale = 1.6f;
+    private static Vector2 MineAt(AerialPylon mine, float x)
+        => new(MathF.Round(x), MathF.Round(mine.Y + 2 * MathF.Sin(mine.Age * 3)));
+    private static float MineSpin(AerialPylon mine) => 0.25f * MathF.Sin(mine.Age * 2);
+
+    /// <summary>One of a boss's obstacles: his own look, the same footprint as a pylon (or his height)</summary>
+    private void DrawBossObstacle(Pylon obstacle, float x, RooftopTrack track)
+    {
+        var foot = new Vector2(MathF.Round(x), MathF.Round(obstacle.Y));
+        float height = obstacle.BodyHeight;
+        switch (obstacle.Skin)
+        {
+            case ObstacleSkin.RockPile when _bossArt != null:
+            {
+                var rock = _bossArt.RockPile;
+                float scale = (height + 8) / rock.Height;
+                var origin = new Vector2(rock.Width / 2f, rock.Height * 0.95f);
+                SpriteBatch.Draw(rock, foot, null, Color.White, 0, origin, scale, SpriteEffects.None, 0);
+                break;
+            }
+            case ObstacleSkin.ChargedPylon:
+            {
+                // the task force's pylon, but Electro's: crackling yellow
+                var art = PylonArtFor(obstacle, track);
+                SpriteBatch.Draw(art.Texture, foot, art.Frame(art.FrameFor(obstacle)), Color.White, 0, art.Bottom, art.Scale,
+                    SpriteEffects.None, 0);
+                float flicker = 0.35f + 0.25f * MathF.Sin(_clock * 31 + x);
+                SpriteBatch.Draw(art.Silhouette, foot, art.Frame(art.FrameFor(obstacle)), ElectricYellow * flicker, 0, art.Bottom,
+                    art.Scale, SpriteEffects.None, 0);
+                DrawCrackle(foot - new Vector2(0, height / 2), Pylon.HalfWidth + 6, height / 2 + 4);
+                break;
+            }
+            case ObstacleSkin.SandMound:
+            {
+                // a heap of sand: wide at the bottom, grains sliding down it
+                for (int i = 0; i < 4; i++)
+                {
+                    float k = i / 4f;
+                    float w = (Pylon.HalfWidth + 14) * (1 - k * 0.7f);
+                    Fill(new RectangleF(foot.X - w, foot.Y - height * (k + 0.25f), w * 2, height * 0.25f + 1),
+                        i % 2 == 0 ? SandDark : SandLight);
+                }
+                float slide = _clock * 40 % height;
+                Fill(new RectangleF(foot.X - 6, foot.Y - height + slide, 2, 2), Color.White * 0.6f);
+                break;
+            }
+            case ObstacleSkin.Tentacle or ObstacleSkin.SymbioteTentacle:
+            {
+                // punched up through the roof, swaying
+                var sheet = obstacle.Skin == ObstacleSkin.Tentacle ? StageArt.TechTentacles : StageArt.SymbioteTentacles;
+                if (sheet == null)
+                    break;
+                float sway = 8 * MathF.Sin(_clock * 3 + x * 0.05f);
+                var root = foot + new Vector2(0, 6);
+                var tip = foot + new Vector2(sway, -height - 4);
+                DrawTentacle(sheet, 1, root, tip, 1f);
+                // the hole it came out of
+                Fill(new RectangleF(foot.X - 16, foot.Y - 2, 32, 4), Color.Black * 0.7f);
+                break;
+            }
+            case ObstacleSkin.Goo:
+            {
+                // a low, wide patch of black goo, glistening
+                SpriteBatch.Draw(Disk, foot - new Vector2(0, height * 0.45f), null, GooDark, 0, new Vector2(16, 16),
+                    new Vector2((Pylon.HalfWidth + 16) / 16f, height / 30f), SpriteEffects.None, 0);
+                float shine = 0.5f + 0.4f * MathF.Sin(_clock * 4 + x);
+                SpriteBatch.Draw(Disk, foot - new Vector2(6, height * 0.7f), null, GooShine * shine, 0, new Vector2(16, 16),
+                    new Vector2(0.4f, 0.12f), SpriteEffects.None, 0);
+                break;
+            }
+            default:
+            {
+                // (no art loaded): a plain block in its place
+                Fill(new RectangleF(foot.X - Pylon.HalfWidth, foot.Y - height, Pylon.HalfWidth * 2, height), Color.DarkRed);
+                break;
+            }
+        }
+    }
+
+    /// <summary>The red "don't touch" outline on a boss's obstacle (a band round its box: the art varies too much for a silhouette)</summary>
+    private void DrawBossObstacleOutline(Pylon obstacle, float x, Color color)
+    {
+        if (obstacle.Skin == ObstacleSkin.ChargedPylon || obstacle.Skin == ObstacleSkin.TaskForce)
+            return;     // (the charged pylon has its yellow glow)
+        var box = obstacle.Box;
+        float left = x - (float)(obstacle.X - box.Left) - 3, width = (float)(box.Right - box.Left) + 6;
+        float top = box.Top - 3, h = box.Bottom - box.Top + 3;
+        var c = color * OutlineAlpha;
+        Fill(new RectangleF(left, top, width, 2), c);
+        Fill(new RectangleF(left, top, 2, h), c);
+        Fill(new RectangleF(left + width - 2, top, 2, h), c);
+    }
+
     /// <summary>Pylons, pumpkin bombs and soldiers (pixel art batch)</summary>
     private void DrawHazards(Camera2D camera, HazardField hazards, RooftopTrack track, float left, float right)
     {
@@ -185,6 +283,12 @@ public partial class WorldView
             if (x < left - 40 || x > right + 40)
                 continue;
 
+            if (pylon.Skin != ObstacleSkin.TaskForce)
+            {
+                DrawBossObstacle(pylon, x, track);
+                continue;
+            }
+
             // the light pulses; faster while it's falling at you. A stack is two, one on the other
             var art = PylonArtFor(pylon, track);
             for (int k = 0; k < pylon.Stack; k++)
@@ -197,6 +301,17 @@ public partial class WorldView
             float x = (float)(aerial.X - track.ScrollX);
             if (x < left - aerial.Length || x > right + aerial.Length)
                 continue;
+            if (aerial.Skin == ObstacleSkin.PumpkinMine)
+            {
+                // the Goblin's mine: a pumpkin bomb hanging in the air, turning slowly, light blinking
+                var at = MineAt(aerial, x);
+                SpriteBatch.Draw(_hazardSprites.Pumpkin, at, null, Color.White, MineSpin(aerial), HazardSprites.PumpkinCenter,
+                    MineScale, SpriteEffects.None, 0);
+                if ((int)(aerial.Age * 4) % 2 == 0)
+                    SpriteBatch.Draw(Disk, at + new Vector2(0, -14), null, new Color(255, 60, 40), 0, new Vector2(16, 16),
+                        0.16f, SpriteEffects.None, 0);
+                continue;
+            }
             foreach (var (at, frame, rotation) in AerialSegments(aerial, x))
                 SpriteBatch.Draw(_hazardSprites.AerialPylon, at, HazardSprites.PylonFrame(frame), Color.White, rotation,
                     HazardSprites.AerialPylonCenter, HazardSprites.AerialPylonScale, SpriteEffects.None, 0);
@@ -348,6 +463,11 @@ public partial class WorldView
             float x = (float)(pylon.X - track.ScrollX);
             if (x < left - 40 || x > right + 40)
                 continue;
+            if (pylon.Skin != ObstacleSkin.TaskForce)
+            {
+                DrawBossObstacleOutline(pylon, x, Danger(pylon.X));
+                continue;
+            }
             var art = PylonArtFor(pylon, track);
             for (int k = 0; k < pylon.Stack; k++)
                 DrawSpriteOutline(art.Silhouette, new Vector2(MathF.Round(x), MathF.Round(pylon.Y - k * Pylon.Height)),
@@ -359,6 +479,12 @@ public partial class WorldView
             float x = (float)(aerial.X - track.ScrollX);
             if (x < left - aerial.Length || x > right + aerial.Length)
                 continue;
+            if (aerial.Skin == ObstacleSkin.PumpkinMine)
+            {
+                DrawSpriteOutline(_hazardSprites.PumpkinSilhouette, MineAt(aerial, x), null, MineSpin(aerial),
+                    HazardSprites.PumpkinCenter, MineScale, SpriteEffects.None, Danger(aerial.X));
+                continue;
+            }
             foreach (var (at, frame, rotation) in AerialSegments(aerial, x))
                 DrawSpriteOutline(_hazardSprites.AerialPylonSilhouette, at, HazardSprites.PylonFrame(frame), rotation,
                     HazardSprites.AerialPylonCenter, HazardSprites.AerialPylonScale, SpriteEffects.None, Danger(aerial.X));

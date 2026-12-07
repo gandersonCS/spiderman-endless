@@ -217,3 +217,139 @@ public class BossFightTests
         Assert.True(System.Math.Abs(boss.Strikes[0].Y - chest) < 30);
     }
 }
+
+/// <summary>The opening is earned: a close strike you hit during the wind-up, or dodge</summary>
+public class BossStrikeTests
+{
+    private static readonly CIS580.Simulation.PlayerId Player = new(1);
+    private const float Dt = 1f / 60f;
+
+    private static (GameSession Session, BossFight Boss, System.Func<bool, bool, System.Collections.Generic.List<GameEvent>> Tick) Start(BossId id, ulong seed = 4242)
+    {
+        var session = new GameSession(seed);
+        session.AddPlayer(Player);
+        long tick = 0;
+        var previous = default(CIS580.Simulation.PlayerCommand);
+        System.Collections.Generic.List<GameEvent> Tick(bool jump, bool attack)
+        {
+            var actions = CIS580.Simulation.ActionSet.Empty;
+            if (jump) actions = actions.With(GameAction.Jump);
+            if (attack) actions = actions.With(GameAction.Attack);
+            var command = new CIS580.Simulation.PlayerCommand { Actions = actions };
+            session.Tick(new CIS580.Simulation.TickContext(tick++, Dt,
+                new[] { new CIS580.Simulation.PlayerInput(Player, command, previous) }));
+            previous = command;
+            var events = session.Events.Pending.ToList();
+            session.Events.Clear();
+            return events;
+        }
+        session.RequestBoss(id);
+        for (int i = 0; i < 600 && session.World.Boss?.Mode != BossMode.Fighting; i++)
+            Tick(false, false);
+        var boss = session.World.Boss!;
+        boss.ForcedMove = BossMove.Approach;
+        return (session, boss, Tick);
+    }
+
+    /// <summary>Waits for the wind-up to start (he's lit white)</summary>
+    private static void UntilWindup(BossFight boss, System.Func<bool, bool, System.Collections.Generic.List<GameEvent>> tick)
+    {
+        for (int i = 0; i < 300 && !boss.IsOpen; i++)
+            tick(false, false);
+        Assert.True(boss.IsOpen);
+    }
+
+    [Theory]
+    [InlineData(BossId.Rhino)]
+    [InlineData(BossId.GreenGoblin)]
+    [InlineData(BossId.Sandman)]
+    [InlineData(BossId.Venom)]
+    public void HittingHimDuringTheWindup_Counts(BossId id)
+    {
+        var (session, boss, tick) = Start(id);
+        UntilWindup(boss, tick);
+        int before = boss.HitsTaken;
+        var events = new System.Collections.Generic.List<GameEvent>();
+        for (int i = 0; i < 20 && boss.HitsTaken == before; i++)
+            events.AddRange(tick(false, i % 4 == 0));
+        Assert.Equal(before + 1, boss.HitsTaken);
+        Assert.NotEqual(RunnerState.Dead, session.World.Runner.State);
+    }
+
+    [Fact]
+    public void StandingThere_TheStrikeGetsYou_UnlessItsHigh()
+    {
+        int lowDeaths = 0, highSurvived = 0, lows = 0, highs = 0;
+        for (int round = 0; round < 8; round++)
+        {
+            var (session, boss, tick) = Start(BossId.Rhino, 100 + (ulong)round);
+            UntilWindup(boss, tick);
+            bool high = boss.StrikeIsHigh;
+            for (int i = 0; i < 90 && session.World.Runner.State != RunnerState.Dead; i++)
+                tick(false, false);
+            bool dead = session.World.Runner.State == RunnerState.Dead;
+            if (high) { highs++; if (!dead) highSurvived++; }
+            else { lows++; if (dead) lowDeaths++; }
+            Assert.Equal(0, boss.HitsTaken);   // and never a free hit
+        }
+        Assert.True(lows > 0 && highs > 0, $"{lows} low, {highs} high");
+        Assert.Equal(lows, lowDeaths);
+        Assert.Equal(highs, highSurvived);
+    }
+
+    [Fact]
+    public void JumpingALowStrike_IsSafe_ButDoesNothing()
+    {
+        for (int round = 0; round < 12; round++)
+        {
+            var (session, boss, tick) = Start(BossId.Rhino, 200 + (ulong)round);
+            UntilWindup(boss, tick);
+            if (boss.StrikeIsHigh)
+                continue;
+            // wait out the wind-up, then jump (held) just before the strike comes
+            while (boss.IsOpen && boss.OpenSeconds < BossFight.EasyStrikeWindupSeconds - 0.2f)
+                tick(false, false);
+            for (int i = 0; i < 60; i++)
+                tick(i < 20, false);
+            Assert.NotEqual(RunnerState.Dead, session.World.Runner.State);
+            Assert.Equal(0, boss.HitsTaken);
+            return;
+        }
+        throw new System.InvalidOperationException("never rolled a low strike");
+    }
+}
+
+public class BossObstacleTests
+{
+    [Theory]
+    [InlineData(BossId.Rhino, ObstacleSkin.RockPile)]
+    [InlineData(BossId.GreenGoblin, ObstacleSkin.PumpkinMine)]
+    [InlineData(BossId.Electro, ObstacleSkin.ChargedPylon)]
+    [InlineData(BossId.Sandman, ObstacleSkin.SandMound)]
+    [InlineData(BossId.DocOck, ObstacleSkin.Tentacle)]
+    public void EachBoss_DropsHisOwnObstacles_ButNeverDuringHisStrike(BossId id, ObstacleSkin skin)
+    {
+        var session = new GameSession(77);
+        session.AddPlayer(new CIS580.Simulation.PlayerId(1));
+        session.RequestBoss(id);
+        var world = session.World;
+        bool sawSkin = false;
+        for (long t = 0; t < 60 * 40; t++)
+        {
+            world.Hazards.GrantInvulnerability(1f);
+            session.Tick(new CIS580.Simulation.TickContext(t, 1f / 60f, System.Array.Empty<CIS580.Simulation.PlayerInput>()));
+            session.Events.Clear();
+            sawSkin |= world.Hazards.Pylons.Any(p => p.Skin == skin) || world.Hazards.AerialPylons.Any(a => a.Skin == skin);
+            var boss = world.Boss;
+            if (boss?.IsOpen == true)
+            {
+                double me = world.Track.RunnerTrackX;
+                Assert.DoesNotContain(world.Hazards.Pylons, p => p.Skin != ObstacleSkin.TaskForce && p.X > me - 20 && p.X < me + 300);
+                Assert.DoesNotContain(world.Hazards.AerialPylons, a => a.Skin != ObstacleSkin.TaskForce && a.X > me - 20 && a.X < me + 300);
+            }
+            if (sawSkin && t > 60 * 20)
+                break;
+        }
+        Assert.True(sawSkin, $"{id} never dropped a {skin}");
+    }
+}

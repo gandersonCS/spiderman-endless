@@ -910,6 +910,16 @@ public sealed class HazardField
                 track.AddPlatform(new Platform(pylon.X - Pylon.HalfWidth, pylon.X + Pylon.HalfWidth, pylon.Top));
         }
 
+        // and the top of a floating pylon: land on it, run along a flat one (not a pumpkin mine)
+        foreach (var aerial in _aerials)
+        {
+            if (aerial.IsStandable)
+            {
+                var box = aerial.Box;
+                track.AddPlatform(new Platform(box.Left, box.Right, box.Top));
+            }
+        }
+
         // so is the roof of a train
         foreach (var train in _trains)
             track.AddPlatform(new Platform(train.X, train.X + train.Length, train.Top));
@@ -1294,6 +1304,15 @@ public sealed class HazardField
         }
     }
 
+    /// <summary>
+    /// He landed right in front of a (single) pylon with no time to jump: pop him onto it. Only
+    /// standing on the roof (his grounded clock is 0 the whole time he's in the air, so without
+    /// that any jump that touched any pylon got lifted onto it), and never onto a stack: a taller
+    /// pylon takes a real, held jump
+    /// </summary>
+    private bool JustLandedInFrontOf(Pylon pylon, Runner runner)
+        => runner.State == RunnerState.Running && _groundedSeconds < VaultAfterLandingSeconds && pylon.BodyHeight <= Pylon.Height + 2;
+
     private void UpdateAerialPylons(RooftopTrack track, Runner runner, EssenceField essence, EventQueue<GameEvent> events,
         long tick, float dt)
     {
@@ -1304,7 +1323,10 @@ public sealed class HazardField
                 continue;
 
             var box = aerial.Box;
-            if (LethalBox(track, runner).Overlaps(box) && !IsInvulnerable)
+            // its top is solid (see UpdatePlatforms): standing or landing on it is fine. Only its
+            // sides and underneath are deadly
+            bool onTop = aerial.IsStandable && runner.FeetY <= box.Top + Runner.StepTolerance;
+            if (!onTop && LethalBox(track, runner).Overlaps(box) && !IsInvulnerable)
             {
                 Kill(track, runner, RunEndReason.HitPylon, aerial.X, aerial.Top);
                 continue;
@@ -2236,7 +2258,9 @@ public sealed class HazardField
     /// He got hit: knock him back in a random direction (away from Spider-Man), count the combo,
     /// and give Spider-Man a moment of invulnerability
     /// </summary>
-    private void Defeat(Enemy enemy, EventQueue<GameEvent> events, long tick, bool shieldBroken = false)
+    /// <param name="fromRange">True if a web from the Web Shooters got him: Spider-Man wasn't
+    /// there, so he doesn't get the moment of invulnerability a punch gives</param>
+    private void Defeat(Enemy enemy, EventQueue<GameEvent> events, long tick, bool shieldBroken = false, bool fromRange = false)
     {
         enemy.IsKnocked = true;
         enemy.KnockedSeconds = 0;
@@ -2252,7 +2276,8 @@ public sealed class HazardField
 
         AddToCombo();
         Defeated++;
-        InvulnerableSeconds = MathF.Max(InvulnerableSeconds, DefeatInvulnerableSeconds);
+        if (!fromRange)
+            InvulnerableSeconds = MathF.Max(InvulnerableSeconds, DefeatInvulnerableSeconds);
 
         // worth more the further into the run, then the combo multiplies it
         int baseEssence = enemy.IsShooter ? ShooterEssence : enemy.IsShielded ? ShieldedEssence : SoldierEssence;
@@ -2381,7 +2406,7 @@ public sealed class HazardField
             // it with no time to jump: pop him up onto it instead. Not a floating one (Oscorp's):
             // they're for going under or over, and touching one anywhere but its top is deadly
             if (touching && !wasFalling && !onTop && !pylon.IsHovering && !pylon.IsHanging
-                && (runner.FeetY <= pylon.Top + VaultReach || _groundedSeconds < VaultAfterLandingSeconds))
+                && (runner.FeetY <= pylon.Top + VaultReach || JustLandedInFrontOf(pylon, runner)))
             {
                 runner.VaultOnto(track, pylon.Top);
                 continue;
@@ -2615,10 +2640,26 @@ public sealed class HazardField
         events.Raise(new NearMiss(tick, track.RunnerTrackX, runner.FeetY - RunnerHeight, value));
     }
 
-    /// <summary>Ends the run and remembers what did it</summary>
+    /// <summary>The powerups, so a shield can take a hit before the run ends (set by the world)</summary>
+    internal Powerups Powerups { get; set; }
+
+    /// <summary>
+    /// A web from the Web Shooters hit a soldier: he goes down like he got punched (a shielded one
+    /// too: the web goes around his shield)
+    /// </summary>
+    internal void WebHit(Enemy enemy, EventQueue<GameEvent> events, long tick)
+    {
+        if (enemy.IsKnocked || !_enemies.Contains(enemy))
+            return;
+        Defeat(enemy, events, tick, shieldBroken: enemy.IsShielded, fromRange: true);
+    }
+
+    /// <summary>Ends the run and remembers what did it (unless his shield takes the hit)</summary>
     private void Kill(RooftopTrack track, Runner runner, RunEndReason reason, double x, float y)
     {
         if (runner.State == RunnerState.Dead)
+            return;
+        if (Powerups?.TryBlockHit(this, x, y) == true)
             return;
         KilledBy = (x, y);
         runner.Kill(track, reason);

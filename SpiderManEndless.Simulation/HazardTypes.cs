@@ -368,7 +368,13 @@ public sealed class Pylon
     /// <summary>How many pylons are stacked here (1 or 2: two is a taller jump)</summary>
     public int Stack { get; init; } = 1;
 
-    public float BodyHeight => !Shatters ? Height * Stack : IsFalling || IsHanging ? StalactiteHeight : RubbleHeight;
+    /// <summary>What it looks like (a boss's own obstacle, or the task force's)</summary>
+    public ObstacleSkin Skin { get; init; }
+
+    /// <summary>A boss obstacle's own height, instead of a pylon's</summary>
+    public float? CustomHeight { get; init; }
+
+    public float BodyHeight => CustomHeight ?? (!Shatters ? Height * Stack : IsFalling || IsHanging ? StalactiteHeight : RubbleHeight);
 
     /// <summary>Lets go of the tunnel roof</summary>
     internal void Drop()
@@ -664,6 +670,9 @@ public sealed class AerialPylon
 
     public float Length => Segments * Segment;
 
+    /// <summary>What it looks like (the Goblin's pumpkin mines are floating obstacles too)</summary>
+    public ObstacleSkin Skin { get; init; }
+
     public float Age { get; internal set; }
 
     /// <summary>Closest he got to it (for the near-miss bonus)</summary>
@@ -677,4 +686,30 @@ public sealed class AerialPylon
     public float Top => Box.Top;
     public float Bottom => Box.Bottom;
     public double Right => Box.Right;
+
+    /// <summary>Its top is solid: he can land on it, and run along a flat one (a pumpkin mine is a bomb: no)</summary>
+    public bool IsStandable => Skin != ObstacleSkin.PumpkinMine;
+}
+
+/// <summary>
+/// What an obstacle looks like. The task force's pylons are the usual; bosses drop their own
+/// (see BossFight.UpdateObstacles): same rules, their own look and size
+/// </summary>
+public enum ObstacleSkin
+{
+    TaskForce,
+    /// <summary>Rhino: a pile of rock torn out of the roof (jump it)</summary>
+    RockPile,
+    /// <summary>Green Goblin: a pumpkin bomb left hanging in the air, a mine (under or over it)</summary>
+    PumpkinMine,
+    /// <summary>Electro: a pylon he's charged up, crackling (jump it)</summary>
+    ChargedPylon,
+    /// <summary>Doctor Octopus: a tentacle punched up through the roof (a tall jump: hold it)</summary>
+    Tentacle,
+    /// <summary>Venom: a symbiote tendril up through the roof (a tall jump: hold it)</summary>
+    SymbioteTentacle,
+    /// <summary>Venom: a low patch of goo (a small hop)</summary>
+    Goo,
+    /// <summary>Sandman: a mound of sand (jump it)</summary>
+    SandMound,
 }

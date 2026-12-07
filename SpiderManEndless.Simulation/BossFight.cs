@@ -435,6 +435,45 @@ public sealed class BossFight
     /// <summary>True while he's open to a hit: outlined white. Any hit lands</summary>
     public bool IsOpen { get; private set; }
 
+    // ---- the close strike (the opening): see BossMove.Approach ----
+
+    /// <summary>How long he winds up (lit white, open to a hit), early on and at the hardest</summary>
+    public const float EasyStrikeWindupSeconds = 0.85f;
+    public const float HardStrikeWindupSeconds = 0.55f;
+
+    /// <summary>How long the strike itself is deadly</summary>
+    public const float StrikeSeconds = 0.15f;
+
+    /// <summary>
+    /// A low strike covers from the roof up to this high (jump it: a full jump clears it easily,
+    /// a tap doesn't); a high one from <see cref="HighStrikeBottom"/> up to <see cref="HighStrikeTop"/>
+    /// over the roof (over his head standing; jumping puts him in it)
+    /// </summary>
+    public const float LowStrikeTop = 46f;
+    public const float HighStrikeBottom = 70f;
+    public const float HighStrikeTop = 140f;
+
+    /// <summary>The strike reaches this far back past where Spider-Man stands</summary>
+    public const float StrikeReachBehind = 40f;
+
+    private float StrikeWindupSeconds => Lerp(EasyStrikeWindupSeconds, HardStrikeWindupSeconds);
+
+    /// <summary>True for a high strike (stay down), false for a low one (jump)</summary>
+    public bool StrikeIsHigh { get; private set; }
+
+    /// <summary>True while the strike is out (deadly)</summary>
+    public bool IsStriking { get; private set; }
+
+    /// <summary>Middle of the strike's band (y)</summary>
+    public float StrikeLaneY => StrikeIsHigh ? _floor - (HighStrikeBottom + HighStrikeTop) / 2 : _floor - LowStrikeTop / 2;
+
+    private float StrikeHalfHeight => StrikeIsHigh ? (HighStrikeTop - HighStrikeBottom) / 2 : LowStrikeTop / 2;
+
+    /// <summary>Where the strike is deadly: the band, from his front back past Spider-Man</summary>
+    public HitBox StrikeBoxOn(RooftopTrack track)
+        => new(track.ScrollX + RooftopTrack.RunnerX - StrikeReachBehind, StrikeLaneY - StrikeHalfHeight,
+            track.ScrollX + X, StrikeLaneY + StrikeHalfHeight);
+
     /// <summary>Seconds he's been open</summary>
     public float OpenSeconds { get; private set; }
 
@@ -624,9 +663,6 @@ public sealed class BossFight
     /// <summary>A breather between attacks (so he's landed from the last jump before the next)</summary>
     private float NextCooldown() => Lerp(0.95f, 0.55f) * _random.NextFloat(0.9f, 1.15f);
 
-    /// <summary>How long he stays open once he's come up to Spider-Man</summary>
-    private float OpenTime => Lerp(2.4f, 1.7f);
-
     /// <summary>How many attacks before the next opening: 3 to 5</summary>
     private int NewCombo() => 3 + (int)(_random.NextFloat() * 2.999f);
 
@@ -678,12 +714,20 @@ public sealed class BossFight
                 break;
             }
             case BossMode.Fighting:
+                UpdateObstacles(track, hazards, dt);
                 if (Move == BossMove.None)
                 {
                     Settle(dt);
                     _cooldown -= dt;
                     if (_cooldown <= 0 && runner.State != RunnerState.Dead && !HoldMoves)
-                        StartMove(PickMove(), track, runner, events, tick);
+                    {
+                        // the close strike waits until his last obstacle's gone by (one thing at a time)
+                        var next = PickMove();
+                        if (next == BossMove.Approach && ForcedMove == null && ObstacleOnTheWay(track, hazards))
+                            _cooldown = 0.3f;
+                        else
+                            StartMove(next, track, runner, hazards, events, tick);
+                    }
                 }
                 else
                 {
@@ -749,6 +793,7 @@ public sealed class BossFight
         Mode = mode;
         ModeSeconds = 0;
         IsOpen = false;
+        IsStriking = false;
         IsThreatening = false;
         BodyIsDeadly = false;
         StopAiming();
@@ -774,6 +819,7 @@ public sealed class BossFight
         bool there = MathF.Abs(dx) < 6;
         Pose = there ? BossPose.Idle : BossPose.Move;
         IsOpen = false;
+        IsStriking = false;
         IsThreatening = false;
         BodyIsDeadly = false;
         if (Info.Flies && there)
@@ -853,7 +899,7 @@ public sealed class BossFight
         return moves[^1].Move;
     }
 
-    private void StartMove(BossMove move, RooftopTrack track, Runner runner, EventQueue<GameEvent> events, long tick)
+    private void StartMove(BossMove move, RooftopTrack track, Runner runner, HazardField hazards, EventQueue<GameEvent> events, long tick)
     {
         Move = move;
         MoveSeconds = 0;
@@ -872,8 +918,11 @@ public sealed class BossFight
         _warn = WarnSeconds;
         // high shots only when he's on the roof to stay down (a high one at a swing would be no warning at all)
         bool grounded = runner.State == RunnerState.Running;
-        _laneY = grounded && _random.Chance(0.5f) ? HighLane : LowLane;
+        // (and never a stay-down shot while one of his obstacles is coming that needs jumping)
+        bool high = grounded && _random.Chance(0.5f);
+        _laneY = high && !ObstacleOnTheWay(track, hazards) ? HighLane : LowLane;
         IsOpen = false;
+        IsStriking = false;
         IsThreatening = move != BossMove.Approach;
         BodyIsDeadly = false;
         events.Raise(new BossAttacked(tick, Id, move, track.ScrollX + X, Y - Info.Height / 2));
@@ -887,6 +936,7 @@ public sealed class BossFight
         Move = BossMove.None;
         MoveSeconds = 0;
         IsOpen = false;
+        IsStriking = false;
         IsThreatening = false;
         BodyIsDeadly = false;
         _cooldown = NextCooldown();
@@ -1100,36 +1150,58 @@ public sealed class BossFight
         float w = _warn;
         switch (Move)
         {
-            // ---- the opening: he comes right up to Spider-Man, worn out ----
+            // ---- the opening, earned: he comes right up to Spider-Man and winds up a close strike.
+            // While he winds up he's lit white: hit him then (punch, kick, land on him) and it's a
+            // hit. Or dodge it: a low strike (jump it) or a high one (stay down), as the red band
+            // shows. Get caught by the strike and that's the run ----
             case BossMove.Approach:
             {
-                const float come = 0.8f, leave = 0.6f;
-                float open = OpenTime;
+                const float come = 0.7f, leave = 0.6f;
+                float windup = StrikeWindupSeconds;
                 float closeY = OpenY();
                 if (t < come)
                 {
                     Pose = BossPose.Move;
                     GlideTo(CloseX, closeY, 0, come);
                 }
-                else if (t < come + open)
+                else if (t < come + windup)
                 {
                     X = CloseX;
-                    Y = closeY + (Info.Flies && !(Id == BossId.Venom) ? 3 * MathF.Sin(t * 4) : 0);
-                    Pose = BossPose.Tired;
+                    Y = closeY;
+                    Pose = BossPose.Windup;
                     if (!IsOpen)
+                    {
                         OpenSeconds = 0;
+                        StrikeIsHigh = runner.State == RunnerState.Running && _random.Chance(0.5f);
+                        WarnLane(track, StrikeLaneY, windup, StrikeHalfHeight);
+                        events.Raise(new SpiderSenseTriggered(tick, ThreatKind.Boss));
+                    }
                     IsOpen = true;
+                    IsThreatening = false;
                 }
-                else if (t < come + open + leave)
+                else if (t < come + windup + StrikeSeconds)
                 {
+                    // the strike: too late to hit him now
                     IsOpen = false;
+                    IsThreatening = true;
+                    IsStriking = true;
+                    Pose = BossPose.Attack;
+                    if (runner.State != RunnerState.Dead && !hazards.IsInvulnerable
+                        && HazardField.LethalBox(track, runner).Overlaps(StrikeBoxOn(track)))
+                        hazards.KillBy(track, runner, RunEndReason.Boss, track.ScrollX + X - Info.HalfWidth, StrikeLaneY);
+                }
+                else if (t < come + windup + StrikeSeconds + leave)
+                {
+                    // dodged it: he backs off (nothing for it but staying alive)
+                    IsStriking = false;
+                    IsThreatening = false;
                     if (!_flag)
                     {
                         _flag = true;
                         MarkFrom();
                     }
                     Pose = BossPose.Move;
-                    GlideTo(HomeX, HomeY, come + open, leave);
+                    GlideTo(HomeX, HomeY, come + windup + StrikeSeconds, leave);
                 }
                 else
                     EndMove();
@@ -1990,6 +2062,101 @@ public sealed class BossFight
         }
     }
 
+    // ================================================================================
+    // his own obstacles (like Spider-Man Unlimited's bosses): dropped on the roof ahead between
+    // attacks, so a fight is a chase, not standing still
+    // ================================================================================
+
+    /// <summary>Seconds between his obstacles, early on and at the hardest</summary>
+    public const float EasyObstacleSeconds = 3.4f;
+    public const float HardObstacleSeconds = 2.1f;
+
+    /// <summary>How far off the right of the screen they're dropped</summary>
+    public const float ObstacleAhead = 60f;
+
+    private float _obstacleIn = 2.5f;
+
+    /// <summary>Obstacles he's dropped this fight (for tests and tuning)</summary>
+    public int ObstaclesDropped { get; private set; }
+
+    private void UpdateObstacles(RooftopTrack track, HazardField hazards, float dt)
+    {
+        _obstacleIn -= dt;
+        if (_obstacleIn > 0)
+            return;
+
+        // never in the way of the opening (the close strike is the moment to fight him, not to
+        // be jumping something), never up on the missile, and one at a time
+        bool strikeComing = Move == BossMove.Approach || (_attacksLeft <= 1 && Move != BossMove.None);
+        if (strikeComing || SkyArena || LaunchCinematic || ObstacleOnTheWay(track, hazards))
+        {
+            _obstacleIn = 0.5f;
+            return;
+        }
+
+        double x = track.ScrollX + World.Width + ObstacleAhead;
+        if (track.RoofAt(x) is not float roof || track.RoofAt(x - 40) != roof || track.RoofAt(x + 40) != roof)
+        {
+            _obstacleIn = 0.3f;
+            return;
+        }
+
+        switch (Id)
+        {
+            case BossId.Rhino:
+                hazards.Add(new Pylon(x, roof, roof, fallSeconds: 0) { Skin = ObstacleSkin.RockPile, CustomHeight = 50 });
+                break;
+            case BossId.Electro:
+                hazards.Add(new Pylon(x, roof, roof, fallSeconds: 0) { Skin = ObstacleSkin.ChargedPylon });
+                break;
+            case BossId.Sandman:
+                hazards.Add(new Pylon(x, roof, roof, fallSeconds: 0) { Skin = ObstacleSkin.SandMound, CustomHeight = 44 });
+                break;
+            case BossId.DocOck:
+                hazards.Add(new Pylon(x, roof, roof, fallSeconds: 0) { Skin = ObstacleSkin.Tentacle, CustomHeight = 100 });
+                break;
+            case BossId.Venom:
+                bool tall = _random.Chance(0.5f);
+                hazards.Add(new Pylon(x, roof, roof, fallSeconds: 0)
+                {
+                    Skin = tall ? ObstacleSkin.SymbioteTentacle : ObstacleSkin.Goo,
+                    CustomHeight = tall ? 100 : 22,
+                });
+                break;
+            case BossId.GreenGoblin:
+            {
+                // a mine left hanging: low (jump it) or high (run under it)
+                bool low = _random.Chance(0.5f);
+                float bottom = low ? roof - HazardField.AerialHurdleMin - 4 : roof - HazardField.AerialUnderMax;
+                hazards.AddAerial(new AerialPylon(x, bottom - AerialPylon.Segment / 2, 1, vertical: true)
+                {
+                    Skin = ObstacleSkin.PumpkinMine,
+                });
+                break;
+            }
+            default:
+                return;
+        }
+        ObstaclesDropped++;
+        _obstacleIn = Lerp(EasyObstacleSeconds, HardObstacleSeconds) * (0.8f + 0.4f * _random.NextFloat());
+    }
+
+    /// <summary>True if one of his obstacles is still ahead of Spider-Man</summary>
+    private static bool ObstacleOnTheWay(RooftopTrack track, HazardField hazards)
+    {
+        foreach (var pylon in hazards.Pylons)
+        {
+            if (pylon.Skin != ObstacleSkin.TaskForce && pylon.X > track.RunnerTrackX - 20)
+                return true;
+        }
+        foreach (var aerial in hazards.AerialPylons)
+        {
+            if (aerial.Skin != ObstacleSkin.TaskForce && aerial.X > track.RunnerTrackX - 20)
+                return true;
+        }
+        return false;
+    }
+
     /// <summary>How far the bay's missile has risen (pixels) at this point of its lift (0 to 1)</summary>
     public static float BayMissileRise(float k) => (World.Height + 520) * k * k;
 
@@ -2053,6 +2220,7 @@ public sealed class BossFight
         _strikes.Clear();
         _telegraphs.Clear();
         IsOpen = false;
+        IsStriking = false;
         events.Raise(new BossHit(tick, Id, HitsLeft, x, y));
 
         if (HitsLeft <= 0)
@@ -2394,6 +2562,7 @@ public sealed class BossFight
         Move = BossMove.None;
         MoveSeconds = 0;
         IsOpen = false;
+        IsStriking = false;
         IsThreatening = false;
         BodyIsDeadly = false;
         if (Mode != BossMode.PhaseChange)

@@ -1,6 +1,7 @@
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Content;
 using Microsoft.Xna.Framework.Graphics;
+using SpiderManEndless.Simulation;
 
 namespace SpiderManEndless.Views;
 
@@ -28,6 +29,8 @@ public sealed class HazardSprites
         BugleBoard = content.Load<Texture2D>("Textures/daily_bugle_board");
 
         AerialPylon = content.Load<Texture2D>("Textures/aerial_task_force_pylon");
+        PowerupIcons = content.Load<Texture2D>("Textures/powerup_icons");
+        PowerupBadge = content.Load<Texture2D>("Textures/powerup_badge");
         PylonSilhouette = Silhouette(Pylon);
         AerialPylonSilhouette = Silhouette(AerialPylon);
         PumpkinSilhouette = Silhouette(Pumpkin);
@@ -125,6 +128,44 @@ public sealed class HazardSprites
 
     /// <summary>Where the fuse is, relative to the center (sprite pixels)</summary>
     public static readonly Vector2 PumpkinFuse = new(0, -6);
+
+    // ---- powerups (not hazards, but drawn by the same view: see WorldView.Powerups.cs) ----
+
+    /// <summary>
+    /// <c>Textures/powerup_icons</c>: the four powerup icons, 32x32 each, 2 across and 2 down:
+    /// web shooter, web fists / shield, magnet
+    /// </summary>
+    public Texture2D PowerupIcons { get; }
+
+    /// <summary>
+    /// <c>Textures/powerup_badge</c>: the spider-shaped badge the icons sit on, 32x32 frames,
+    /// 2 across and 4 down (7 frames, the last cell is empty), a shine sweeping across it
+    /// </summary>
+    public Texture2D PowerupBadge { get; }
+
+    public const int PowerupFrameSize = 32;
+    public const int PowerupBadgeFrames = 7;
+    public static readonly Vector2 PowerupCenter = new(16, 16);
+
+    /// <summary>Where a powerup's icon is on the icon sheet</summary>
+    public static Rectangle PowerupIcon(PowerUpType type)
+    {
+        int index = type switch
+        {
+            PowerUpType.WebShooters => 0,
+            PowerUpType.WebFists => 1,
+            PowerUpType.Shield => 2,
+            _ => 3,     // magnet
+        };
+        return new(index % 2 * PowerupFrameSize, index / 2 * PowerupFrameSize, PowerupFrameSize, PowerupFrameSize);
+    }
+
+    /// <summary>A frame of the badge's shine (wraps around)</summary>
+    public static Rectangle PowerupBadgeFrame(int index)
+    {
+        index = ((index % PowerupBadgeFrames) + PowerupBadgeFrames) % PowerupBadgeFrames;
+        return new(index % 2 * PowerupFrameSize, index / 2 * PowerupFrameSize, PowerupFrameSize, PowerupFrameSize);
+    }
 
     // ---- spider sense ----
 

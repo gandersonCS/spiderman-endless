@@ -65,6 +65,9 @@ public sealed class World
     /// </summary>
     public HazardField Hazards { get; private set; }
 
+    /// <summary>Powerups out in the city, and whichever one he has on</summary>
+    public Powerups Powerups { get; private set; }
+
     /// <summary>Which stage the run is in, and when it changes</summary>
     public StageDirector Stages { get; private set; }
 
@@ -133,9 +136,14 @@ public sealed class World
         // hazards get their own RNG too, so they don't change the city or the orbs
         Hazards = new HazardField(new DeterministicRandom(seed ^ HazardSeedMix)) { Stages = Stages };
         _bossRandom = new DeterministicRandom(seed ^ BossSeedMix);
+
+        // powerups get their own RNG too, so they don't change anything else a seed makes
+        Powerups = new Powerups(new DeterministicRandom(seed ^ PowerupSeedMix));
+        Hazards.Powerups = Powerups;
     }
 
     private const ulong BossSeedMix = 0x2545F4914F6CDD1D;
+    private const ulong PowerupSeedMix = 0xBF58476D1CE4E5B9;
     private const ulong EssenceSeedMix = 0x9E3779B97F4A7C15;
     private const ulong HazardSeedMix = 0xD1B54A32D192ED03;
     private const ulong StageSeedMix = 0x94D049BB133111EB;
@@ -164,6 +172,7 @@ public sealed class World
         Track.Resume();
         Runner.Revive(Track);
         Essence.Resume();
+        Powerups.Resume();
         Hazards.Resume(Track);
         Boss?.Resume(Track, Runner);
         Cutscene = null;
@@ -195,6 +204,9 @@ public sealed class World
         ulong hazardSeed = ((ulong)Random.NextUInt() << 32) | Random.NextUInt();
         Hazards = new HazardField(new DeterministicRandom(hazardSeed ^ HazardSeedMix)) { Stages = Stages };
         _bossRandom = new DeterministicRandom(hazardSeed ^ BossSeedMix);
+        // (made from the hazards' number, so it doesn't take anything extra out of the random stream)
+        Powerups = new Powerups(new DeterministicRandom(hazardSeed ^ PowerupSeedMix));
+        Hazards.Powerups = Powerups;
         Boss = null;
         _sightedAt = double.NaN;
     }

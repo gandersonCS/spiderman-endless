@@ -161,6 +161,8 @@ public sealed class EssenceField
     public void Update(RooftopTrack track, Runner runner, EventQueue<GameEvent> events, long tick, float dt = 1f / 60f)
     {
         Generate(track);
+        if (runner.State != RunnerState.Dead && MagnetRadius > 0)
+            PullIn(track, runner);
         if (runner.State != RunnerState.Dead)
             Collect(track, runner, events, tick);
         UpdateHoming(track, runner, events, tick, dt);
@@ -278,6 +280,41 @@ public sealed class EssenceField
 
             spark.X += (spark.VelocityX + track.Speed) * dt;
             spark.Y += spark.VelocityY * dt;
+        }
+    }
+
+    // ---- the Magnet powerup ----
+
+    /// <summary>
+    /// While the Magnet powerup is on, orbs this close to his chest fly to him on their own (0 = off).
+    /// Set by <see cref="Powerups"/>
+    /// </summary>
+    public float MagnetRadius { get; internal set; }
+
+    /// <summary>
+    /// Turns every orb on screen within <see cref="MagnetRadius"/> into homing essence, so it flies
+    /// to him (and counts when it gets there, like essence from a beaten soldier)
+    /// </summary>
+    private void PullIn(RooftopTrack track, Runner runner)
+    {
+        double chestX = track.RunnerTrackX + TargetShiftX;
+        float chestY = runner.FeetY - Runner.HandHeight / 2;
+        double screenRight = track.ScrollX + World.Width;
+        float reach = MagnetRadius * MagnetRadius;
+        for (int i = _orbs.Count - 1; i >= 0; i--)
+        {
+            var orb = _orbs[i];
+            if (orb.X > screenRight)
+                continue;
+            float dx = (float)(chestX - orb.X), dy = chestY - orb.Y;
+            float distanceSquared = dx * dx + dy * dy;
+            if (distanceSquared > reach)
+                continue;
+            _orbs.RemoveAt(i);
+            // start it drifting toward him; the homing does the rest
+            float distance = MathF.Max(1f, MathF.Sqrt(distanceSquared));
+            _homing.Add(new HomingEssence(orb.X, orb.Y, dx / distance * HomingBurstMinSpeed,
+                dy / distance * HomingBurstMinSpeed, orb.Pack));
         }
     }
 

@@ -444,6 +444,8 @@ public partial class WorldView
             DrawWarningLane(strike.FromX, strike.Y, strike.HalfHeight, ready);
         }
 
+        DrawCloseStrike(boss, track);
+
         foreach (var telegraph in boss.Telegraphs)
         {
             float x = (float)(telegraph.X - track.ScrollX);
@@ -674,6 +676,39 @@ public partial class WorldView
         // just hit: a white flash over him (in the finisher, with hits coming fast, just a flicker)
         if (boss.InFinisher ? boss.SinceHit < 0.04f : boss.SinceHit < 0.14f)
             Sprite(silhouette, Vector2.Zero, Color.White * (boss.InFinisher ? 0.5f : 0.85f));
+    }
+
+    /// <summary>
+    /// His close strike (the opening): while he winds up, arrows on Spider-Man show the way out of
+    /// it (up: jump it, down: stay on the roof). When it lands, a flash along its band
+    /// </summary>
+    private void DrawCloseStrike(BossFight boss, RooftopTrack track)
+    {
+        if (boss.Move != BossMove.Approach)
+            return;
+        if (boss.IsOpen)
+        {
+            float pulse = 0.6f + 0.4f * MathF.Sin(_clock * 14);
+            float x = RooftopTrack.RunnerX;
+            float y = boss.StrikeIsHigh ? boss.Floor - BossFight.HighStrikeBottom + 12 : boss.Floor - BossFight.LowStrikeTop - 46;
+            for (int i = 0; i < 2; i++)
+            {
+                float dy = boss.StrikeIsHigh ? i * 10 : -i * 10;
+                float dir = boss.StrikeIsHigh ? 1 : -1;     // pointing down (stay down) or up (jump)
+                var tip = new Vector2(x, y + dy + dir * 8);
+                DrawLine(tip, tip + new Vector2(-9, -dir * 9), Color.Black * 0.6f, 5);
+                DrawLine(tip, tip + new Vector2(9, -dir * 9), Color.Black * 0.6f, 5);
+                DrawLine(tip, tip + new Vector2(-9, -dir * 9), Color.White * pulse, 3);
+                DrawLine(tip, tip + new Vector2(9, -dir * 9), Color.White * pulse, 3);
+            }
+        }
+        else if (boss.IsStriking)
+        {
+            var box = boss.StrikeBoxOn(track);
+            var rect = new RectangleF((float)(box.Left - track.ScrollX), box.Top, (float)(box.Right - box.Left), box.Bottom - box.Top);
+            Fill(rect, new Color(255, 40, 40) * 0.45f);
+            Fill(new RectangleF(rect.X, rect.Y + rect.Height / 2 - 2, rect.Width, 4), Color.White * 0.9f);
+        }
     }
 
     /// <summary>Sandman's column of sand, from under his feet down to the roof</summary>
