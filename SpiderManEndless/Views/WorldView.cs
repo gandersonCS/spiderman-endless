@@ -295,6 +295,7 @@ public partial class WorldView : WorldLayer
         else
         {
             DrawStageBuildings(track, left, right, bottom);
+            DrawStoryBrandStreets(track, left, right);
             DrawDarkStreets(track, left, right, top, bottom);
         }
         DrawDropShadows(hazards, track);
@@ -631,6 +632,7 @@ public partial class WorldView : WorldLayer
         DrawFinisherHud(track);
         DrawAdaptCallout();
         DrawBossBanner();
+        DrawObjective(track);
         DrawClimbPrompt(runner);
         DrawBossBar(camera);
         Rebegin(camera, BlendState.AlphaBlend, SamplerState.LinearClamp);
@@ -707,11 +709,13 @@ public partial class WorldView : WorldLayer
 
         string continueLabel = world.CanContinue ? $"CONTINUE  -  {world.NextContinueCost} ESSENCE" : "NO CONTINUES LEFT";
         DrawButton(continueArea, continueLabel, ContinueColor, canContinue, IsHovered(_continueButton));
-        DrawButton(menuArea, "MAIN MENU", Color.White, enabled: true, IsHovered(_menuButton));
+        DrawButton(menuArea, Chapter != null ? "CHAPTERS" : "MAIN MENU", Color.White, enabled: true, IsHovered(_menuButton));
         y += ButtonHeight + 10;
 
         // what the keys do, then how many continues are left / why you can't continue
-        y = DrawTextLine(canContinue ? "SPACE / A: continue      ESC: main menu" : "ESC: main menu", y,
+        string leave = Chapter != null ? "ESC: chapters" : "ESC: main menu";
+        string retry = Chapter != null ? "R: retry chapter" : "R: new run";
+        y = DrawTextLine(canContinue ? $"SPACE / A: continue      {retry}      {leave}" : $"{retry}      {leave}", y,
             Color.White * 0.75f, SmallScale);
         y += 4;
         if (!world.CanContinue)

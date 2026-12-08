@@ -17,11 +17,14 @@ namespace SpiderManEndless.States;
 public sealed class MainMenuState : AppState
 {
     private readonly bool _showTitle;
+    private readonly bool _fromCampaign;
 
     /// <param name="showTitle">Open on the title screen first (when the game launches)</param>
-    public MainMenuState(bool showTitle = false)
+    /// <param name="fromCampaign">Coming back from the campaign: the view zooms back out of the comic book</param>
+    public MainMenuState(bool showTitle = false, bool fromCampaign = false)
     {
         _showTitle = showTitle;
+        _fromCampaign = fromCampaign;
     }
 
     protected override void Enter()
@@ -53,11 +56,14 @@ public sealed class MainMenuState : AppState
                 audio.PlayJump();       // he leaps back up to the web
             },
             // the credits, from the menu: no run to go back to, so just Back when they're done
-            onCredits: () => Flow.Push(new CreditsState(onBack: audio.PlayMenuMusic))));
+            onCredits: () => Flow.Push(new CreditsState(onBack: audio.PlayMenuMusic)),
+            // the campaign: Peter's desk and the comic book
+            onCampaign: _ => Flow.Change(new CampaignState()),
+            fromCampaign: _fromCampaign));
     }
 
     /// <summary>
-    /// Starts a solo run for whoever picked "Run", on whatever device they used to pick it
+    /// Starts a solo endless run for whoever picked "Run", on whatever device they used to pick it
     /// </summary>
     private void StartGame(InputSource chosenWith)
     {

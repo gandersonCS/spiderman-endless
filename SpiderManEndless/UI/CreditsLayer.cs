@@ -70,6 +70,8 @@ public sealed class CreditsLayer : Layer
     private readonly Action _onFinished;
     private readonly Action _onContinue;
     private readonly Action _onMenu;
+    private readonly string _continueText;
+    private readonly string _menuText;
 
     private SpriteFont _font;
     private SpriteFont _titleFont;
@@ -91,7 +93,7 @@ public sealed class CreditsLayer : Layer
     /// <param name="onContinue">Continue Run was picked</param>
     /// <param name="onMenu">Main Menu was picked</param>
     public CreditsLayer(TimeSpan musicLength, Texture2D spidey, IReadOnlyDictionary<StageId, StageArt> stageArt, BossArt bossArt,
-        Action onFinished, Action onContinue, Action onMenu)
+        Action onFinished, Action onContinue, Action onMenu, string continueText = null, string menuText = null)
     {
         _length = musicLength > TimeSpan.FromSeconds(5) ? (float)musicLength.TotalSeconds : DefaultLength;
         _spidey = spidey;
@@ -100,6 +102,8 @@ public sealed class CreditsLayer : Layer
         _onFinished = onFinished;
         _onContinue = onContinue;
         _onMenu = onMenu;
+        _continueText = continueText ?? "Continue Run";
+        _menuText = menuText ?? "Main Menu";
     }
 
     protected override void Load()
@@ -458,8 +462,8 @@ public sealed class CreditsLayer : Layer
             return new[] { (new Rectangle((int)(center - 75), ScreenHeight - 58, 150, 40), "Back", _onMenu) };
         return new[]
         {
-            (new Rectangle((int)(center - 160), ScreenHeight - 58, 150, 40), "Continue Run", _onContinue),
-            (new Rectangle((int)(center + 10), ScreenHeight - 58, 150, 40), "Main Menu", _onMenu),
+            (new Rectangle((int)(center - 160), ScreenHeight - 58, 150, 40), _continueText, _onContinue),
+            (new Rectangle((int)(center + 10), ScreenHeight - 58, 150, 40), _menuText, _onMenu),
         };
     }
 

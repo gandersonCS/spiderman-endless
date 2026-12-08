@@ -175,7 +175,7 @@ public sealed class RooftopTrack
     /// <summary>
     /// Normal speed of the city: steps up at distance milestones (see <see cref="SpeedMilestones"/>)
     /// </summary>
-    public float CruiseSpeed => CruiseSpeedAt(DistanceMeters);
+    public float CruiseSpeed => CruiseSpeedAt(DistanceMeters + (Stages?.SpeedMetersOffset ?? 0));
 
     /// <summary>The cruising speed at a distance</summary>
     public static float CruiseSpeedAt(double meters)

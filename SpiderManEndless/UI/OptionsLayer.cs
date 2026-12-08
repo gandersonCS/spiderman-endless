@@ -41,8 +41,35 @@ public class OptionsLayer : MenuLayer
             // the game applies the change as soon as it's picked (see SpiderManEndlessGame.ApplyScreenMode)
             .Add(new ChoiceItem<ScreenMode>("Display", Enum.GetValues<ScreenMode>(),
                 () => settings.ScreenMode, value => settings.ScreenMode = value, ScreenModeName))
-            .Add(new ButtonItem("Controls", _ => Open(new ControlsLayer(DimBackground))))
-            .Add(new ButtonItem("Back", OnCancel));
+            .Add(new ButtonItem("Controls", _ => Open(new ControlsLayer(DimBackground))));
+
+        // wiping the save is only offered from the main menu, not in the middle of a run
+        if (!DimBackground)
+            Menu.Add(new ButtonItem("Erase Save Data", _ => ConfirmErase()));
+
+        Menu.Add(new ButtonItem("Back", OnCancel));
+    }
+
+    /// <summary>
+    /// Asks twice (it can't be undone), then wipes the save: campaign progress, essence, suits,
+    /// codex, best distance. Settings stay
+    /// </summary>
+    private void ConfirmErase()
+    {
+        var first = new PromptLayer("Erase ALL save data? Campaign progress, Spider-Essence, suits and records will be lost.");
+        first.Accepted += _ =>
+        {
+            var second = new PromptLayer("Are you sure? This can't be undone.");
+            second.Accepted += _ =>
+            {
+                var save = Game.Services.GetService<SaveFile>();
+                bool ok = save?.Erase() ?? false;
+                Open(new PromptLayer(ok ? "Save data erased. Back to chapter 1!" : "Couldn't erase the save file.", showHints: false)
+                    { OkText = "OK", CancelText = "Close" });
+            };
+            Open(second);
+        };
+        Open(first);
     }
 
     private static string ScreenModeName(ScreenMode mode) => mode switch

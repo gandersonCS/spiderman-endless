@@ -119,13 +119,16 @@ public sealed class World
     /// <summary>True if he's dead and the run still has continues left (the player may not be able to afford one)</summary>
     public bool CanContinue => Runner.State == RunnerState.Dead && ContinuesUsed < MaxContinues;
 
-    public World(ulong seed)
+    /// <param name="seed">The seed for the world's random numbers</param>
+    /// <param name="chapter">The campaign chapter to play, or null for a normal (endless) run</param>
+    public World(ulong seed, CampaignChapter chapter = null)
     {
         Random = new DeterministicRandom(seed);
         Wanderer = new Wanderer(new Vector2(100, 100), new Vector2(Width / 2, 200));
+        Chapter = chapter;
 
         // the stage order gets its own RNG too, so stages didn't change what city a seed makes
-        Stages = new StageDirector(new DeterministicRandom(seed ^ StageSeedMix));
+        Stages = NewStageDirector(new DeterministicRandom(seed ^ StageSeedMix));
         Track = new RooftopTrack(Random, Stages);
         Runner = new Runner(Track);
 
@@ -140,6 +143,28 @@ public sealed class World
         // powerups get their own RNG too, so they don't change anything else a seed makes
         Powerups = new Powerups(new DeterministicRandom(seed ^ PowerupSeedMix));
         Hazards.Powerups = Powerups;
+        SetUpChapterHazards();
+    }
+
+    /// <summary>The campaign chapter being played, or null in a normal (endless) run</summary>
+    public CampaignChapter Chapter { get; }
+
+    /// <summary>True once the campaign chapter's boss has been beaten (always false in a normal run)</summary>
+    public bool ChapterCleared => Stages.ChapterBossBeaten;
+
+    private StageDirector NewStageDirector(DeterministicRandom random)
+        => Chapter == null ? new StageDirector(random) : new StageDirector(random, Chapter);
+
+    /// <summary>
+    /// Only the first chapter (and a normal run) gets the tutorial boards and the long quiet
+    /// opening; later chapters get going sooner
+    /// </summary>
+    private void SetUpChapterHazards()
+    {
+        if (Chapter == null || Chapter.Number == 1)
+            return;
+        Hazards.TutorialBoards = false;
+        Hazards.StartMeters = Campaign.ChapterGraceMeters;
     }
 
     private const ulong BossSeedMix = 0x2545F4914F6CDD1D;
@@ -193,7 +218,7 @@ public sealed class World
         // the new run's stage order comes from the same number as the buildings' first roll, so
         // it doesn't take anything extra out of the random stream
         ulong stageSeed = Random.State ^ StageSeedMix;
-        Stages = new StageDirector(new DeterministicRandom(stageSeed));
+        Stages = NewStageDirector(new DeterministicRandom(stageSeed));
         Track = new RooftopTrack(Random, Stages);
         Runner = new Runner(Track);
         ContinuesUsed = 0;
@@ -207,6 +232,7 @@ public sealed class World
         // (made from the hazards' number, so it doesn't take anything extra out of the random stream)
         Powerups = new Powerups(new DeterministicRandom(hazardSeed ^ PowerupSeedMix));
         Hazards.Powerups = Powerups;
+        SetUpChapterHazards();
         Boss = null;
         _sightedAt = double.NaN;
     }
@@ -254,6 +280,8 @@ public sealed class World
             Hazards.Boss = null;
             Boss = null;
             events.Raise(new BossFightEnded(tick, id));
+            if (Chapter != null && id == Chapter.Boss)
+                events.Raise(new ChapterCleared(tick, Chapter.Number));
         }
     }
 

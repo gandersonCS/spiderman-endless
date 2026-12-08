@@ -31,18 +31,25 @@ public sealed class CreditsState : AppState
     private readonly bool _fromMenu;
     private ContentManager _content;      // (from the menu: its own art, unloaded when it closes)
     private bool _leaving;
+    private readonly Func<AppState> _menuState;
+
+    /// <summary>What the Continue button says at the end of the game (null for the usual "Continue Run")</summary>
+    public string ContinueText { get; init; }
 
     /// <summary>The end of the game, over the run</summary>
     /// <param name="spidey">His suit's sprite sheet</param>
     /// <param name="stageArt">How each place looks (for the ending)</param>
     /// <param name="bossArt">The bosses (locked up in the ending)</param>
     /// <param name="onContinue">Back into the run (the state underneath picks up from here)</param>
-    public CreditsState(Texture2D spidey, IReadOnlyDictionary<StageId, StageArt> stageArt, BossArt bossArt, Action onContinue)
+    /// <param name="menuState">Where the Main Menu button goes (null: the main menu)</param>
+    public CreditsState(Texture2D spidey, IReadOnlyDictionary<StageId, StageArt> stageArt, BossArt bossArt, Action onContinue,
+        Func<AppState> menuState = null)
     {
         _spidey = spidey;
         _stageArt = stageArt;
         _bossArt = bossArt;
         _onContinue = onContinue;
+        _menuState = menuState;
     }
 
     /// <summary>From the main menu</summary>
@@ -74,7 +81,9 @@ public sealed class CreditsState : AppState
         Show(new CreditsLayer(length, _spidey, _stageArt, _bossArt,
             onFinished: audio.PlayCreditsOutro,
             onContinue: _fromMenu ? null : Continue,
-            onMenu: _fromMenu ? Back : ToMenu));
+            onMenu: _fromMenu ? Back : ToMenu,
+            continueText: ContinueText,
+            menuText: _menuState != null ? "Chapters" : null));
     }
 
     private void Continue()
@@ -91,7 +100,7 @@ public sealed class CreditsState : AppState
         if (_leaving)
             return;
         _leaving = true;
-        Flow.Change(new MainMenuState());
+        Flow.Change(_menuState?.Invoke() ?? new MainMenuState());
     }
 
     private void Back()

@@ -9,39 +9,37 @@ using CIS580.UI;
 using CIS580.UI.Widgets;
 using CIS580.Views;
 using SpiderManEndless.Settings;
+using SpiderManEndless.Simulation;
 using SpiderManEndless.Views;
 
 namespace SpiderManEndless.UI;
 
 /// <summary>
-/// The main menu. Buttons are listed on the left, and on the right Spider-Man stands on a rooftop
-/// and randomly switches between idling and fighting. This layer only shows the options - the
-/// state that opened it decides what each one does.
+/// The main menu: Peter's apartment at night (<see cref="ApartmentScene"/>), seen through his
+/// suit's HUD. Every option is something in the room: the comic book on the desk (Campaign), the
+/// window (Run: locked until the campaign's first chapter is won), the wardrobe (The Closet), the TV
+/// (Options), the front door (Exit) and the bookshelf (Credits). The options are also a row of
+/// tech buttons along the bottom; picking one (keys, pad, or pointing at a button or at the thing
+/// itself) puts the HUD's brackets on it and Spider-Man walks over to it.
 /// </summary>
 /// <remarks>
 /// When the game starts it opens on the title screen first (<c>showTitle</c>): the logo, with
-/// Spider-Man hanging under it from a web, swinging like a pendulum, and "press any button" below.
-/// Pressing anything makes him let go and leap down to his spot on the rooftop, shrinking as he
-/// goes, while the menu panel slides in. It's all one layer so the skyline and Spider-Man carry
-/// straight on from the title into the menu.
+/// Spider-Man hanging under it from a web over the night skyline, and "press any button" below.
+/// Pressing anything makes him let go and leap down into the apartment while it fades in. The
+/// state that opened the menu decides what each option does.
+/// <para>
+/// Debug keys: F9 unlocks everything (every chapter, boss, suit and stage), F10 erases the save
+/// (after asking). Options has "Erase Save Data" too.
+/// </para>
 /// </remarks>
 public class MainMenuLayer : MenuLayer
 {
-    // colors I pulled from the mockup
-    private static readonly Color PanelColor = new(13, 19, 32);
-    private static readonly Color ButtonColor = new(201, 211, 227);
-    private static readonly Color HighlightColor = new(232, 72, 60);
+    // the suit HUD's colors
+    private static readonly Color Tech = new(90, 220, 255);
+    private static readonly Color TechDim = new(40, 110, 150);
+    private static readonly Color TechPanel = new(6, 16, 28);
+    private static readonly Color Warning = new(255, 96, 84);
     private static readonly Color HintColor = new(125, 138, 163);
-    private static readonly Color RoofColor = new(26, 35, 54);
-    private static readonly Color RoofEdgeColor = new(46, 59, 88);
-
-    // layout (at the default 800x480 window): the panel is about half the screen, and the
-    // button text is scaled down a little so the longest label fits inside it
-    private const float PanelMinWidth = 384;
-    private const float PanelMargin = 36;
-    private const float FadeWidth = 96;
-    private const float ButtonScale = 0.85f;
-    private const float HintScale = 0.7f;
 
     // ---- title screen ----
 
@@ -72,39 +70,64 @@ public class MainMenuLayer : MenuLayer
     // every gamepad button, for "press any button"
     private static readonly Buttons[] AllButtons = Enum.GetValues<Buttons>();
 
-    private readonly Action _onTitleDismissed;
-    private readonly Action _onReturnedToTitle;
-    private readonly MenuItem _titleButton;
-    private readonly MenuItem _creditsButton;     // small, in the bottom right corner
-    private readonly Action _onOptionsOpened;
-    private readonly Action _onOptionsClosed;
-    private readonly Random _random = new();
-    private Phase _phase;
-    private Texture2D _logo;           // Textures/title_logo, if it exists (otherwise the title is drawn as text)
-    private float _introTime;
-    private float _releaseAngle;       // the web's angle when he let go
-    private float _swingPhase;         // where in the swing he is (radians: 0 = middle, swinging right)
-    private float _swingPeriod = 2.6f;
-    private float _swingDegrees;       // how wide the swing is right now
-    private float _swingTarget;        // ...and how wide it's easing toward
+    // ---- the menu ----
 
-    // little description for each button, shown under the list (same order as the buttons)
+    // the menu's items, in order (the dock along the bottom shows the first five)
+    private const int CampaignIndex = 0, RunIndex = 1, ClosetIndex = 2, OptionsIndex = 3, ExitIndex = 4, TitleIndex = 5,
+        CreditsIndex = 6;
+    private const int DockCount = 5;
+
+    /// <summary>The thing in the room each item is (Back to Title is just a button)</summary>
+    private static readonly ApartmentScene.Spot?[] Spots =
+    {
+        ApartmentScene.Spot.Campaign, ApartmentScene.Spot.Run, ApartmentScene.Spot.Closet, ApartmentScene.Spot.Options,
+        ApartmentScene.Spot.Exit, null, ApartmentScene.Spot.Credits,
+    };
+
+    // what the HUD says about each item (same order as the items)
+    private static readonly string[] Labels =
+    {
+        "CAMPAIGN", "ENDLESS RUN", "THE CLOSET", "OPTIONS", "EXIT", "BACK TO TITLE", "CREDITS",
+    };
+
     private static readonly string[] Hints =
     {
-        "Start a new run",
-        "Your stats, Spider-Essence and costumes",
+        "The story so far: Peter's comic book",
+        "Swing out into an endless city",
+        "Suits, Spider-Essence, stats and the codex",
         "Audio, controls, display",
         "Quit to desktop",
         "Back to the title screen",
         "Who made it, and what with",
     };
 
-    /// <summary>Text size for the small "Back to Title" button, compared to the main buttons</summary>
-    private const float SmallButtonScale = 0.55f;
+    /// <summary>An option that plays out in the room first (zooming in on it), then happens</summary>
+    private enum Action2 { None, Campaign, Run, Closet }
 
+    private const float ZoomSeconds = 0.6f;
+    private const float WalkSpeed = 260;       // virtual pixels a second
+
+    private readonly Action<InputSource> _onPlay;
+    private readonly Action<InputSource> _onCampaign;
+    private readonly Action _onTitleDismissed;
+    private readonly Action _onReturnedToTitle;
+    private readonly Action _onCredits;
+    private readonly Action _onOptionsOpened;
+    private readonly Action _onOptionsClosed;
     private readonly Action _onExit;
+    private readonly Random _random = new();
     private readonly MenuSpiderMan _spiderMan = new();
+    private readonly ApartmentScene _room = new();
     private readonly float[] _fade;
+    private Phase _phase;
+    private Texture2D _logo;           // Textures/title_logo, if it exists (otherwise the title is drawn as text)
+    private Texture2D _button, _buttonHover;
+    private float _introTime;
+    private float _releaseAngle;       // the web's angle when he let go
+    private float _swingPhase;         // where in the swing he is (radians: 0 = middle, swinging right)
+    private float _swingPeriod = 2.6f;
+    private float _swingDegrees;       // how wide the swing is right now
+    private float _swingTarget;        // ...and how wide it's easing toward
     private Texture2D _skyline;
     private Texture2D _spidey;
     private Texture2D _attackOverlay;    // e.g. Iron Spider's spider arms, null for most suits
@@ -115,44 +138,71 @@ public class MainMenuLayer : MenuLayer
     private SpriteFont _logoBottomFont;    // text logo is drawn near actual size instead of blown up (blurry)
     private float _clock;
 
-    /// <param name="onPlay">Runs when someone picks Run, and gets told who picked it</param>
+    // Spider-Man walking about the room
+    private float _spideyX = ApartmentScene.StandX(ApartmentScene.Spot.Run);
+    private int _facing = 1;
+    private float _walkTime;
+    private bool _walking;
+
+    // an option playing out (zooming in on it), and the zoom back out when coming back
+    private Action2 _action;
+    private float _actionTime;
+    private InputSource _actionSource;
+    private float _arriveTime = -1;     // coming back from the campaign: zooming back out of the book
+    private float _bracketTime;         // the selection brackets snap in when the selection moves
+    private int _lastSelected = -1;
+    private Layer _closet;
+
+    // where things were drawn (for the mouse)
+    private readonly Rectangle[] _dockBounds = new Rectangle[DockCount];
+    private Rectangle _titleBounds, _creditsBounds;
+
+    /// <param name="onPlay">Runs when someone picks Run (an endless run), and gets told who picked it</param>
     /// <param name="onExit">Called when the player confirms they want to exit</param>
     /// <param name="showTitle">Start on the title screen ("press any button") instead of the menu</param>
     /// <param name="onTitleDismissed">Called when someone presses a button on the title screen</param>
     /// <param name="onOptionsOpened">Called when the Options menu opens</param>
     /// <param name="onOptionsClosed">Called once the Options menu has closed</param>
     /// <param name="onReturnedToTitle">Called when someone picks "Back to Title"</param>
-    /// <param name="onCredits">Called when someone picks "Credits" (the small button in the corner)</param>
+    /// <param name="onCredits">Called when someone picks "Credits"</param>
+    /// <param name="onCampaign">Runs when someone picks Campaign</param>
+    /// <param name="fromCampaign">Coming back from the campaign: the view zooms back out of the comic book</param>
     public MainMenuLayer(Action<InputSource> onPlay, Action onExit, bool showTitle = false,
         Action onTitleDismissed = null, Action onOptionsOpened = null, Action onOptionsClosed = null,
-        Action onReturnedToTitle = null, Action onCredits = null)
+        Action onReturnedToTitle = null, Action onCredits = null, Action<InputSource> onCampaign = null,
+        bool fromCampaign = false)
         : base("")
     {
+        _onPlay = onPlay;
+        _onCampaign = onCampaign;
         _onExit = onExit;
         _onTitleDismissed = onTitleDismissed;
         _onOptionsOpened = onOptionsOpened;
         _onOptionsClosed = onOptionsClosed;
         _onReturnedToTitle = onReturnedToTitle;
+        _onCredits = onCredits;
         _phase = showTitle ? Phase.Title : Phase.Menu;
         FitToScreen = false;
 
-        Menu.Add(new ButtonItem("Run", onPlay))
-            .Add(new ButtonItem("The Closet", _ => Open(new ClosetLayer())))
+        Menu.Add(new ButtonItem("Campaign", source => StartAction(Action2.Campaign, source)))
+            .Add(new ButtonItem("Run", source => StartAction(Action2.Run, source)))
+            .Add(new ButtonItem("The Closet", source => StartAction(Action2.Closet, source)))
             .Add(new ButtonItem("Options", _ => OpenOptions()))
-            .Add(new ButtonItem("Exit Game", OnCancel));
-
-        // drawn small in the bottom corner, but still a normal menu item, so it can be reached with
-        // the keyboard or a gamepad (down from Exit Game, or up from Run)
-        _titleButton = new ButtonItem("Back to Title", _ => ReturnToTitle());
-        Menu.Add(_titleButton);
-        _creditsButton = new ButtonItem("Credits", _ => onCredits?.Invoke());
-        Menu.Add(_creditsButton);
+            .Add(new ButtonItem("Exit Game", OnCancel))
+            .Add(new ButtonItem("Back to Title", _ => ReturnToTitle()))
+            .Add(new ButtonItem("Credits", _ => _onCredits?.Invoke()));
 
         _fade = new float[Menu.Items.Count];
 
         // start mid-swing so he isn't hanging dead still on the first frame
         _swingDegrees = _swingTarget = RandomBetween(MinSwingDegrees, MaxSwingDegrees);
         _swingPhase = RandomBetween(0, MathF.Tau);
+
+        if (fromCampaign)
+        {
+            _arriveTime = 0;
+            _spideyX = ApartmentScene.StandX(ApartmentScene.Spot.Campaign);
+        }
     }
 
     private void OpenOptions()
@@ -171,6 +221,10 @@ public class MainMenuLayer : MenuLayer
         _buttonFont = Game.Content.Load<SpriteFont>("Fonts/buttonfont");    // Action Comics Black
         _logoTopFont = Game.Content.Load<SpriteFont>("Fonts/buttonfont_large");
         _logoBottomFont = Game.Content.Load<SpriteFont>("Fonts/titlefont_large");
+        _button = Game.Content.Load<Texture2D>("Textures/Menu/ui_button");
+        _buttonHover = Game.Content.Load<Texture2D>("Textures/Menu/ui_button_hover");
+        _room.Load(Game.Content, Stack.BlankTexture);
+        RefreshUnlocks();
 
         // the title logo. until there's art for it the title is drawn as text: drop a
         // Textures/title_logo.png in Assets and it gets used automatically
@@ -182,6 +236,15 @@ public class MainMenuLayer : MenuLayer
         {
             _logo = null;
         }
+    }
+
+    /// <summary>Run's locked until the campaign's first chapter is won; the story so far brands Peter's monitor</summary>
+    private void RefreshUnlocks()
+    {
+        bool runUnlocked = _save?.RunUnlocked ?? true;
+        Menu.Items[RunIndex].IsEnabled = runUnlocked;
+        _room.RunUnlocked = runUnlocked;
+        _room.StoryBrand = Campaign.StoryBrandAfter(_save?.ChaptersCleared ?? 0);
     }
 
     /// <summary>
@@ -204,6 +267,8 @@ public class MainMenuLayer : MenuLayer
         Open(prompt);
     }
 
+    // ---------------------------------------------------------------- input
+
     public override void HandleInput(GameTime gameTime)
     {
         switch (_phase)
@@ -220,8 +285,147 @@ public class MainMenuLayer : MenuLayer
             case Phase.Outro:
                 break;      // nothing to do while he leaps back up
             default:
-                base.HandleInput(gameTime);
+                if (_action == Action2.None && _arriveTime < 0)
+                    HandleMenuInput();
                 break;
+        }
+    }
+
+    private void HandleMenuInput()
+    {
+        // debug: F9 unlocks everything, F10 erases the save (asks first)
+        if (Input.WasKeyPressed(Keys.F9) && _save != null)
+        {
+            _save.UnlockEverything();
+            RefreshUnlocks();
+            Theme.Sounds.Play(UiSound.Confirm);
+            Open(new PromptLayer("DEBUG: everything unlocked (all chapters, bosses, suits, stages).", showHints: false)
+                { OkText = "OK", CancelText = "Close" });
+            return;
+        }
+        if (Input.WasKeyPressed(Keys.F10) && _save != null)
+        {
+            var prompt = new PromptLayer("DEBUG: erase ALL save data?");
+            prompt.Accepted += _ =>
+            {
+                _save.Erase();
+                RefreshUnlocks();
+                Menu.SelectedIndex = CampaignIndex;
+            };
+            Open(prompt);
+            return;
+        }
+
+        int selected = Menu.SelectedIndex;
+        // left/right along the dock (and up/down too: the dock wraps round to the small buttons)
+        if (Ui.WasPressed(UiControl.Left) || Ui.WasPressed(UiControl.Up))
+            MoveTo(selected == 0 ? Menu.Items.Count - 1 : selected - 1);
+        else if (Ui.WasPressed(UiControl.Right) || Ui.WasPressed(UiControl.Down))
+            MoveTo(selected == Menu.Items.Count - 1 ? 0 : selected + 1);
+        else if (Ui.WasPressed(UiControl.Confirm, out var source))
+            Activate(Menu.SelectedIndex, source);
+        else if (Ui.WasPressed(UiControl.Cancel, out var cancelSource))
+        {
+            Theme.Sounds.Play(UiSound.Cancel);
+            OnCancel(cancelSource);
+        }
+
+        HandleMouse();
+    }
+
+    private void HandleMouse()
+    {
+        var mouseSource = Ui.MouseSource;
+        if (mouseSource == null || !Game.IsActive)
+            return;
+        var mouse = Input.MousePosition;
+
+        int hovered = -1;
+        for (int i = 0; i < DockCount; i++)
+        {
+            if (_dockBounds[i].Contains(mouse))
+                hovered = i;
+        }
+        if (_titleBounds.Contains(mouse))
+            hovered = TitleIndex;
+        if (_creditsBounds.Contains(mouse))
+            hovered = CreditsIndex;
+        // or the thing itself, in the room
+        if (hovered < 0)
+        {
+            for (int i = 0; i < Spots.Length; i++)
+            {
+                if (Spots[i] is ApartmentScene.Spot spot && ApartmentScene.Contains(ApartmentScene.AreaOf(spot), mouse))
+                    hovered = i;
+            }
+        }
+        if (hovered < 0)
+            return;
+
+        Stack.RequestHandCursor();
+        if (Input.MouseMoved && hovered != Menu.SelectedIndex)
+            MoveTo(hovered);
+        if (Input.WasLeftClicked)
+        {
+            Menu.SelectedIndex = hovered;
+            Activate(hovered, mouseSource);
+        }
+    }
+
+    private void MoveTo(int index)
+    {
+        if (index == Menu.SelectedIndex)
+            return;
+        Menu.SelectedIndex = index;
+        Theme.Sounds.Play(UiSound.Move);
+    }
+
+    private void Activate(int index, InputSource source)
+    {
+        var item = Menu.Items[index];
+        if (!item.IsEnabled)
+        {
+            // Run, still locked: say why
+            Theme.Sounds.Play(UiSound.Cancel);
+            _bracketTime = 0;
+            return;
+        }
+        Theme.Sounds.Play(UiSound.Confirm);
+        item.Activate(source);
+    }
+
+    /// <summary>Campaign, Run and The Closet play out in the room first: he walks over and the view zooms in on it</summary>
+    private void StartAction(Action2 action, InputSource source)
+    {
+        if (_action != Action2.None)
+            return;
+        _action = action;
+        _actionTime = 0;
+        _actionSource = source;
+    }
+
+    /// <summary>The zoom's done: now it actually happens</summary>
+    private void FinishAction()
+    {
+        var action = _action;
+        switch (action)
+        {
+            case Action2.Campaign:
+                _onCampaign?.Invoke(_actionSource);
+                break;
+            case Action2.Run:
+                _onPlay?.Invoke(_actionSource);
+                break;
+            case Action2.Closet:
+                // the Closet opens over the room (its doors stay open until it closes)
+                _closet = Open(new ClosetLayer());
+                _closet.Removed += () =>
+                {
+                    _closet = null;
+                    _action = Action2.None;
+                    _actionTime = 0;
+                };
+                return;
         }
     }
 
@@ -274,7 +478,7 @@ public class MainMenuLayer : MenuLayer
         _phase = Phase.Outro;
         _introTime = IntroSeconds;
         _releaseAngle = SwingAngle;     // where the web will be when he catches it
-        Menu.SelectedIndex = 0;         // back on Run for next time
+        Menu.SelectedIndex = 0;         // back on Campaign for next time
         _onReturnedToTitle?.Invoke();
     }
 
@@ -285,11 +489,15 @@ public class MainMenuLayer : MenuLayer
         _spiderMan.Land();
     }
 
+    // ---------------------------------------------------------------- update
+
     public override void Update(GameTime gameTime)
     {
         base.Update(gameTime);
         _clock = (float)gameTime.TotalGameTime.TotalSeconds;
         float dt = (float)gameTime.ElapsedGameTime.TotalSeconds;
+        _room.Update(dt);
+        _bracketTime += dt;
 
         switch (_phase)
         {
@@ -311,15 +519,40 @@ public class MainMenuLayer : MenuLayer
                 }
                 break;
             default:
-                _spiderMan.Update(gameTime);
+                UpdateWalk(gameTime, dt);
                 break;
         }
 
+        if (_arriveTime >= 0)
+        {
+            _arriveTime += dt;
+            if (_arriveTime >= ZoomSeconds)
+                _arriveTime = -1;
+        }
+
+        // an option playing out: the Closet's doors swing open first, then the view zooms in
+        if (_action != Action2.None && _closet == null)
+        {
+            _actionTime += dt;
+            if (_actionTime >= ActionLength(_action) && _actionTime - dt < ActionLength(_action))
+                FinishAction();
+        }
+        float doorsTarget = _action == Action2.Closet ? 1 : 0;
+        _room.ClosetOpen = Math.Clamp(_room.ClosetOpen + (doorsTarget > _room.ClosetOpen ? 3.5f : -3f) * dt, 0f, 1f);
+
         if (_save != null && Costumes.Equipped(_save) != _costume)
             LoadCostume();
+        if (_save != null && Menu.Items[RunIndex].IsEnabled != _save.RunUnlocked)
+            RefreshUnlocks();
+
+        if (Menu.SelectedIndex != _lastSelected)
+        {
+            _lastSelected = Menu.SelectedIndex;
+            _bracketTime = 0;
+        }
 
         // highlight fades in/out as you move the selection
-        float step = (float)gameTime.ElapsedGameTime.TotalSeconds * 8;
+        float step = dt * 8;
         for (int i = 0; i < _fade.Length; i++)
         {
             bool selected = HasFocus && _phase == Phase.Menu && i == Menu.SelectedIndex;
@@ -327,46 +560,109 @@ public class MainMenuLayer : MenuLayer
         }
     }
 
+    /// <summary>How long an option plays out before it happens (the Closet's doors open first)</summary>
+    private static float ActionLength(Action2 action) => action == Action2.Closet ? 0.45f : ZoomSeconds;
+
+    /// <summary>Spider-Man walks over to whatever's selected, then idles (and shadow-boxes) there</summary>
+    private void UpdateWalk(GameTime gameTime, float dt)
+    {
+        float target = Spots[Menu.SelectedIndex] is ApartmentScene.Spot spot ? ApartmentScene.StandX(spot) : _spideyX;
+        float gap = target - _spideyX;
+        if (MathF.Abs(gap) > 3)
+        {
+            _walking = true;
+            _facing = Math.Sign(gap);
+            _spideyX += MathF.Sign(gap) * MathF.Min(MathF.Abs(gap), WalkSpeed * dt);
+            _walkTime += dt;
+        }
+        else
+        {
+            if (_walking)
+                _spiderMan.Land();      // a little crouch as he stops
+            _walking = false;
+            _facing = 1;
+            _spiderMan.Update(gameTime);
+        }
+    }
+
+    /// <summary>
+    /// How far the view's zoomed in, and on what: in on the book (Campaign), the window (Run) or the
+    /// wardrobe (The Closet) as one's picked, and back out of the book when coming back from the campaign
+    /// </summary>
+    private (float Amount, Vector2 Center) Zoom()
+    {
+        if (_arriveTime >= 0)
+            return (1 - SmoothStep(_arriveTime / ZoomSeconds), ApartmentScene.BookCenter);
+        switch (_action)
+        {
+            case Action2.Campaign:
+                return (SmoothStep(_actionTime / ZoomSeconds), ApartmentScene.BookCenter);
+            case Action2.Run:
+                return (SmoothStep(_actionTime / ZoomSeconds), ApartmentScene.WindowCenter);
+            case Action2.Closet when _closet == null:
+                return (0.35f * SmoothStep(_actionTime / 0.45f), ApartmentScene.WardrobeCenter);
+            case Action2.Closet:
+                return (0.35f, ApartmentScene.WardrobeCenter);
+            default:
+                return (0, Vector2.Zero);
+        }
+    }
+
+    // ---------------------------------------------------------------- draw
+
+    /// <summary>
+    /// His size on the menu: whole number scales so the pixels stay square (3x at the default 800x480)
+    /// </summary>
+    private static float MenuScale(float height) => MathF.Max(2, MathF.Round(height / 160));
+
     public override void Draw(GameTime gameTime)
     {
         var viewport = Stack.Screen;
         float width = viewport.Width, height = viewport.Height;
         float alpha = Transition.Alpha;
 
-        // menu on the left half, Spider-Man's stage on the right
-        float panelWidth = MathF.Max(PanelMinWidth, width * 0.48f);    // wide enough for the button font
-        float roofTop = MathF.Round(height * 0.82f);
-        float stageCenter = panelWidth + (width - panelWidth) / 2;
-
-        var feet = new Vector2(MathF.Round(stageCenter), roofTop);
+        var feet = new Vector2(MathF.Round(_spideyX), ApartmentScene.FloorY + 22);
         var title = TitleLayout(width, height);
 
-        // how much of the title screen and of the menu panel are showing (0 to 1)
-        float titleShown, panelShown;
+        // how much of the title screen and of the room are showing (0 to 1)
+        float titleShown, roomShown;
         switch (_phase)
         {
             case Phase.Title:
                 titleShown = 1;
-                panelShown = 0;
+                roomShown = 0;
                 break;
             case Phase.Intro:
             case Phase.Outro:
                 float u = IntroProgress;
                 titleShown = 1 - SmoothStep(u / 0.4f);
-                panelShown = SmoothStep((u - 0.3f) / 0.7f);
+                roomShown = SmoothStep((u - 0.15f) / 0.6f);
                 break;
             default:
                 titleShown = 0;
-                panelShown = 1;
+                roomShown = 1;
                 break;
         }
 
-        // --- pixel art (point sampling so it doesn't get blurry) ---
-        SpriteBatch.Begin(samplerState: SamplerState.PointClamp);
+        // the view zooms in on things as they're picked
+        var (zoom, zoomAt) = Zoom();
+        float zoomScale = 1 + 2.2f * zoom;
+        var zoomMatrix = Matrix.CreateTranslation(-zoomAt.X, -zoomAt.Y, 0) * Matrix.CreateScale(zoomScale, zoomScale, 1)
+                         * Matrix.CreateTranslation(Vector2.Lerp(zoomAt, new Vector2(width / 2, height / 2), zoom).X,
+                             Vector2.Lerp(zoomAt, new Vector2(width / 2, height / 2), zoom).Y, 0);
+        if (zoom <= 0)
+            zoomMatrix = Matrix.Identity;
 
-        DrawSkyline(width, height, alpha);
-        Fill(new RectangleF(0, roofTop, width, height - roofTop), RoofColor * alpha);
-        Fill(new RectangleF(0, roofTop, width, 4), RoofEdgeColor * alpha);
+        // --- pixel art (point sampling so it doesn't get blurry) ---
+        SpriteBatch.Begin(samplerState: SamplerState.PointClamp, transformMatrix: zoomMatrix);
+        if (roomShown < 1)
+            DrawSkyline(width, height, alpha);
+        if (roomShown > 0)
+        {
+            bool showSelection = _phase == Phase.Menu;
+            var highlighted = showSelection ? Spots[Menu.SelectedIndex] : null;
+            _room.Draw(SpriteBatch, width, height, alpha * roomShown, highlighted);
+        }
         switch (_phase)
         {
             case Phase.Title:
@@ -380,30 +676,24 @@ public class MainMenuLayer : MenuLayer
                 DrawSpiderMan(feet, height, alpha);
                 break;
         }
-
         SpriteBatch.End();
 
-        // --- title, menu panel + text ---
+        // --- the suit HUD over it all ---
         SpriteBatch.Begin();
-
         if (titleShown > 0)
             DrawTitleScreen(title, width, height, alpha * titleShown);
-
-        if (panelShown <= 0)
+        if (roomShown > 0)
         {
-            SpriteBatch.End();
-            return;
+            float hud = alpha * roomShown * (1 - MathF.Min(1, zoom * 3));
+            DrawScanlines(width, height, hud);
+            if (_phase == Phase.Menu)
+                DrawSelection(hud);
+            DrawHeader(width, hud);
+            DrawDock(width, height, hud);
         }
-        alpha *= panelShown;
-
-        // panel slides in from the left when the menu opens (or as he leaps in from the title)
-        float slide = -MathF.Max(Transition.Offset, (1 - panelShown) * (1 - panelShown)) * panelWidth;
-        DrawPanel(panelWidth, height, slide, alpha);
-        // the buttons can reach a little way into the panel's fade, but no further
-        float contentWidth = panelWidth - PanelMargin - FadeWidth / 2;
-        DrawLogo(new RectangleF(PanelMargin + slide, height * 0.08f, contentWidth, height * 0.17f), alpha);
-        DrawButtons(new Vector2(PanelMargin + slide, height * 0.33f), contentWidth, height, alpha);
-
+        // the zoom ends in black (and comes back out of it)
+        if (zoom > 0 && _action != Action2.Closet)
+            Fill(new RectangleF(0, 0, width, height), Color.Black * SmoothStep((zoom - 0.45f) / 0.5f));
         SpriteBatch.End();
     }
 
@@ -421,15 +711,12 @@ public class MainMenuLayer : MenuLayer
                 SpriteEffects.None, 0);
     }
 
-    /// <summary>
-    /// His size on the menu: whole number scales so the pixels stay square (3x at the default 800x480)
-    /// </summary>
-    private static float MenuScale(float height) => MathF.Max(2, MathF.Round(height / 160));
-
     private void DrawSpiderMan(Vector2 feet, float height, float alpha)
     {
         float scale = MenuScale(height);
-        var frame = _spiderMan.CurrentFrame;
+        var frame = _walking ? SpiderFrames.Running[(int)(_walkTime / 0.06f) % SpiderFrames.Running.Length] : _spiderMan.CurrentFrame;
+        var effects = _facing < 0 ? SpriteEffects.FlipHorizontally : SpriteEffects.None;
+        var origin = _facing < 0 ? new Vector2(frame.Source.Width - frame.Origin.X, frame.Origin.Y) : frame.Origin;
 
         // soft shadow under his feet
         var shadowSize = new Vector2(30 * scale, 3 * scale);
@@ -437,124 +724,184 @@ public class MainMenuLayer : MenuLayer
             Color.Black * (0.35f * alpha));
 
         // suit extras that come out when he attacks, drawn behind him
-        if (_attackOverlay != null && _spiderMan.IsAttacking && SpiderArms.TryGetCell(frame, out var armSource, out var armOrigin))
+        if (!_walking && _attackOverlay != null && _spiderMan.IsAttacking && SpiderArms.TryGetCell(frame, out var armSource, out var armOrigin))
             SpriteBatch.Draw(_attackOverlay, feet, armSource, Color.White * alpha, 0, armOrigin, scale,
                 SpriteEffects.None, 0);
 
-        SpriteBatch.Draw(_spidey, feet, frame.Source, Color.White * alpha, 0, frame.Origin, scale,
-            SpriteEffects.None, 0);
+        SpriteBatch.Draw(_spidey, feet, frame.Source, Color.White * alpha, 0, origin, scale, effects, 0);
     }
 
-    private void DrawPanel(float panelWidth, float height, float slide, float alpha)
+    /// <summary>Faint scan lines and a cyan edge glow: we're looking through his mask's lenses</summary>
+    private void DrawScanlines(float width, float height, float alpha)
     {
-        // solid color behind the buttons, then fades out over the skyline
-        const float fadeWidth = FadeWidth;
-        float solid = panelWidth - fadeWidth;
-        Fill(new RectangleF(slide, 0, solid, height), PanelColor * alpha);
-
-        const int steps = 24;
-        float stepWidth = fadeWidth / steps;
-        for (int i = 0; i < steps; i++)
+        for (float y = 0; y < height; y += 4)
+            Fill(new RectangleF(0, y, width, 1), Color.Black * (0.10f * alpha));
+        for (int i = 0; i < 6; i++)
         {
-            float opacity = 1 - (i + 0.5f) / steps;
-            Fill(new RectangleF(slide + solid + i * stepWidth, 0, stepWidth + 1, height), PanelColor * (opacity * alpha));
+            float w = 18 - i * 3;
+            var c = Tech * (0.03f * alpha);
+            Fill(new RectangleF(0, 0, w, height), c);
+            Fill(new RectangleF(width - w, 0, w, height), c);
         }
     }
 
-    private void DrawButtons(Vector2 topLeft, float width, float height, float alpha)
+    /// <summary>Brackets round the selected thing in the room, a label over it, and a line down to its button</summary>
+    private void DrawSelection(float alpha)
     {
-        var font = _buttonFont;
-        float rowHeight = font.LineSpacing * ButtonScale + 26;    // room for the tall capitals
-        var position = topLeft;
-
-        // remember where each button is so they can be clicked
-        Menu.ClearItemBounds();
-
-        // one text size for every button: the preferred size, or smaller if the longest label wouldn't fit
-        float scale = ButtonScale;
-        foreach (var item in Menu.Items.Where(item => item != _titleButton && item != _creditsButton))
-            scale = MathF.Min(scale, TextLayout.FitScale(font, item.Text.ToUpperInvariant(), width - 26 - 12, ButtonScale));
-
-        for (int i = 0; i < Menu.Items.Count; i++)
-        {
-            var item = Menu.Items[i];
-            float fade = _fade[i];
-            if (item == _titleButton || item == _creditsButton)
-                continue;   // drawn separately, below
-
-            // selected button shifts right a bit and gets a tinted row + red marker
-            float nudge = 8 * fade;
-            var row = new RectangleF(position.X + nudge, position.Y, width, rowHeight - 6);
-            Menu.SetItemBounds(item, new Rectangle((int)position.X, (int)row.Y, (int)(width + 8), (int)row.Height));
-            Fill(row, HighlightColor * (0.16f * fade * alpha));
-            Fill(new RectangleF(row.X + 8, row.Y + 8, 5, row.Height - 16), HighlightColor * (fade * alpha));
-
-            var color = !item.IsEnabled ? Theme.DisabledColor : Color.Lerp(ButtonColor, Color.White, fade);
-            // The button font only has capital letters
-            // (centered on the letters themselves: this font's capitals are taller than its line height)
-            string label = item.Text.ToUpperInvariant();
-            var textPosition = new Vector2(MathF.Round(row.X + 26), TextLayout.CenteredTop(font, label, row.Y + row.Height / 2, scale));
-            SpriteBatch.DrawString(font, label, textPosition, color * alpha, 0, Vector2.Zero, scale, SpriteEffects.None, 0);
-
-            position.Y += rowHeight;
-        }
-
-        DrawTitleButton(topLeft.X, width, height, scale * SmallButtonScale, alpha);
-        DrawCreditsButton(height, scale * SmallButtonScale, alpha);
-
-        // description of whatever button is selected (wrapped so it stays inside the panel)
         int selected = Menu.SelectedIndex;
-        if (selected >= 0 && selected < Hints.Length)
+        if (Spots[selected] is not ApartmentScene.Spot spot)
+            return;
+        var area = ApartmentScene.AreaOf(spot);
+        bool locked = !Menu.Items[selected].IsEnabled;
+        var color = (locked ? Warning : Tech) * alpha;
+
+        // the brackets close in on it as it's picked, then breathe
+        float snap = 1 - SmoothStep(_bracketTime / 0.25f);
+        float pad = 8 + 18 * snap + 2 * MathF.Sin(_clock * 3);
+        var box = new RectangleF(area.X - pad, area.Y - pad, area.Width + pad * 2, area.Height + pad * 2);
+        DrawBrackets(box, color, 14, 3);
+
+        // the label plate above it (kept on screen)
+        string label = Labels[selected];
+        string hint = locked ? "LOCKED: WIN CAMPAIGN CHAPTER 1" : SpotDetail(selected);
+        float labelScale = 0.46f, hintScale = 0.3f;
+        float labelWidth = MathF.Max(_buttonFont.MeasureString(label).X * labelScale, _buttonFont.MeasureString(hint).X * hintScale);
+        var plate = new RectangleF(box.Center.X - labelWidth / 2 - 12, box.Y - 46, labelWidth + 24, 38);
+        if (plate.X < 8)
+            plate = plate with { X = 8 };
+        if (plate.X + plate.Width > Stack.Screen.Width - 8)
+            plate = plate with { X = Stack.Screen.Width - 8 - plate.Width };
+        if (plate.Y < 30)
+            plate = plate with { Y = box.Y + box.Height + 6 };
+        Fill(plate, TechPanel * (0.85f * alpha));
+        Fill(new RectangleF(plate.X, plate.Y, 3, plate.Height), color);
+        DrawCaps(label, new Vector2(plate.X + 12, plate.Y + 4), labelScale, Color.White * alpha);
+        DrawCaps(hint, new Vector2(plate.X + 12, plate.Y + 22), hintScale, color);
+
+        // a thin line down from the brackets to its button in the dock
+        if (selected < DockCount)
         {
-            var hintFont = Theme.TextFont;
-            string hint = TextLayout.Wrap(hintFont, Hints[selected], width - 8, HintScale);
-            var hintPosition = new Vector2(MathF.Round(topLeft.X + 8), MathF.Round(position.Y + 6));
-            SpriteBatch.DrawString(hintFont, hint, hintPosition, HintColor * alpha, 0, Vector2.Zero, HintScale,
-                SpriteEffects.None, 0);
+            var button = _dockBounds[selected];
+            var from = new Vector2(box.Center.X, box.Y + box.Height);
+            var to = new Vector2(button.Center.X, button.Y);
+            if (to.Y > from.Y)
+            {
+                var elbow = new Vector2(from.X, MathF.Max(from.Y, to.Y - 14));
+                DrawLine(from, elbow, color * 0.6f, 1.5f);
+                DrawLine(elbow, new Vector2(to.X, elbow.Y), color * 0.6f, 1.5f);
+                DrawLine(new Vector2(to.X, elbow.Y), to, color * 0.6f, 1.5f);
+            }
         }
     }
 
-    /// <summary>
-    /// The small "Back to Title" button, tucked in the bottom corner of the panel
-    /// </summary>
-    private void DrawTitleButton(float left, float width, float height, float scale, float alpha)
+    /// <summary>The second line of the selection's label: what's there right now</summary>
+    private string SpotDetail(int index)
     {
-        var font = _buttonFont;
-        int index = Menu.Items.IndexOf(_titleButton);
-        float fade = _fade[index];
-
-        string label = _titleButton.Text.ToUpperInvariant();
-        float textWidth = font.MeasureString(label).X * scale;
-        float rowHeight = MathF.Round(font.LineSpacing * scale + 14);
-        var row = new RectangleF(left + 4 * fade, height - PanelMargin * 0.6f - rowHeight, MathF.Min(width, textWidth + 32),
-            rowHeight);
-        Menu.SetItemBounds(_titleButton, new Rectangle((int)left, (int)row.Y, (int)(row.Width + 8), (int)row.Height));
-        Fill(row, HighlightColor * (0.16f * fade * alpha));
-        Fill(new RectangleF(row.X + 6, row.Y + 5, 3, row.Height - 10), HighlightColor * (fade * alpha));
-
-        // a bit dimmer than the main buttons until it's selected
-        var color = Color.Lerp(ButtonColor * 0.75f, Color.White, fade);
-        var textPosition = new Vector2(MathF.Round(row.X + 16), TextLayout.CenteredTop(font, label, row.Y + row.Height / 2, scale));
-        SpriteBatch.DrawString(font, label, textPosition, color * alpha, 0, Vector2.Zero, scale, SpriteEffects.None, 0);
+        switch (index)
+        {
+            case CampaignIndex:
+                int next = _save?.NextChapter ?? 1;
+                bool allDone = (_save?.ChaptersCleared ?? 0) >= Campaign.Count;
+                return allDone ? "ALL CHAPTERS CLEARED" : $"CHAPTER {next}: {Campaign.Chapter(next).Title.ToUpperInvariant()}";
+            case RunIndex:
+                return _save != null && _save.Data.HighScoreMeters > 0 ? $"BEST: {_save.Data.HighScoreMeters} M" : "HOW FAR CAN YOU GO?";
+            case ClosetIndex:
+                return _save != null ? $"{_save.Data.SpiderEssence} SPIDER-ESSENCE" : "SUITS AND STATS";
+            default:
+                return Hints[index].ToUpperInvariant();
+        }
     }
 
-    /// <summary>The small "Credits" button, tucked in the bottom right corner of the screen</summary>
-    private void DrawCreditsButton(float height, float scale, float alpha)
+    /// <summary>Top left: the logo and the HUD's readout. Top right: the two small buttons</summary>
+    private void DrawHeader(float width, float alpha)
     {
-        var font = _buttonFont;
-        float fade = _fade[Menu.Items.IndexOf(_creditsButton)];
-        string label = _creditsButton.Text.ToUpperInvariant();
-        float textWidth = font.MeasureString(label).X * scale;
-        float rowHeight = MathF.Round(font.LineSpacing * scale + 14);
-        float right = Stack.Screen.Width - PanelMargin * 0.6f;
-        var row = new RectangleF(right - textWidth - 32 - 4 * fade, height - PanelMargin * 0.6f - rowHeight, textWidth + 32, rowHeight);
-        Menu.SetItemBounds(_creditsButton, new Rectangle((int)row.X, (int)row.Y, (int)row.Width, (int)row.Height));
-        Fill(row, PanelColor * (0.7f * alpha));
-        Fill(row, HighlightColor * (0.16f * fade * alpha));
-        Fill(new RectangleF(row.X + 6, row.Y + 5, 3, row.Height - 10), HighlightColor * (fade * alpha));
-        var color = Color.Lerp(ButtonColor * 0.75f, Color.White, fade);
-        var textPosition = new Vector2(MathF.Round(row.X + 16), TextLayout.CenteredTop(font, label, row.Y + row.Height / 2, scale));
-        SpriteBatch.DrawString(font, label, textPosition, color * alpha, 0, Vector2.Zero, scale, SpriteEffects.None, 0);
+        DrawLogo(new RectangleF(14, 6, 170, 46), alpha);
+        DrawCaps("SPIDER-OS // PARKER APT.", new Vector2(196, 12), 0.27f, Tech * (0.8f * alpha));
+        string progress = $"STORY {_save?.ChaptersCleared ?? 0}/{Campaign.Count}   ESSENCE {_save?.Data.SpiderEssence ?? 0}";
+        DrawCaps(progress, new Vector2(196, 26), 0.27f, TechDim * 1.5f * alpha);
+
+        // Back to Title and Credits, small, top right
+        _creditsBounds = SmallButton("CREDITS", new Vector2(width - 12, 10), CreditsIndex, alpha);
+        _titleBounds = SmallButton("TITLE", new Vector2(_creditsBounds.X - 8, 10), TitleIndex, alpha);
+    }
+
+    private Rectangle SmallButton(string label, Vector2 topRight, int index, float alpha)
+    {
+        const float scale = 0.32f;
+        float textWidth = _buttonFont.MeasureString(label).X * scale;
+        var area = new Rectangle((int)(topRight.X - textWidth - 20), (int)topRight.Y, (int)(textWidth + 20), 24);
+        float fade = _fade[index];
+        Fill(new RectangleF(area.X, area.Y, area.Width, area.Height), Color.Lerp(TechPanel, Tech * 0.5f, fade) * (0.8f * alpha));
+        Fill(new RectangleF(area.X, area.Y + area.Height - 2, area.Width, 2), Tech * ((0.4f + 0.6f * fade) * alpha));
+        DrawCaps(label, new Vector2(area.X + 10, area.Y + 4), scale, Color.White * alpha);
+        return area;
+    }
+
+    /// <summary>The five tech buttons along the bottom</summary>
+    private void DrawDock(float width, float height, float alpha)
+    {
+        const float buttonHeight = 44, gap = 6, margin = 10;
+        float buttonWidth = (width - margin * 2 - gap * (DockCount - 1)) / DockCount;
+        float y = height - buttonHeight - 8;
+
+        // a dark strip behind it
+        Fill(new RectangleF(0, y - 8, width, height - y + 8), TechPanel * (0.55f * alpha));
+        Fill(new RectangleF(0, y - 8, width, 1), Tech * (0.4f * alpha));
+
+        for (int i = 0; i < DockCount; i++)
+        {
+            var area = new Rectangle((int)(margin + i * (buttonWidth + gap)), (int)y, (int)buttonWidth, (int)buttonHeight);
+            _dockBounds[i] = area;
+            float fade = _fade[i];
+            bool locked = !Menu.Items[i].IsEnabled;
+            var texture = fade > 0.5f ? _buttonHover : _button;
+            var tint = locked ? new Color(120, 120, 135) : Color.White;
+            // lifts a little when selected
+            var drawn = new Rectangle(area.X, area.Y - (int)(4 * fade), area.Width, area.Height);
+            SpriteBatch.Draw(texture, drawn, tint * alpha);
+            string label = Labels[i] == "ENDLESS RUN" ? "RUN" : Labels[i];
+            var textColor = fade > 0.5f ? new Color(8, 26, 54) : locked ? new Color(190, 190, 200) : Color.White;
+            float scale = TextLayout.FitScale(_buttonFont, label, buttonWidth - 46, 0.56f);
+            var size = _buttonFont.MeasureString(label) * scale;
+            var at = new Vector2(MathF.Round(drawn.X + (drawn.Width - 18 - size.X) / 2),
+                TextLayout.CenteredTop(_buttonFont, label, drawn.Center.Y - 1, scale));
+            if (fade <= 0.5f)
+                SpriteBatch.DrawString(_buttonFont, label, at + new Vector2(1.5f, 1.5f), Color.Black * (0.7f * alpha), 0, Vector2.Zero,
+                    scale, SpriteEffects.None, 0);
+            SpriteBatch.DrawString(_buttonFont, label, at, textColor * alpha, 0, Vector2.Zero, scale, SpriteEffects.None, 0);
+            if (locked)
+                DrawLockIcon(new Vector2(drawn.Right - 34, drawn.Center.Y), alpha);
+        }
+    }
+
+    private void DrawLockIcon(Vector2 at, float alpha)
+    {
+        var steel = new Color(200, 200, 210) * alpha;
+        Fill(new RectangleF(at.X - 5, at.Y - 9, 2, 6), steel);
+        Fill(new RectangleF(at.X + 3, at.Y - 9, 2, 6), steel);
+        Fill(new RectangleF(at.X - 5, at.Y - 10, 10, 2), steel);
+        Fill(new RectangleF(at.X - 7, at.Y - 3, 14, 10), new Color(230, 180, 50) * alpha);
+    }
+
+    private void DrawBrackets(RectangleF box, Color color, float arm, float thick)
+    {
+        float right = box.X + box.Width, bottom = box.Y + box.Height;
+        Fill(new RectangleF(box.X, box.Y, arm, thick), color);
+        Fill(new RectangleF(box.X, box.Y, thick, arm), color);
+        Fill(new RectangleF(right - arm, box.Y, arm, thick), color);
+        Fill(new RectangleF(right - thick, box.Y, thick, arm), color);
+        Fill(new RectangleF(box.X, bottom - thick, arm, thick), color);
+        Fill(new RectangleF(box.X, bottom - arm, thick, arm), color);
+        Fill(new RectangleF(right - arm, bottom - thick, arm, thick), color);
+        Fill(new RectangleF(right - thick, bottom - arm, thick, arm), color);
+    }
+
+    private void DrawCaps(string text, Vector2 at, float scale, Color color)
+    {
+        var position = new Vector2(MathF.Round(at.X), MathF.Round(at.Y));
+        SpriteBatch.DrawString(_buttonFont, text, position + new Vector2(1, 1), Color.Black * (color.A / 255f * 0.8f), 0, Vector2.Zero,
+            scale, SpriteEffects.None, 0);
+        SpriteBatch.DrawString(_buttonFont, text, position, color, 0, Vector2.Zero, scale, SpriteEffects.None, 0);
     }
 
     // ======================= title screen =======================

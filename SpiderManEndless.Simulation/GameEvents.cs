@@ -257,6 +257,13 @@ public sealed record BossFinisherHit(long Tick, BossId Boss, double X, float Y, 
 public sealed record BossFightEnded(long Tick, BossId Boss) : GameEvent(Tick);
 
 /// <summary>
+/// The campaign chapter's boss is beaten and gone (right after his <see cref="BossFightEnded"/>):
+/// the chapter's won
+/// </summary>
+/// <param name="Chapter">The chapter's number (see <see cref="Campaign"/>)</param>
+public sealed record ChapterCleared(long Tick, int Chapter) : GameEvent(Tick);
+
+/// <summary>
 /// The end of the final boss: beaten so hard the dark suit comes apart, and it's Peter Parker
 /// kneeling there (at track x, y). The ending plays on, then the credits
 /// </summary>

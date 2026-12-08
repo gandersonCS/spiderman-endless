@@ -38,6 +38,12 @@ public sealed class SaveData
 
     /// <summary>Stages the player has been to (StageId names): their codex entries are unlocked</summary>
     public List<string> StagesVisited { get; set; } = new();
+
+    /// <summary>
+    /// How many campaign chapters are won: chapter N+1 is unlocked once chapter N is cleared (and
+    /// endless runs unlock once chapter 1 is)
+    /// </summary>
+    public int CampaignChaptersCleared { get; set; }
 }
 
 /// <summary>
@@ -70,11 +76,14 @@ public sealed class SaveFile
         Data = store.Load(FileName, () => new SaveData());
     }
 
+    /// <summary>Raised after the save is erased or everything is unlocked (anything showing progress can refresh)</summary>
+    public event Action Changed;
+
     /// <summary>Path to the save file</summary>
     public SettingsStore Store { get; }
 
-    /// <summary>Current progress</summary>
-    public SaveData Data { get; }
+    /// <summary>Current progress (replaced by a fresh one when the save is erased: don't hold on to it)</summary>
+    public SaveData Data { get; private set; }
 
     /// <summary>True once the player has finished at least one run</summary>
     public bool HasPlayed => Data.RunsPlayed > 0;
@@ -194,6 +203,74 @@ public sealed class SaveFile
         Data.StagesVisited.Add(stage.ToString());
         Save();
         return true;
+    }
+
+    // ---- the campaign ----
+
+    /// <summary>How many campaign chapters are won</summary>
+    public int ChaptersCleared => Math.Clamp(Data.CampaignChaptersCleared, 0, Campaign.Count);
+
+    /// <summary>True if the chapter can be played: the first always, the others once the one before is won</summary>
+    public bool IsChapterUnlocked(int chapter) => chapter >= 1 && chapter <= Math.Min(Campaign.Count, ChaptersCleared + 1);
+
+    /// <summary>True if the chapter has been won</summary>
+    public bool IsChapterCleared(int chapter) => chapter >= 1 && chapter <= ChaptersCleared;
+
+    /// <summary>Endless runs (Run on the main menu) open up once the first chapter is won</summary>
+    public bool RunUnlocked => ChaptersCleared >= 1;
+
+    /// <summary>The chapter to open the book on: the first one not won yet (the last one once they're all won)</summary>
+    public int NextChapter => Math.Min(Campaign.Count, ChaptersCleared + 1);
+
+    /// <summary>
+    /// Records a chapter as won (unlocking the next), then saves. Returns true if it's newly won
+    /// (replaying an old chapter changes nothing)
+    /// </summary>
+    public bool RecordChapterCleared(int chapter)
+    {
+        if (chapter <= ChaptersCleared)
+            return false;
+        // chapters are won in order, so winning N means everything up to N is won
+        Data.CampaignChaptersCleared = Math.Clamp(chapter, 0, Campaign.Count);
+        Save();
+        return true;
+    }
+
+    // ---- debug / settings ----
+
+    /// <summary>
+    /// Unlocks everything (the debug key): every chapter won, every boss beaten (their suits and
+    /// codex entries), every stage visited. Essence and bought suits are left alone
+    /// </summary>
+    public void UnlockEverything()
+    {
+        Data.CampaignChaptersCleared = Campaign.Count;
+        Data.BossesDefeated ??= new List<string>();
+        foreach (var boss in Enum.GetValues<BossId>())
+        {
+            if (!HasDefeated(boss))
+                Data.BossesDefeated.Add(boss.ToString());
+        }
+        Data.StagesVisited ??= new List<string>();
+        foreach (var stage in Enum.GetValues<StageId>())
+        {
+            if (!HasVisited(stage))
+                Data.StagesVisited.Add(stage.ToString());
+        }
+        Save();
+        Changed?.Invoke();
+    }
+
+    /// <summary>
+    /// Erases all progress (from Options, or the debug key): back to a brand new save, as if the
+    /// game had never been played. Settings and controls are kept (they're a different file)
+    /// </summary>
+    public bool Erase()
+    {
+        Data = new SaveData();
+        bool saved = Save();
+        Changed?.Invoke();
+        return saved;
     }
 
     /// <summary>

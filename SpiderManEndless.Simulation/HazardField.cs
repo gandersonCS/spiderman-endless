@@ -463,6 +463,9 @@ public sealed class HazardField
     /// </summary>
     internal double StartMeters { get; set; } = GraceMeters;
 
+    /// <summary>Whether the Daily Bugle tutorial boards go up (not in the campaign's later chapters)</summary>
+    internal bool TutorialBoards { get; set; } = true;
+
     /// <summary>0 at the start of the run (after the grace distance), 1 at full difficulty</summary>
     public float Difficulty => _difficulty;
 
@@ -894,6 +897,8 @@ public sealed class HazardField
     /// </summary>
     private void UpdateTutorialBoards(RooftopTrack track, EventQueue<GameEvent> events, long tick)
     {
+        if (!TutorialBoards)
+            return;
         if (!_controlsBoardShown)
         {
             _controlsBoardShown = true;

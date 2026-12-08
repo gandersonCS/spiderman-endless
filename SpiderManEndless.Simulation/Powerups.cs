@@ -74,7 +74,7 @@ namespace SpiderManEndless.Simulation
         // ---- spawning ----
 
         /// <summary>Chance each stretch of <see cref="SlotMeters"/> gets a powerup</summary>
-        public const float SpawnChance = 0.3f;
+        public const float SpawnChance = 0.45f;
 
         /// <summary>How long Web Fists, Web Shooters and the Magnet last, in seconds</summary>
         public const float ActiveTime = 7f;

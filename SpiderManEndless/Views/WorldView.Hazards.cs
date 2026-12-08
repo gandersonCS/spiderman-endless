@@ -347,11 +347,18 @@ public partial class WorldView
                 continue;
             }
 
-            // the light pulses; faster while it's falling at you. A stack is two, one on the other
+            // the light pulses; faster while it's falling at you. A stack is two, one on the other.
+            // As the story goes on, more of them carry the dark spider (whoever's behind the task force)
             var art = PylonArtFor(pylon, track);
+            bool storyBranded = IsStoryBranded(pylon.X, 3);
             for (int k = 0; k < pylon.Stack; k++)
-                SpriteBatch.Draw(art.Texture, new Vector2(MathF.Round(x), MathF.Round(pylon.Y - k * Pylon.Height)),
-                    art.Frame(art.FrameFor(pylon)), Color.White, 0, art.Bottom, art.Scale, SpriteEffects.None, 0);
+            {
+                var at = new Vector2(MathF.Round(x), MathF.Round(pylon.Y - k * Pylon.Height));
+                SpriteBatch.Draw(art.Texture, at, art.Frame(art.FrameFor(pylon)), Color.White, 0, art.Bottom, art.Scale,
+                    SpriteEffects.None, 0);
+                if (storyBranded)
+                    DrawDarkBrand(at - new Vector2(0, Pylon.Height * 0.5f), 0.5f);
+            }
         }
 
         foreach (var aerial in hazards.AerialPylons)
@@ -372,12 +379,22 @@ public partial class WorldView
             }
             var aerialArt = ArtAt(track.MetersAt(aerial.X))?.AerialPylon ?? _hazardSprites.AerialPylon;
             bool branded = aerial.Skin == ObstacleSkin.DarkSpiderBar;
+            // (the story's branding: just one logo in the middle of the barrier, it isn't his own obstacle)
+            bool storyBranded = !branded && IsStoryBranded(aerial.X, 5);
+            int segment = 0, middleSegment = -1;
+            if (storyBranded)
+            {
+                foreach (var _ in AerialSegments(aerial, x))
+                    middleSegment++;
+                middleSegment /= 2;
+            }
             foreach (var (at, frame, rotation) in AerialSegments(aerial, x))
             {
                 SpriteBatch.Draw(aerialArt, at, HazardSprites.PylonFrame(frame), branded ? new Color(150, 120, 130) : Color.White, rotation,
                     HazardSprites.AerialPylonCenter, HazardSprites.AerialPylonScale, SpriteEffects.None, 0);
-                if (branded)
+                if (branded || (storyBranded && segment == middleSegment))
                     DrawDarkBrand(at, 0.55f);
+                segment++;
             }
         }
 

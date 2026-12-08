@@ -55,6 +55,8 @@ public sealed class InGameState : AppState, ILoadable
     private bool _continueConfirmed;                // they said yes: send the continue to the simulation
     private int _quietFrames;                       // ignore death-screen input for a moment after the prompt closes
     private bool _creditsOpen;                      // the credits (after the final boss) are up: the run waits
+    private readonly CampaignChapter _chapter;      // the campaign chapter being played, or null for an endless run
+    private bool _chapterWon;                       // the chapter's boss is beaten: the run stops under the results
     private readonly Rumble _rumble = new();
 
     /// <summary>
@@ -100,12 +102,26 @@ public sealed class InGameState : AppState, ILoadable
     public event Action<GameEvent> GameEventRaised;
 
     /// <param name="inputSources">One input source for each local player</param>
-    public InGameState(IReadOnlyList<InputSource> inputSources)
+    /// <param name="chapter">The campaign chapter to play, or null for an endless run</param>
+    public InGameState(IReadOnlyList<InputSource> inputSources, CampaignChapter chapter = null)
     {
         if (inputSources == null || inputSources.Count == 0)
             throw new ArgumentException("A game needs at least one player.", nameof(inputSources));
         _inputSources = inputSources;
+        _chapter = chapter;
     }
+
+    /// <summary>The campaign chapter being played, or null for an endless run</summary>
+    public CampaignChapter Chapter => _chapter;
+
+    /// <summary>
+    /// Where leaving the game goes: back to the campaign book (open on this chapter) from a
+    /// chapter, the main menu from an endless run
+    /// </summary>
+    public AppState LeaveState() => _chapter != null ? new CampaignState(_chapter.Number) : new MainMenuState();
+
+    /// <summary>Plays the same thing again from the start (the chapter, or a fresh endless run)</summary>
+    private void Retry() => Flow.Change(new LoadingState(new InGameState(_inputSources, _chapter)));
 
     /// <summary>
     /// Loads the game's content and creates the session (run by a LoadingState)
@@ -136,7 +152,7 @@ public sealed class InGameState : AppState, ILoadable
         _settings = services.GetService<GameSettings>();
         _save = services.GetService<SaveFile>();
 
-        Session = new GameSession(seed: (ulong)Environment.TickCount64);
+        Session = new GameSession(seed: (ulong)Environment.TickCount64, _chapter);
         Runner = new SessionRunner(Session);
 
         var profile = services.GetService<InputProfile>();
@@ -166,6 +182,12 @@ public sealed class InGameState : AppState, ILoadable
             buttonsActive: () => IsTop));
         GameEventRaised += _worldView.OnGameEvent;
         GameEventRaised += _hud.OnGameEvent;
+
+        // the campaign: the chapter's objective on the HUD, and the death screen leads back to the book.
+        // The dark spider spreads over the city as the story goes on (in endless runs too, as far as
+        // the player's got)
+        _worldView.Chapter = _chapter;
+        _worldView.StoryBrand = _chapter?.StoryBrand ?? Campaign.StoryBrandAfter(_save?.ChaptersCleared ?? 0);
 
         // So do the sounds and the game feel (shake, rumble, hit-stop)
         var feedback = new GameFeedback(_players, _worldView, _rumble, _hitStop);
@@ -221,7 +243,45 @@ public sealed class InGameState : AppState, ILoadable
             case BossFightEnded { Boss: BossId.FinalBoss }:
                 OpenCredits();
                 break;
+
+            // the campaign chapter's boss is beaten and gone: the chapter's won
+            case ChapterCleared cleared:
+                WinChapter(cleared.Chapter);
+                break;
         }
+    }
+
+    /// <summary>
+    /// The chapter's won: banks the essence, unlocks the next chapter, and puts the results up over
+    /// the (now stopped) run. The last chapter has the credits first (see <see cref="OpenCredits"/>),
+    /// and its results come up after them
+    /// </summary>
+    private void WinChapter(int number)
+    {
+        if (_chapterWon || _chapter == null || number != _chapter.Number)
+            return;
+        _chapterWon = true;
+        if (Session.World.Runner.State != RunnerState.Dead)
+            RecordRun(Session.World.Track.DistanceMeters);
+        bool firstTime = _save?.RecordChapterCleared(number) ?? false;
+        _rumble.StopAll();
+        if (!_creditsOpen)
+            ShowChapterResults(firstTime);
+        else
+            _resultsAfterCredits = firstTime;
+    }
+
+    private bool? _resultsAfterCredits;
+
+    private void ShowChapterResults(bool firstTime)
+    {
+        _audio?.StopEffects();
+        var results = new ChapterClearedLayer(_chapter, firstTime, Session.World.Essence.CollectedThisRun,
+            onContinue: () => Flow.Change(new CampaignState(Math.Min(Campaign.Count, _chapter.Number + 1),
+                justCleared: firstTime ? _chapter.Number : 0)),
+            onReplay: Retry);
+        ListenTo(_players.Select(p => p.Input).ToArray());
+        _worldView.ShowPopup(results);
     }
 
     /// <summary>
@@ -240,8 +300,18 @@ public sealed class InGameState : AppState, ILoadable
         Flow.Push(new CreditsState(_spidey, _stageArt, _bossArt, onContinue: () =>
         {
             _creditsOpen = false;
+            // the campaign's last chapter: its results, then back to the book
+            if (_resultsAfterCredits is bool firstTime)
+            {
+                _resultsAfterCredits = null;
+                ShowChapterResults(firstTime);
+                return;
+            }
             _audio?.ResumeStageMusic(Session.World);
-        }));
+        }, menuState: _chapter != null ? (Func<AppState>)(() => new CampaignState(_chapter.Number)) : null)
+        {
+            ContinueText = _chapter != null ? "Continue" : null,
+        });
     }
 
     /// <summary>
@@ -314,6 +384,10 @@ public sealed class InGameState : AppState, ILoadable
         if (!IsTop && (_pausePolicy.PausesSimulation || _creditsOpen))
             return;
 
+        // the chapter's won: the run stands still under the results
+        if (_chapterWon)
+            return;
+
         // debug keys for testing stages: 1-7 head into that stage now (with the normal
         // transition; hold Shift to have its boss waiting there), 8 into whatever stage was
         // coming next, 9 brings this stage's boss in right now
@@ -351,7 +425,14 @@ public sealed class InGameState : AppState, ILoadable
         {
             if (ClickedOn(_worldView.MenuButton))
             {
-                Flow.Change(new MainMenuState());
+                Flow.Change(LeaveState());
+                return;
+            }
+
+            // R: straight back in, from the start
+            if (Input.WasKeyPressed(Keys.R))
+            {
+                Retry();
                 return;
             }
 
@@ -442,7 +523,7 @@ public sealed class InGameState : AppState, ILoadable
             if (player.Input.WasPressed(StandardControls.Pause, Input))
             {
                 if (dead)
-                    Flow.Change(new MainMenuState());
+                    Flow.Change(LeaveState());
                 else
                     Pause(player);
                 return;

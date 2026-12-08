@@ -329,6 +329,45 @@ public sealed class StageDirector
         RollBoss();
     }
 
+    /// <summary>
+    /// A campaign chapter (see <see cref="Campaign"/>): it starts in the chapter's start stage, moves
+    /// into the chapter's own stage after the lead-in (if those differ), stays there, and the boss
+    /// always comes in once he's run <see cref="CampaignChapter.BossAtMeters"/>
+    /// </summary>
+    public StageDirector(DeterministicRandom random, CampaignChapter chapter)
+        : this(random, (chapter ?? throw new ArgumentNullException(nameof(chapter))).StartStage)
+    {
+        Chapter = chapter;
+        _bossComing = false;
+        if (chapter.HasLeadIn)
+        {
+            // a short run in the start stage, then the usual transition into the chapter's stage
+            // (with the boss seen in the background just before it, like a boss waiting in a normal run)
+            NextStage = chapter.Stage;
+            NextBoundaryMeters = Campaign.LeadInMeters;
+            _bossComing = true;
+        }
+        else
+        {
+            NextBoundaryMeters = double.PositiveInfinity;
+            ScheduleBoss(chapter.Boss, chapter.BossAtMeters);
+        }
+    }
+
+    // ---- the campaign ----
+
+    /// <summary>The campaign chapter this run is, or null in a normal (endless) run</summary>
+    public CampaignChapter Chapter { get; }
+
+    /// <summary>True once this chapter's boss has been beaten</summary>
+    public bool ChapterBossBeaten { get; private set; }
+
+    /// <summary>
+    /// The city's cruising speed is worked out as if he'd run this much further already (later
+    /// campaign chapters start faster). 0 in a normal run
+    /// </summary>
+    public double SpeedMetersOffset => Chapter?.SpeedMetersOffset ?? 0;
+
     // ---- bosses ----
 
     /// <summary>A boss comes in this far into his stage (once the stage's calm stretch is over)</summary>
@@ -394,6 +433,9 @@ public sealed class StageDirector
     {
         FinalBossUnlocked = unlocked;
         FinalBossBeaten = beaten;
+        // a campaign chapter brings its own boss in (the final boss in chapter 7, whatever the save says)
+        if (Chapter != null)
+            return;
         if (Bosses.ForStage(NextStage) == BossId.FinalBoss)
             _bossComing = FinalBossComes();
     }
@@ -453,6 +495,13 @@ public sealed class StageDirector
         BossFightActive = false;
         BossFightMeters = double.PositiveInfinity;
         ArenaUntilMeters = meters + ArenaAfterMeters;
+        if (Chapter != null)
+        {
+            // the chapter's won: no more stage changes (unless he dives off Doc Ock's missile)
+            ChapterBossBeaten = true;
+            NextBoundaryMeters = double.PositiveInfinity;
+            return;
+        }
         NextBoundaryMeters = Math.Max(_heldBoundary, meters + StageAfterBossMeters);
     }
 
@@ -523,7 +572,7 @@ public sealed class StageDirector
     {
         var visit = VisitAt(meters);
         var profile = Profiles[visit.Stage];
-        float difficulty = HazardField.DifficultyAt(meters) + profile.DifficultyBonus;
+        float difficulty = HazardField.DifficultyAt(meters) + profile.DifficultyBonus + (Chapter?.DifficultyBonus ?? 0f);
         if (visit.Number > 0)
         {
             double t = Math.Clamp((meters - visit.StartMeters - CalmAfterMeters) / BreatherMeters, 0, 1);
@@ -549,6 +598,17 @@ public sealed class StageDirector
             NextStage = DrawNext(visit.Stage);
             RollBoss();
             events.Raise(new StageChanged(tick, from, visit.Stage, visit.Number, visit.StartMeters));
+
+            if (Chapter != null)
+            {
+                // a chapter stays in its stage once it gets there; its boss comes in at the objective
+                // distance (but never before the new stage's calm stretch is over)
+                _bossComing = false;
+                NextBoundaryMeters = double.PositiveInfinity;
+                if (visit.Stage == Chapter.Stage && !ChapterBossBeaten && StageBoss == null)
+                    ScheduleBoss(Chapter.Boss, Math.Max(Chapter.BossAtMeters, visit.StartMeters + BossAfterMeters));
+                continue;
+            }
 
             // his boss was waiting for him: he comes in once the calm stretch is over
             if (bossHere && Bosses.ForStage(visit.Stage) is BossId boss)

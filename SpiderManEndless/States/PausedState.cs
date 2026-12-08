@@ -30,7 +30,7 @@ public sealed class PausedState : AppState
 
         Show(new PauseLayer(
             onResume: () => Flow.Pop(),
-            onQuitToMenu: () => Flow.Change(new MainMenuState()),
+            onQuitToMenu: () => Flow.Change(_game.LeaveState()),
             onExit: () => Game.Exit()));
 
         // The pause menu has its own music; the run's music waits on hold and picks up where it

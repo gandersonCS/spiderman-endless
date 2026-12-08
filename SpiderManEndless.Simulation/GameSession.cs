@@ -36,9 +36,10 @@ public sealed class GameSession : ISimulation
     /// The seed for the session's random numbers. Sessions with the same seed, given the same
     /// commands, will play out identically.
     /// </param>
-    public GameSession(ulong seed)
+    /// <param name="chapter">The campaign chapter to play, or null for a normal (endless) run</param>
+    public GameSession(ulong seed, CampaignChapter chapter = null)
     {
-        World = new World(seed);
+        World = new World(seed, chapter);
     }
 
     private bool _skipStageRequested;

@@ -37,6 +37,8 @@ public sealed class GameAudio
     private readonly SoundCue _essence;
     private readonly SoundCue _deathHit;
     private readonly SoundCue _deathScream;
+    private readonly SoundCue _pageFlip;      // the campaign book: turning a page...
+    private readonly SoundCue _bookOpen;      // ...and opening or closing it
     private readonly SoundCue _punchLight;
     private readonly SoundCue _punchHeavy;
     private readonly SoundCue _newBest;
@@ -335,7 +337,30 @@ public sealed class GameAudio
         {
             MaxInstances = 1,
         };
+
+        // the campaign book (Book Flip Sounds, see ASSETS.md). On the UI bus, since it's a menu.
+        // The quick flips are page turns; the longer, heavier ones open and close the cover
+        _pageFlip = new SoundCue(audio.Ui, LoadAll(content, "Audio/Sfx/BookFlip", 1, 2, 4, 6, 9, 10, 11, 12))
+        {
+            MaxInstances = 2,
+            VolumeVariation = 0.1f,
+            PitchVariation = 0.05f,
+        };
+        _bookOpen = new SoundCue(audio.Ui, LoadAll(content, "Audio/Sfx/BookFlip", 3, 5, 8, 13))
+        {
+            MaxInstances = 1,
+            VolumeVariation = 0.08f,
+        };
     }
+
+    private static SoundEffect[] LoadAll(ContentManager content, string prefix, params int[] numbers)
+        => Array.ConvertAll(numbers, n => content.Load<SoundEffect>($"{prefix}{n}"));
+
+    /// <summary>A page of the campaign book turning</summary>
+    public void PlayPageFlip() => _pageFlip.Play();
+
+    /// <summary>The campaign book's cover opening or closing</summary>
+    public void PlayBookOpen() => _bookOpen.Play();
 
     /// <summary>
     /// The audio manager
