@@ -164,12 +164,22 @@ def main():
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     Image.fromarray(packed).save(OUT)
 
-    # his face for the health bar: the middle of the top of his head in the first idle and hurt frames
+    # his face for the health bar: the middle of the top of his head in the first hurt frame
     def face(index):
         frame = frames[index]
         h, w = frame.shape[:2]
         return anchor_x, anchor_y - h + 8
-    idle_face = face(dict(animations)["idle"][0])
+
+    # ...but in the idle frames his arm's out to the right of his head, so the middle isn't his head:
+    # take the leftmost part of his top few rows (he faces left), a few pixels in and down
+    def idle_head(index):
+        frame = frames[index]
+        h, w = frame.shape[:2]
+        solid = frame[:, :, 3] > 0
+        top = int(np.argmax(solid.any(axis=1)))
+        left = int(np.argmax(solid[top:top + 8].any(axis=0)))
+        return anchor_x - w // 2 + left + 3, anchor_y - h + top + 4
+    idle_face = idle_head(dict(animations)["idle"][0])
     hurt_face = face(dict(animations)["hurt"][0])
 
     lines = [

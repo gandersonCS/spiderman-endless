@@ -6,7 +6,7 @@ namespace SpiderManEndless.Views;
 public static partial class BossSheets
 {
     /// <summary>The final boss, the dark suit Spider-Man (Textures/Bosses/dark_spider.png), and Peter Parker under the mask</summary>
-    public static readonly SheetLayout DarkSpider = new("Textures/Bosses/dark_spider", 60, 79, 8, 30, 77, 2f, new(30, 52), new(30, 49), 14)
+    public static readonly SheetLayout DarkSpider = new("Textures/Bosses/dark_spider", 60, 79, 8, 30, 77, 2f, new(19, 48), new(30, 49), 14)
     {
         ["idle"] = new[] { 0, 1, 2, 3, 4, 5, 6, 7 },
         ["crouch"] = new[] { 8, 9, 10, 11, 12, 13 },
