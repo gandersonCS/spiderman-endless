@@ -27,6 +27,7 @@ public sealed class HazardSprites
         Pumpkin = content.Load<Texture2D>("Textures/pumpkin_bomb");
         SpiderSense = content.Load<Texture2D>("Textures/spider_sense");
         BugleBoard = content.Load<Texture2D>("Textures/daily_bugle_board");
+        Keys = new KeyIcons(content);
 
         AerialPylon = content.Load<Texture2D>("Textures/aerial_task_force_pylon");
         PowerupIcons = content.Load<Texture2D>("Textures/powerup_icons");
@@ -86,6 +87,9 @@ public sealed class HazardSprites
     /// of the lamp glinting. Not a hazard, but drawn by the same view (see WorldView.News.cs)
     /// </summary>
     public Texture2D BugleBoard { get; }
+
+    /// <summary>The keys and the mouse, for the controls on the news boards</summary>
+    public KeyIcons Keys { get; }
 
     // ---- soldier ----
 

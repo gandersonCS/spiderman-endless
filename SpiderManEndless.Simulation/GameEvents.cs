@@ -230,6 +230,9 @@ public sealed record BossPhaseChanged(long Tick, BossId Boss, int Phase) : GameE
 /// <summary>A boss started an attack (for its sound)</summary>
 public sealed record BossAttacked(long Tick, BossId Boss, BossMove Move, double X, float Y) : GameEvent(Tick);
 
+/// <summary>One of a boss's strikes (a tentacle, a spark, the mech's laser...) is done warning and lashes out</summary>
+public sealed record BossStrikeFired(long Tick, BossStrikeKind Kind, float Y) : GameEvent(Tick);
+
 /// <summary>A sand or symbiote wall went up in front of him (punch through it)</summary>
 public sealed record BossWallRaised(long Tick, double X) : GameEvent(Tick);
 

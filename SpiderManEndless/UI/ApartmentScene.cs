@@ -81,6 +81,9 @@ public sealed class ApartmentScene
     /// <summary>How far the dark spider's spread (the story so far): his logo shows up on Peter's monitor</summary>
     public float StoryBrand { get; set; }
 
+    /// <summary>The classic suit's picture, for the photo on the Bugle's front page</summary>
+    private Texture2D _suit;
+
     public void Load(ContentManager content, Texture2D blank)
     {
         _furniture = content.Load<Texture2D>("Textures/Menu/furniture");
@@ -96,6 +99,8 @@ public sealed class ApartmentScene
             _darkLogo = null;
         }
         _font = content.Load<SpriteFont>("Fonts/buttonfont");
+        try { _suit = content.Load<Texture2D>("Textures/suit_classic"); }
+        catch (ContentLoadException) { _suit = null; }
         _blank = blank;
     }
 
@@ -268,15 +273,19 @@ public sealed class ApartmentScene
             batch.DrawString(_font, headline, new Vector2(area.X + 4, area.Y + 14), new Color(170, 20, 20) * alpha, 0, Vector2.Zero,
                 s2, SpriteEffects.None, 0);
         }
-        // the photo (a blurry red-and-blue someone swinging past), and columns of text
-        var photo = new RectangleF(area.X + 5, area.Y + 34, area.Width * 0.5f, 30);
-        Fill(batch, photo, new Color(120, 124, 130) * alpha);
-        Fill(batch, new RectangleF(photo.X + 12, photo.Y + 8, 7, 9), new Color(190, 40, 40) * alpha);
-        Fill(batch, new RectangleF(photo.X + 13, photo.Y + 17, 5, 7), new Color(40, 60, 150) * alpha);
-        for (int i = 0; i < 6; i++)
-            Fill(batch, new RectangleF(photo.X + photo.Width + 4, photo.Y + i * 5, area.Width * 0.38f, 2), new Color(90, 88, 84) * alpha);
-        for (int i = 0; i < 4; i++)
-            Fill(batch, new RectangleF(area.X + 5, photo.Y + photo.Height + 5 + i * 5, area.Width - 10, 2), new Color(90, 88, 84) * alpha);
+        // the photo (Spider-Man, in the classic suit), and a column of text beside it
+        var photo = new RectangleF(area.X + 5, area.Y + 32, area.Width * 0.58f, area.Height - 38);
+        Fill(batch, photo, new Color(40, 42, 48) * alpha);
+        if (_suit != null)
+        {
+            float fit = MathF.Min(photo.Width / _suit.Width, photo.Height / _suit.Height);
+            var size = new Vector2(_suit.Width, _suit.Height) * fit;
+            batch.Draw(_suit, new Vector2(photo.X + (photo.Width - size.X) / 2, photo.Y + (photo.Height - size.Y) / 2), null,
+                Color.White * alpha, 0, Vector2.Zero, fit, SpriteEffects.None, 0);
+        }
+        for (int i = 0; i < 9; i++)
+            Fill(batch, new RectangleF(photo.X + photo.Width + 4, photo.Y + 2 + i * 5, area.Width - photo.Width - 14, 2),
+                new Color(90, 88, 84) * alpha);
         // the pin
         Fill(batch, new RectangleF(area.Center.X - 2, area.Y - 2, 5, 5), new Color(220, 40, 40) * alpha);
     }

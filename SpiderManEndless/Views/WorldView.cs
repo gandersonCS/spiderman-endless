@@ -707,7 +707,7 @@ public partial class WorldView : WorldLayer
         _continueButton = ToScreen(camera, continueArea);
         _menuButton = ToScreen(camera, menuArea);
 
-        string continueLabel = world.CanContinue ? $"GET BACK UP!  -  {world.NextContinueCost}" : "NO GET-UPS LEFT";
+        string continueLabel = world.CanContinue ? (world.NextContinueCost == 0 ? "GET BACK UP!  -  FREE" : $"GET BACK UP!  -  {world.NextContinueCost}") : "NO GET-UPS LEFT";
         DrawButton(continueArea, continueLabel, ContinueColor, canContinue, IsHovered(_continueButton));
         DrawButton(menuArea, Chapter != null ? "CHAPTERS" : "MAIN MENU", Color.White, enabled: true, IsHovered(_menuButton));
         y += ButtonHeight + 10;

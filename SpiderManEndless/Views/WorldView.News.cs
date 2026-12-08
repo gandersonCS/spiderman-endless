@@ -124,13 +124,13 @@ public partial class WorldView
                 // a new run: anything left over from the last one goes
                 _boards.Clear();
                 PostBoard("LIVE", "MENACE ON THE RUN!",
-                    "TAP SPACE: JUMP (HOLD: HIGHER)\nIN THE AIR, PRESS AGAIN AND HOLD: SWING!\nLET GO EARLY: SPEED. LET GO LATE: HEIGHT.",
+                    "TAP {SPACE} JUMP (HOLD: HIGHER)\nIN THE AIR, HOLD {SPACE} AGAIN: SWING!\nLET GO EARLY: SPEED. LET GO LATE: HEIGHT.",
                     onScreen: true);
                 break;
 
             case NewsBoard.Soldiers:
                 PostBoard("BREAKING", "TASK FORCE ENGAGES!",
-                    "E / CLICK: PUNCH ON A ROOF, KICK IN THE AIR, SWING KICK ON A WEB.\nRUN INTO AN OFFICER WITHOUT ONE AND HE TAKES YOU DOWN!",
+                    "{E} OR {CLICK} PUNCH ON A ROOF, KICK IN THE AIR, SWING KICK ON A WEB.\nRUN INTO AN OFFICER WITHOUT ONE AND HE TAKES YOU DOWN!",
                     preview: BoardPreview.Takedown);
                 break;
                 
@@ -471,7 +471,10 @@ public partial class WorldView
         }
         foreach (var text in body.Split('\n'))
         {
-            DrawBoardString(text, new Vector2(columnX, y), BoardInk, scale, columnWidth);
+            if (KeyIcons.HasIcons(text) && _hazardSprites?.Keys is KeyIcons keys)
+                keys.DrawLine(SpriteBatch, _font, text, new Vector2(columnX, y), scale, BoardInk);
+            else
+                DrawBoardString(text, new Vector2(columnX, y), BoardInk, scale, columnWidth);
             y += line * scale;
         }
 

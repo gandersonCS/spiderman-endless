@@ -25,7 +25,10 @@ public sealed class SaveData
     public int RunsPlayed { get; set; }
 
     /// <summary>Spider-Essence the player can spend in the Closet</summary>
-    public int SpiderEssence { get; set; }
+    public int SpiderEssence { get; set; } = StartingEssence;
+
+    /// <summary>What a brand new save starts with, so the first get-ups and suits aren't out of reach</summary>
+    public const int StartingEssence = 5000;
 
     /// <summary>Ids of costumes the player has bought (free ones aren't listed, they're always owned)</summary>
     public List<string> OwnedCostumes { get; set; } = new();

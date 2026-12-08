@@ -814,7 +814,7 @@ public sealed class BossFight
         UpdateStilts(dt);
         UpdateTelegraphs(dt);
         UpdateShots(track, runner, hazards, dt, scrollDelta);
-        UpdateStrikes(track, runner, hazards, dt);
+        UpdateStrikes(track, runner, hazards, events, tick, dt);
         UpdateWalls(track, runner, hazards, events, tick, dt);
         if (Mode == BossMode.Fighting)
             CheckBody(track, runner, hazards, essence, events, tick);
@@ -2502,12 +2502,23 @@ public sealed class BossFight
         if (hurt.DistanceTo(x, y) > radius)
             return false;
         float middleY = (hurt.Top + hurt.Bottom) / 2;
-        if (IsOpen)
+        if (IsOpen || ++_webChips >= WebShotsPerHit)
+        {
+            // open: a real hit. Guarded: every WebShotsPerHit-th web gets through anyway, so the
+            // web shooter powerup always does something
+            _webChips = 0;
             TakeHit(track, runner, hazards, essence, events, tick, (hurt.Left + hurt.Right) / 2, middleY);
+        }
         else
             events.Raise(new BossBlocked(tick, Id, hurt.Left, middleY));
         return true;
     }
+
+    /// <summary>Web shots he blocks before one wears him down into a hit</summary>
+    public const int WebShotsPerHit = 4;
+
+    /// <summary>Web shots he's blocked since his last hit from one</summary>
+    private int _webChips;
 
     /// <summary>The Web Fists: breaks any of his projectiles in reach, and returns where each one was</summary>
     internal List<(double X, float Y)> SmashShots(in HitBox reach)
@@ -2932,12 +2943,15 @@ public sealed class BossFight
         }
     }
 
-    private void UpdateStrikes(RooftopTrack track, Runner runner, HazardField hazards, float dt)
+    private void UpdateStrikes(RooftopTrack track, Runner runner, HazardField hazards, EventQueue<GameEvent> events, long tick, float dt)
     {
         for (int i = 0; i < _strikes.Count; i++)
         {
             var strike = _strikes[i];
+            bool warning = strike.Age < strike.WarnSeconds;
             strike.Age += dt;
+            if (warning && strike.Age >= strike.WarnSeconds)
+                events.Raise(new BossStrikeFired(tick, strike.Kind, strike.Y));
             if (strike.IsOver)
             {
                 _strikes.RemoveAt(i--);

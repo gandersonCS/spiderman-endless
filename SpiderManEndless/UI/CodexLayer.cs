@@ -78,12 +78,17 @@ public class CodexLayer : MenuLayer
                 unlocked ? BossLore(boss) : "Beat him in a run to unlock his file."));
         }
         bool revealed = _save?.FinalBossRevealed ?? false;
+        // beaten: the mask's off, and his whole file opens up
+        if (_save?.HasDefeated(BossId.FinalBoss) == true)
+            _bosses.Add(new Entry(BossId.FinalBoss, null, true, "THE DARK SPIDER", "Peter Parker of 2099-B",
+                BossLore(BossId.FinalBoss)));
+        else
         _bosses.Add(new Entry(BossId.FinalBoss, null, false, "???",
             revealed ? "The one who hired them" : "Whoever is behind all of this",
             revealed
                 ? "All six talked. Same story every time: a man in a mask, paying in tech nobody on Earth can build. "
                   + "He knows every move I'm going to make before I make it. He wears my face. He's waiting at the end of the line."
-                : "Somebody hired the Sinister Six, and somebody framed me. Beat all six to find out who."));
+                : "Somebody hired the Sinister Six, and somebody framed me. Gotta beat all six to find out who."));
 
         foreach (StageId stage in Enum.GetValues(typeof(StageId)))
         {
@@ -147,7 +152,12 @@ public class CodexLayer : MenuLayer
             + "When I finally tore it loose it whispered one thing: \"He's you.\"",
         BossId.DocOck =>
             "Otto had a missile pointed at the city and a timer he didn't set. He said his employer called it "
-            + "\"a greater response.\" Even Otto looked scared saying it.",
+            + "\"an even greater response.\" He also said that this was a distraction from something bigger. " + "Even Otto looked scared saying it.",
+        BossId.FinalBoss =>
+            "Me, from 2099-B, where Uncle Ben never got to tell him what power means. His rule: \"Great power requires "
+            + "an even greater response.\" He took over his New York to control crime, then came back through time for "
+            + "mine: framed me, armed the task force, and paid the Sinister Six to stall me while Electro's power opened "
+            + "his portals. They're shut now. I could've been him, if it weren't for Ben.",
         _ => "",
     };
 
@@ -158,7 +168,7 @@ public class CodexLayer : MenuLayer
             + "I grew up swinging through.",
         StageId.VenomWorld =>
             "The same skyline, swallowed in black. The symbiote spread across it like it was looking for someone. "
-            + "Something tore the city open to let it in.",
+            + "Someone's opening portals to different dimensions and tearing the city apart.",
         StageId.Subway =>
             "The old tunnels under the city. Collapsed, flooded and forgotten. A perfect place to hide something. "
             + "Or someone.",
@@ -172,8 +182,8 @@ public class CodexLayer : MenuLayer
             "Flooded tunnels under the bay, mined and guarded. In the middle of it all, a missile on a launch pad that "
             + "nobody admits to building.",
         StageId.Future =>
-            "New York, nearly a hundred years from now. I shouldn't be able to get here. Neither should whoever "
-            + "opened the way.",
+            "New York, nearly a hundred years from now. Not my future, though: his. Timeline 2099-B, where every tower "
+            + "wears his dark spider. I shouldn't be able to get here. This is where all the power has been going.",
         _ => "",
     };
 
@@ -361,7 +371,7 @@ public class CodexLayer : MenuLayer
         float loreRoom = panel.Y + panel.Height - 8 - loreTop;
         float loreScale = LoreScale;
         string lore = TextLayout.Wrap(font, entry.Lore, panel.Width - 40, loreScale);
-        while (loreScale > 0.38f && font.MeasureString(lore).Y * loreScale > loreRoom)
+        while (loreScale > 0.3f && font.MeasureString(lore).Y * loreScale * 1.35f > loreRoom)
         {
             loreScale -= 0.03f;
             lore = TextLayout.Wrap(font, entry.Lore, panel.Width - 40, loreScale);
@@ -402,7 +412,7 @@ public class CodexLayer : MenuLayer
     /// <summary>The boss standing in his idle animation, or his black silhouette with a question mark if he's locked</summary>
     private void DrawBossPicture(BossId boss, bool unlocked, RectangleF area, float alpha)
     {
-        if (boss == BossId.FinalBoss)
+        if (boss == BossId.FinalBoss && !unlocked)
         {
             DrawMysteryHead(area, alpha);
             return;

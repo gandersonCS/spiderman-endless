@@ -114,7 +114,7 @@ public sealed class World
     public int ContinuesLeft => MaxContinues - ContinuesUsed;
 
     /// <summary>What the next continue costs (1000, 1250, 1500, 1750)</summary>
-    public int NextContinueCost => FirstContinueCost + ContinueCostStep * ContinuesUsed;
+    public int NextContinueCost => Chapter != null ? 0 : FirstContinueCost + ContinueCostStep * ContinuesUsed;   // free in the campaign
 
     /// <summary>True if he's dead and the run still has continues left (the player may not be able to afford one)</summary>
     public bool CanContinue => Runner.State == RunnerState.Dead && ContinuesUsed < MaxContinues;

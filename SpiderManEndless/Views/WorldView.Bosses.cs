@@ -156,7 +156,7 @@ public partial class WorldView
             case BossUnmasked:
                 // the dark suit comes apart: a flash, and it's him
                 _flashStart = _clock;
-                ShowBanner("PETER PARKER", null, Color.White, 4.2f);
+                ShowBanner("PETER PARKER - EARTH-2099 B", null, Color.White, 4.2f);
                 break;
             case BossDefeated defeated:
             {

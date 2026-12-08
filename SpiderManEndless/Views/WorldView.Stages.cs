@@ -80,7 +80,8 @@ public partial class WorldView
         // the missile: in front of the little mines far back, behind the big ones
         StageId.Underwater => (layer, alpha) =>
         {
-            if (layer == MissileBehindLayer - 1)
+            // (not in the last chapter: Doc Ock launched it the chapter before)
+            if (layer == MissileBehindLayer - 1 && Chapter?.Boss != BossId.FinalBoss)
                 DrawBayMissile(track, alpha);
         },
         StageId.Oscorp => (layer, alpha) =>

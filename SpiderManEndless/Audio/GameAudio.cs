@@ -44,6 +44,8 @@ public sealed class GameAudio
     private readonly SoundCue _newBest;
     private readonly SoundCue _spiderSense;
     private readonly SoundCue _gunshot;
+    private readonly SoundCue _zap;
+    private readonly SoundCue _gunCrack;
     private readonly SoundCue _pumpkinBlast;
     private readonly SoundCue _pylonSlam;
     private readonly SoundCue _closeCall;
@@ -276,6 +278,10 @@ public sealed class GameAudio
             Volume = 0.75f,
         };
 
+        // Electro's shocks (and the Goblin's finger zaps)
+        _zap = new SoundCue(audio.Effects, content.Load<SoundEffect>("Audio/Sfx/Zap")) { MaxInstances = 3, Volume = 0.55f, PitchVariation = 0.1f };
+        // real guns: the final boss's pistol
+        _gunCrack = new SoundCue(audio.Effects, content.Load<SoundEffect>("Audio/Sfx/GunShot")) { MaxInstances = 3, Volume = 0.6f, PitchVariation = 0.06f };
         // task force rifles: a laser zap
         _gunshot = new SoundCue(audio.Effects, content.Load<SoundEffect>("Audio/Sfx/LaserBurst"))
         {
@@ -517,11 +523,11 @@ public sealed class GameAudio
         return song.Duration;
     }
 
-    /// <summary>After the credits: Mothership Out, looping, under the Continue / Main Menu buttons</summary>
+    /// <summary>After the credits: Mothership Out, once (no loop), under the Continue / Main Menu buttons</summary>
     public void PlayCreditsOutro()
     {
         if (LoadMusicOnce("Mothership Out") is SoundEffect song)
-            Audio.MusicPlayer.Play(song, TimeSpan.FromSeconds(0.3));
+            Audio.MusicPlayer.Play(song, TimeSpan.FromSeconds(0.3), loop: false);
     }
 
     /// <summary>Back into the run after the credits: the stage's song again</summary>
@@ -639,6 +645,19 @@ public sealed class GameAudio
                         break;
                     case BossMove.LightningBeam:
                         _spiderSense.Play(volume: 0.4f, pitch: 0.4f, pan: pan);
+                        _zap.Play(volume: 0.8f, pitch: -0.3f, pan: pan);
+                        break;
+                    case BossMove.BoltShot or BossMove.ShockBall or BossMove.FingerZap or BossMove.CallPylons:
+                        _zap.Play(volume: 0.7f, pan: pan);
+                        break;
+                    case BossMove.GunShot:
+                        _gunCrack.Play(volume: 0.8f, pan: pan);
+                        break;
+                    case BossMove.CallSymbiotes:
+                        _gooSplat.Play(volume: 0.6f, pitch: -0.3f, pan: pan);
+                        break;
+                    case BossMove.SpikeBall or BossMove.LaunchGuards or BossMove.SandWall or BossMove.SandRise:
+                        _zipWhoosh.Play(volume: 0.6f, pitch: -0.3f, pan: pan);
                         break;
                     case BossMove.WebBlast or BossMove.GooDash or BossMove.SymbioteWall or BossMove.SymbiotePods:
                         _gooSplat.Play(volume: 0.7f, pan: pan);
@@ -648,7 +667,7 @@ public sealed class GameAudio
                         break;
                     case BossMove.TentacleLunge or BossMove.TentacleGatling or BossMove.SandPunch or BossMove.SwingIn
                         or BossMove.Pounce or BossMove.GliderDive or BossMove.PumpkinBomb or BossMove.Sandball
-                        or BossMove.ShockBall or BossMove.SwingKick or BossMove.SwingPunch or BossMove.Uppercut
+                        or BossMove.SwingKick or BossMove.SwingPunch or BossMove.Uppercut
                         or BossMove.DarkPumpkins:
                         _zipWhoosh.Play(volume: 0.6f, pan: pan);
                         break;
@@ -873,7 +892,7 @@ public sealed class GameAudio
                 PlayBossEvent(gameEvent, world);
                 break;
             case TrainIncoming:
-                _trainArrive.Play();
+                // (no arrival sound: its rising wail was more siren than train. The horn's enough)
                 break;
             case PlayerJoined joined:
                 var avatar = world.FindPlayer(joined.Player);
@@ -944,6 +963,32 @@ public sealed class GameAudio
                 break;
             case CutsceneBeatReached beat:
                 PlayCutsceneBeat(beat);
+                break;
+            case BossStrikeFired strike:
+                switch (strike.Kind)
+                {
+                    case BossStrikeKind.MechLaser:
+                        // the spider mech's giant laser
+                        _gunshot.Play(volume: 1f, pitch: -0.6f);
+                        _pumpkinBlast.Play(volume: 0.4f, pitch: 0.3f);
+                        break;
+                    case BossStrikeKind.Spark:
+                        _zap.Play(volume: 0.6f, pitch: 0.2f);
+                        break;
+                    case BossStrikeKind.WebLine:
+                        _webShoot.Play(volume: 0.7f);
+                        break;
+                    case BossStrikeKind.Shockwave:
+                        _pylonSlam.Play(volume: 0.5f, pitch: -0.4f);
+                        break;
+                    default:      // tentacles, sand fists, punches
+                        _zipWhoosh.Play(volume: 0.5f, pitch: -0.1f);
+                        break;
+                }
+                break;
+            case RunnerAttacked:
+                // a whoosh on every swing of his fists (a hit adds its own punch on top)
+                _zipWhoosh.Play(volume: 0.45f, pitch: 0.3f);
                 break;
             case BeamFired:
                 _gunshot.Play(volume: 1f, pitch: -0.45f);
@@ -1080,7 +1125,7 @@ public sealed class GameAudio
     private const float HornHearDistance = 1500f;
 
     /// <summary>Loudest the horn gets (it's a loud file), and how quick it fades once the train's gone by</summary>
-    private const float HornVolume = 0.9f;
+    private const float HornVolume = 1f;
     private const float HornFadeOutSeconds = 1.1f;
 
     /// <summary>
@@ -1118,14 +1163,14 @@ public sealed class GameAudio
                 {
                     // coming: from nothing at the edge of hearing up to full as it reaches him
                     float closeness = Math.Clamp(1f - (float)(ahead / HornHearDistance), 0f, 1f);
-                    target = closeness * closeness;
+                    target = MathF.Sqrt(closeness);      // loud early: you hear it coming
                 }
                 else
                 {
                     // going by: full, easing down a bit toward the last car, pitch dropping
                     float through = Math.Clamp((float)(-ahead / nearest.Length), 0f, 1f);
-                    target = 1f - 0.35f * through;
-                    pitch = -0.12f * MathF.Min(1f, through * 3f);
+                    target = 1f - 0.15f * through;
+                    pitch = 0f;     // (no Doppler drop: it bent the horn into a "weeeooo")
                 }
             }
         }

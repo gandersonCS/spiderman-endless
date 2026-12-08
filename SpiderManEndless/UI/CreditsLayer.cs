@@ -672,6 +672,12 @@ public sealed class CreditsLayer : Layer
 
         // the frame and the place's name under it
         SpriteBatch.Begin(samplerState: SamplerState.LinearClamp);
+        // black over everything outside the box: the scene is only seen through it
+        var p = ScenePanel;
+        Fill(new RectangleF(-2000, -2000, 2000 + p.X, 6000), Color.Black);
+        Fill(new RectangleF(p.X + p.Width, -2000, 4000, 6000), Color.Black);
+        Fill(new RectangleF(p.X, -2000, p.Width, 2000 + p.Y), Color.Black);
+        Fill(new RectangleF(p.X, p.Y + p.Height, p.Width, 4000), Color.Black);
         DrawFrame(ScenePanel, alpha);
         string name = StageDirector.ProfileFor(place).Name;
         var size = _font.MeasureString(name) * 0.45f;

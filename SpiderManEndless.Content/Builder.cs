@@ -57,7 +57,8 @@ public class Builder : ContentBuilder
         content.Include<WildcardRule>("Textures/Credits/*.png");    // pictures shown during the credits (see CreditsLayer.cs)
         content.Include<WildcardRule>("Textures/Credits/*.jpg");    // (photos and comic panels too)
         content.Include<WildcardRule>("Textures/Credits/*.jpeg");
-        content.Include<WildcardRule>("Textures/Menu/*.png");       // the main menu's apartment and the campaign book (see ApartmentScene.cs, CampaignLayer.cs)
+        content.Include<WildcardRule>("Textures/Menu/*.png");
+        content.Include<WildcardRule>("Textures/Keys/*.png");       // key and mouse pictures for the controls (see KeyIcons.cs)       // the main menu's apartment and the campaign book (see ApartmentScene.cs, CampaignLayer.cs)
 
         // the campaign book's 3D models, copied as-is: the game reads the .obj files itself (see ObjModel.cs)
         content.IncludeCopy<WildcardRule>("Models/*.obj");

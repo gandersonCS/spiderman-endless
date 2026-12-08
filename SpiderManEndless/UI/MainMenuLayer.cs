@@ -212,6 +212,9 @@ public class MainMenuLayer : MenuLayer
         options.Removed += () => _onOptionsClosed?.Invoke();
     }
 
+    /// <summary>The key pictures for the controls line under the header</summary>
+    private KeyIcons _keys;
+
     protected override void Load()
     {
         base.Load();
@@ -219,6 +222,7 @@ public class MainMenuLayer : MenuLayer
         _save = Game.Services.GetService<SaveFile>();
         LoadCostume();
         _buttonFont = Game.Content.Load<SpriteFont>("Fonts/buttonfont");    // Action Comics Black
+        _keys = new KeyIcons(Game.Content);
         _logoTopFont = Game.Content.Load<SpriteFont>("Fonts/buttonfont_large");
         _logoBottomFont = Game.Content.Load<SpriteFont>("Fonts/titlefont_large");
         _button = Game.Content.Load<Texture2D>("Textures/Menu/ui_button");
@@ -819,6 +823,11 @@ public class MainMenuLayer : MenuLayer
         DrawCaps("SPIDER-OS // PARKER APT.", new Vector2(196, 12), 0.27f, Tech * (0.8f * alpha));
         string progress = $"STORY {_save?.ChaptersCleared ?? 0}/{Campaign.Count}   ESSENCE {_save?.Data.SpiderEssence ?? 0}";
         DrawCaps(progress, new Vector2(196, 26), 0.27f, TechDim * 1.5f * alpha);
+
+        // the controls, with the keys drawn
+        if (_keys != null)
+            _keys.DrawLine(SpriteBatch, _buttonFont, "{SPACE} JUMP / HOLD TO SWING    {E} {CLICK} PUNCH    {ESC} PAUSE",
+                new Vector2(196, 42), 0.27f, Color.White * (0.85f * alpha));
 
         // Back to Title and Credits, small, top right
         _creditsBounds = SmallButton("CREDITS", new Vector2(width - 12, 10), CreditsIndex, alpha);

@@ -46,19 +46,19 @@ public partial class WorldView
         string goal = bossTime ? $"DEFEAT {bossName}!" : $"SURVIVE {chapter.BossAtMeters:0} M";
         string title = $"CHAPTER {chapter.Number}";
 
-        var panel = new RectangleF(MathF.Round((World.Width - ObjectiveWidth) / 2), 8, ObjectiveWidth, 46);
+        var panel = new RectangleF(MathF.Round((World.Width - ObjectiveWidth) / 2), 8, ObjectiveWidth, 56);
         Fill(panel, ObjectivePanel * 0.72f);
         Fill(new RectangleF(panel.X, panel.Y, panel.Width, 2), ObjectiveFill);
 
         // "CHAPTER 3" small over the goal, both centered
-        const float small = 0.34f;
-        float big = MathF.Min(0.52f, (panel.Width - 20) / _font.MeasureString(goal).X);
+        const float small = 0.3f;
+        float big = MathF.Min(0.46f, (panel.Width - 24) / _font.MeasureString(goal).X);
         float titleWidth = _font.MeasureString(title).X * small;
-        DrawOutlined(title, new Vector2(MathF.Round(panel.X + (panel.Width - titleWidth) / 2), panel.Y + 2), Vector2.Zero,
+        DrawOutlined(title, new Vector2(MathF.Round(panel.X + (panel.Width - titleWidth) / 2), panel.Y + 7), Vector2.Zero,
             Color.White * 0.7f, small);
         float goalWidth = _font.MeasureString(goal).X * big;
         float pulse = bossTime ? 0.75f + 0.25f * MathF.Sin(_clock * 6) : 1f;
-        DrawOutlined(goal, new Vector2(MathF.Round(panel.X + (panel.Width - goalWidth) / 2), panel.Y + 13), Vector2.Zero,
+        DrawOutlined(goal, new Vector2(MathF.Round(panel.X + (panel.Width - goalWidth) / 2), panel.Y + 21), Vector2.Zero,
             (bossTime ? ObjectiveDone : Color.White) * pulse, big);
 
         // the bar along the bottom, with the boss's mark at the end

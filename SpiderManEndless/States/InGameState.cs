@@ -241,7 +241,9 @@ public sealed class InGameState : AppState, ILoadable
 
             // the final boss's ending is over: the credits
             case BossFightEnded { Boss: BossId.FinalBoss }:
-                OpenCredits();
+                // hold on the faded-out ending a moment, so it plays out before the credits come in
+                if (!_creditsOpen && _creditsIn <= 0)
+                    _creditsIn = CreditsHoldSeconds;
                 break;
 
             // the campaign chapter's boss is beaten and gone: the chapter's won
@@ -265,13 +267,19 @@ public sealed class InGameState : AppState, ILoadable
             RecordRun(Session.World.Track.DistanceMeters);
         bool firstTime = _save?.RecordChapterCleared(number) ?? false;
         _rumble.StopAll();
-        if (!_creditsOpen)
+        if (!_creditsOpen && _creditsIn <= 0)
             ShowChapterResults(firstTime);
         else
             _resultsAfterCredits = firstTime;
     }
 
     private bool? _resultsAfterCredits;
+
+    /// <summary>Counting down to the credits after the final boss's ending (0: not waiting)</summary>
+    private float _creditsIn;
+
+    /// <summary>How long the screen stays black after the ending before the credits fade in</summary>
+    private const float CreditsHoldSeconds = 1.5f;
 
     private void ShowChapterResults(bool firstTime)
     {
@@ -383,6 +391,15 @@ public sealed class InGameState : AppState, ILoadable
     {
         if (!IsTop && (_pausePolicy.PausesSimulation || _creditsOpen))
             return;
+
+        // the ending's over: everything stands still on the black screen until the credits come in
+        if (_creditsIn > 0)
+        {
+            _creditsIn -= (float)gameTime.ElapsedGameTime.TotalSeconds;
+            if (_creditsIn <= 0)
+                OpenCredits();
+            return;
+        }
 
         // the chapter's won: the run stands still under the results
         if (_chapterWon)

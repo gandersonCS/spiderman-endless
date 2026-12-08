@@ -442,6 +442,7 @@ public sealed class ComicPages : IDisposable
     /// <summary>Word-wrapped text; returns the y under it</summary>
     private float DrawWrapped(SpriteFont font, string text, float x, float y, float width, float size, Color color, bool outline = false)
     {
+        size = FitWords(font, text, width, size);
         foreach (var line in Wrap(font, text, width, size))
         {
             if (outline)
@@ -454,7 +455,19 @@ public sealed class ComicPages : IDisposable
     }
 
     private float WrappedHeight(SpriteFont font, string text, float width, float size)
-        => Wrap(font, text, width, size).Count * size * LineFactor(font);
+    {
+        size = FitWords(font, text, width, size);
+        return Wrap(font, text, width, size).Count * size * LineFactor(font);
+    }
+
+    /// <summary>Smaller, if a word is wider than the box on its own ("SPIDER-ARMOR" in a narrow panel)</summary>
+    private static float FitWords(SpriteFont font, string text, float width, float size)
+    {
+        float widest = 0;
+        foreach (var word in text.Split(' '))
+            widest = MathF.Max(widest, MeasureWidth(font, word, size));
+        return widest > width ? size * width / widest * 0.97f : size;
+    }
 
     /// <summary>How far apart lines go (Action Comics' capitals stand taller than its line height)</summary>
     private float LineFactor(SpriteFont font) => font == _caps ? 1.32f : 1.08f;

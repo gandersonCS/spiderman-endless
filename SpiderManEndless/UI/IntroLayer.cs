@@ -196,6 +196,7 @@ public sealed class IntroLayer : Layer
 
     // ---- waiting for the window (see UpdateWaiting) ----
     private bool _started;
+    private double _startedAt;
     private readonly System.Diagnostics.Stopwatch _realClock = new();
     private double _lastDrawSeconds = -1;
     private int _framesDrawn;
@@ -203,13 +204,13 @@ public sealed class IntroLayer : Layer
     private float _waited;             // how long we've waited altogether
 
     /// <summary>The window must have been running smoothly this long before the cutscene starts</summary>
-    private const float SmoothSecondsNeeded = 0.5f;
+    private const float SmoothSecondsNeeded = 0.25f;
 
     /// <summary>A frame taking longer than this (real time) means things aren't running smoothly yet</summary>
     private const double SmoothFrameSeconds = 1.0 / 20;
 
     /// <summary>Start anyway after this long, so it can never get stuck on a black screen</summary>
-    private const float MaxWaitSeconds = 5f;
+    private const float MaxWaitSeconds = 1.5f;
 
     /// <param name="audio">Plays the sound effects</param>
     /// <param name="onStarted">Called once the window is up and the cutscene actually starts (start the music here)</param>
@@ -246,7 +247,9 @@ public sealed class IntroLayer : Layer
         // capped, so a slow frame (e.g. while loading) doesn't jump the scene ahead of the music
         float dt = MathF.Min((float)gameTime.ElapsedGameTime.TotalSeconds, 0.1f);
         _previousTime = _time;
-        _time += dt;
+        // kept to the real clock, like the music: on a slow machine the game's own clock falls behind,
+        // and the scene ran on well past the end of the song
+        _time = MathF.Max(_time + dt, (float)(_realClock.Elapsed.TotalSeconds - _startedAt));
 
         // sound effects, as each moment passes
         if (Passed(EnterEnd) || Passed(RunEnd) || Passed(ClimbEnd) || Passed(RoofRunEnd))
@@ -300,6 +303,7 @@ public sealed class IntroLayer : Layer
         if (_smoothFor >= SmoothSecondsNeeded || _waited >= MaxWaitSeconds)
         {
             _started = true;
+            _startedAt = _realClock.Elapsed.TotalSeconds;
             _onStarted?.Invoke();       // the music starts on the same frame as the picture
         }
     }

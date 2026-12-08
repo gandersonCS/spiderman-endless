@@ -14,7 +14,9 @@ public sealed class ContinuePromptLayer : PromptLayer
     /// <param name="cost">What this continue costs</param>
     /// <param name="have">How much Spider-Essence they have (null if there's no save to charge)</param>
     public ContinuePromptLayer(int cost, int? have)
-        : base(have is int total
+        : base(cost == 0
+            ? "GET BACK UP!\nFree in the campaign!"
+            : have is int total
             ? $"GET BACK UP!\nSpend {cost} Spider-Essence?\n(you have {total})"
             : $"GET BACK UP!\nSpend {cost} Spider-Essence?")
     {
