@@ -55,29 +55,29 @@ public static class Campaign
             "Survive 700 meters and defeat the Sandman"),
 
         new CampaignChapter(3, "Oscorp vs The Green Goblin", StageId.Oscorp, BossId.GreenGoblin, StageId.NewYork,
-            BossAtMeters: 800, DifficultyBonus: 0.12f, SpeedMetersOffset: 1200, StoryBrand: 0.2f,
+            BossAtMeters: 800, DifficultyBonus: 0.09f, SpeedMetersOffset: 1200, StoryBrand: 0.2f,
             "Got some info out of Marko. Pumpkin bombs, task-force guns: all of it is high tech. I never got that Oscorp internship, but I can still give myself a tour of the lab.",
             "Survive 800 meters and defeat the Green Goblin"),
 
         new CampaignChapter(4, "The Grid vs Electro", StageId.Grid, BossId.Electro, StageId.NewYork,
-            BossAtMeters: 1000, DifficultyBonus: 0.18f, SpeedMetersOffset: 1800, StoryBrand: 0.35f,
+            BossAtMeters: 1000, DifficultyBonus: 0.12f, SpeedMetersOffset: 1800, StoryBrand: 0.35f,
             "Oscorp's logs show huge power draws, and the surges trace back to the power plant. Time to see who's flipping the switches.",
             "Survive 1000 meters and defeat Electro"),
 
         new CampaignChapter(5, "VenomWorld vs Venom", StageId.VenomWorld, BossId.Venom, StageId.NewYork,
-            BossAtMeters: 1200, DifficultyBonus: 0.26f, SpeedMetersOffset: 2400, StoryBrand: 0.5f,
+            BossAtMeters: 1200, DifficultyBonus: 0.15f, SpeedMetersOffset: 2400, StoryBrand: 0.5f,
             "The power's going three places: the task force, a set of interdimensional portals, and somewhere I can't trace yet. Let's see where this first portal goes.",
             "Survive 1200 meters and defeat Venom"),
 
         new CampaignChapter(6, "Under the Bay vs Doc Ock", StageId.Underwater, BossId.DocOck, StageId.Subway,
-            BossAtMeters: 1400, DifficultyBonus: 0.34f, SpeedMetersOffset: 3000, StoryBrand: 0.7f,
+            BossAtMeters: 1400, DifficultyBonus: 0.18f, SpeedMetersOffset: 3000, StoryBrand: 0.7f,
             "Brock talked. I knew Doc Ock had to be behind this. He's hiding in a base under the bay. Great, wet AND gross.",
             "Survive 1400 meters and defeat Doctor Octopus"),
 
         new CampaignChapter(7, "Nueva York 2099 vs ???", StageId.Future, BossId.FinalBoss, StageId.Underwater,
-            BossAtMeters: 1800, DifficultyBonus: 0.25f, SpeedMetersOffset: 3600, StoryBrand: 1f,
+            BossAtMeters: 1500, DifficultyBonus: 0.21f, SpeedMetersOffset: 3600, StoryBrand: 1f,
             "Ock wasn't behind this. Someone stronger was. Someone who knows me better than anyone. It was all misdirection to keep me under fire, and now the city's under attack. The answer's in the future. Great.",
-            "Survive 1800 meters and defeat ???"),
+            "Survive 1500 meters and defeat ???"),
     };
 
     /// <summary>How many chapters there are</summary>

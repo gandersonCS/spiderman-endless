@@ -46,7 +46,7 @@ public sealed record BossInfo(BossId Id, string Name, StageId Stage, int Phases,
 /// <para>
 /// Health is counted in hits. A boss has 3 at the start of a run, up to 12 deep into a run (see
 /// <see cref="HitsFor"/>); 12 splits evenly into 1, 2 or 3 phases. The final boss has 4 phases, and
-/// starts at 4 hits (one a phase), up to 16 (see <see cref="FinalBossHitsFor"/>).
+/// starts at 4 hits (one a phase), up to 8 (see <see cref="FinalBossHitsFor"/>).
 /// </para>
 /// </remarks>
 public static class Bosses
@@ -70,7 +70,7 @@ public static class Bosses
     public const int FinalBossMinHits = 4;
 
     /// <summary>...and the most, deep into a run</summary>
-    public const int FinalBossMaxHits = 16;
+    public const int FinalBossMaxHits = 8;
 
     /// <summary>Spider-Essence for beating the final boss (on top of what the mash attack knocks out of him)</summary>
     public const int FinalBossEssence = 10000;
@@ -139,7 +139,7 @@ public static class Bosses
     /// The final boss's health (in hits) at a difficulty: 4, 8, 12 or 16, so it always splits evenly
     /// into his 4 phases
     /// </summary>
-    public static int FinalBossHitsFor(float difficulty) => HitsFor(difficulty) / 3 * FinalBossMinHits;
+    public static int FinalBossHitsFor(float difficulty) => System.Math.Min(FinalBossMaxHits, HitsFor(difficulty) / 3 * FinalBossMinHits); // at most 2 a phase: 16 was a slog
 
     /// <summary>The chance after a roll: back to the start if a boss came up, otherwise a step higher</summary>
     public static float NextChance(float chance, bool bossCame)

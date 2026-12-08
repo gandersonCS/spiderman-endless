@@ -292,6 +292,7 @@ public sealed class World
         Boss = new BossFight(id, hits, difficulty, _bossRandom, Track);
         Hazards.Boss = Boss;
         Hazards.ClearForBoss(events, tick);
+        ContinuesUsed = 0;
         Stages.BossFightStarted();
         events.Raise(new BossFightStarted(tick, id, Boss.MaxHits, Boss.Info.Phases));
     }

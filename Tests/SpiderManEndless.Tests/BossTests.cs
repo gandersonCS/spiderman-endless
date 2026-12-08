@@ -59,9 +59,9 @@ public class BossTests
     [Theory]
     [InlineData(0f, 4)]
     [InlineData(0.3f, 8)]
-    [InlineData(0.5f, 12)]
-    [InlineData(1f, 16)]
-    public void TheFinalBoss_StartsAtFourHits_OneForEachPhase(float difficulty, int hits)
+    [InlineData(0.5f, 8)]
+    [InlineData(1f, 8)]
+    public void TheFinalBoss_StartsAtFourHits_OneForEachPhase_AndTopsOutAtEight(float difficulty, int hits)
     {
         Assert.Equal(hits, Bosses.FinalBossHitsFor(difficulty));
         Assert.Equal(4, Bosses.InfoFor(BossId.FinalBoss).Phases);
