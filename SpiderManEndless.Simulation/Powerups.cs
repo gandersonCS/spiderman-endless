@@ -268,8 +268,8 @@ namespace SpiderManEndless.Simulation
                 double meters = track.MetersAt(x);
                 if (!spawn || meters < FirstMeters)
                     continue;
-                // not near a stage change or in a boss fight (nothing else spawns there either)
-                if (stages != null && (stages.IsCalm(meters) || stages.IsArena(meters) || stages.BossFightActive))
+                // not near a stage change; boss arenas and fights do get them (the fights need the help)
+                if (stages != null && stages.IsCalm(meters))
                     continue;
 
                 float y;

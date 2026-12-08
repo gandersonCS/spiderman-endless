@@ -102,10 +102,10 @@ public sealed class World
     public const int MaxContinues = 4;
 
     /// <summary>What the first continue of a run costs, in Spider-Essence</summary>
-    public const int FirstContinueCost = 500;
+    public const int FirstContinueCost = 1000;
 
     /// <summary>How much more each continue in the same run costs than the one before</summary>
-    public const int ContinueCostStep = 100;
+    public const int ContinueCostStep = 250;
 
     /// <summary>Continues used so far this run</summary>
     public int ContinuesUsed { get; private set; }
@@ -113,7 +113,7 @@ public sealed class World
     /// <summary>Continues left this run</summary>
     public int ContinuesLeft => MaxContinues - ContinuesUsed;
 
-    /// <summary>What the next continue costs (500, 600, 700, 800)</summary>
+    /// <summary>What the next continue costs (1000, 1250, 1500, 1750)</summary>
     public int NextContinueCost => FirstContinueCost + ContinueCostStep * ContinuesUsed;
 
     /// <summary>True if he's dead and the run still has continues left (the player may not be able to afford one)</summary>

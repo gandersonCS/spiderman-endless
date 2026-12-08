@@ -76,9 +76,9 @@ public static partial class BossSheets
         ["taunt"] = new[] { 32, 33 },
     };
 
-    public static readonly SheetLayout Venom = new("Textures/Bosses/venom", 68, 66, 8, 39, 65, 2f, new(32, 12), new(30, 9), 14)
+    public static readonly SheetLayout Venom = new("Textures/Bosses/venom", 68, 66, 8, 39, 65, 2f, new(30, 9), new(32, 12), 14)
     {
-        ["idle"] = new[] { 0 },
+        ["idle"] = new[] { 12 }, // (swapped with "hurt": this standing frame shows his face, for the codex and the book)
         ["walk"] = new[] { 1, 2 },
         ["hang"] = new[] { 3 },
         ["swing"] = new[] { 4 },
@@ -88,7 +88,7 @@ public static partial class BossSheets
         ["punch"] = new[] { 8, 9 },
         ["fling"] = new[] { 10 },
         ["spread"] = new[] { 11 },
-        ["hurt"] = new[] { 12 },
+        ["hurt"] = new[] { 0 },
         ["down"] = new[] { 13 },
         ["taunt"] = new[] { 14 },
         ["curl"] = new[] { 15 },

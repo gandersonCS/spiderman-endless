@@ -166,7 +166,7 @@ public class RunnerTests
     }
 
     [Fact]
-    public void ContinueCosts_Start500_AndGoUp100EachTime_ForAtMostFourContinues()
+    public void ContinueCosts_Start1000_AndGoUp250EachTime_ForAtMostFourContinues()
     {
         var (session, runner) = StartAndSpamJumpWhenDead();
 
@@ -187,7 +187,7 @@ public class RunnerTests
         }
 
         var costs = session.Events.Pending.OfType<RunContinued>().Select(c => c.Cost).ToArray();
-        Assert.Equal(new[] { 500, 600, 700, 800 }, costs);
+        Assert.Equal(new[] { 1000, 1250, 1500, 1750 }, costs);
         Assert.Equal(World.MaxContinues, session.World.ContinuesUsed);
         Assert.Equal(RunnerState.Dead, session.World.Runner.State);    // no more chances
         Assert.False(session.World.CanContinue);
@@ -200,7 +200,7 @@ public class RunnerTests
 
         Assert.Equal(0, world.ContinuesUsed);
         Assert.Equal(World.MaxContinues, world.ContinuesLeft);
-        Assert.Equal(500, world.NextContinueCost);
+        Assert.Equal(1000, world.NextContinueCost);
         Assert.False(world.CanContinue);       // he's alive
     }
 

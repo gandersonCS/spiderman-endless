@@ -67,7 +67,7 @@ public partial class WorldView : WorldLayer
     private const float EndPanelWidth = 600;
     private const float EndPanelPadding = 16;
     private const float ButtonHeight = 42;
-    private const float ContinueButtonWidth = 300;
+    private const float ContinueButtonWidth = 340;
     private const float MenuButtonWidth = 180;
 
     // orb settings in world units: core radius + bob/spin
@@ -707,7 +707,7 @@ public partial class WorldView : WorldLayer
         _continueButton = ToScreen(camera, continueArea);
         _menuButton = ToScreen(camera, menuArea);
 
-        string continueLabel = world.CanContinue ? $"CONTINUE  -  {world.NextContinueCost} ESSENCE" : "NO CONTINUES LEFT";
+        string continueLabel = world.CanContinue ? $"GET BACK UP!  -  {world.NextContinueCost}" : "NO GET-UPS LEFT";
         DrawButton(continueArea, continueLabel, ContinueColor, canContinue, IsHovered(_continueButton));
         DrawButton(menuArea, Chapter != null ? "CHAPTERS" : "MAIN MENU", Color.White, enabled: true, IsHovered(_menuButton));
         y += ButtonHeight + 10;
@@ -715,15 +715,15 @@ public partial class WorldView : WorldLayer
         // what the keys do, then how many continues are left / why you can't continue
         string leave = Chapter != null ? "ESC: chapters" : "ESC: main menu";
         string retry = Chapter != null ? "R: retry chapter" : "R: new run";
-        y = DrawTextLine(canContinue ? $"SPACE / A: continue      {retry}      {leave}" : $"{retry}      {leave}", y,
+        y = DrawTextLine(canContinue ? $"SPACE / A: get back up      {retry}      {leave}" : $"{retry}      {leave}", y,
             Color.White * 0.75f, SmallScale);
         y += 4;
         if (!world.CanContinue)
-            DrawTextLine("No continues left this run", y, CantAffordColor, SmallScale);
+            DrawTextLine("Spidey can't get back up again this run", y, CantAffordColor, SmallScale);
         else if (_save != null && have < world.NextContinueCost)
-            DrawTextLine($"Not enough Spider-Essence to continue ({have} / {world.NextContinueCost})", y, CantAffordColor, SmallScale);
+            DrawTextLine($"Not enough Spider-Essence to get back up ({have} / {world.NextContinueCost})", y, CantAffordColor, SmallScale);
         else
-            DrawTextLine($"{world.ContinuesLeft} of {World.MaxContinues} continues left   |   You have {have} Spider-Essence",
+            DrawTextLine($"{world.ContinuesLeft} of {World.MaxContinues} get-ups left   |   You have {have} Spider-Essence",
                 y, Color.White * 0.8f, SmallScale);
     }
 

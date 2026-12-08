@@ -187,12 +187,12 @@ Peter's apartment (the main menu) and the campaign's comic book on his desk.
   CC-BY 3.0 / OGA-BY 3.0. Split into the ring and a grey gem (so the game can color the gem per stage)
   by a script.
 - `Models/closed_book.obj` - the closed comic book. **3D Book Template**:
-  <https://opengameart.org/content/3d-book-template>. LICENSE NEEDED (check the page).
+  <https://opengameart.org/content/3d-book-template>. OGA-BY 3.0.
   `Textures/Menu/book_closed.png` is its texture, made by a script: the comic cover on the front,
   a red web on the back, page edges and the spine.
 - `Models/open_book.obj` and `Textures/Menu/book_open.png` - the open book (the first, red book of
   the 16) and its quarter of the texture, exported from `booksexport.blend`. **Open Books** (made for
-  the AnyRPG Engine): <https://opengameart.org/content/open-books>. LICENSE NEEDED (check the page).
+  the AnyRPG Engine): <https://opengameart.org/content/open-books>. CC0 (public domain).
 - `Textures/Menu/comic_cover.png` - the comic's cover: *Web of Spider-Man* #1 (Marvel, 2024), cover
   art by Greg Capullo, colors by FCO Plascencia. Marvel property, used without permission for this
   class project only.
@@ -202,7 +202,7 @@ Peter's apartment (the main menu) and the campaign's comic book on his desk.
 - The room's wall, door, window blinds and padlock, the Daily Bugle clipping, the corner web and the
   suit HUD are drawn in code (`UI/ApartmentScene.cs`, `UI/MainMenuLayer.cs`).
 - `Audio/Sfx/BookFlip1-13.wav` (not 7) - the book's page turns and its cover opening and closing.
-  **Book Flip Sounds**: <https://opengameart.org/content/book-flip-sounds>. LICENSE NEEDED (check the page).
+  **Book Flip Sounds**: <https://opengameart.org/content/book-flip-sounds>. CC0 (public domain).
 
 ## Music
 
