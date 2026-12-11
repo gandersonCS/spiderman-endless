@@ -107,6 +107,18 @@ namespace SpiderManEndless.Simulation
         /// <summary>Pickup radius around his body (like the orbs', a bit bigger since it's a bigger icon)</summary>
         public const float PickupRadius = 26f;
 
+        /// <summary>
+        /// Highest above a roof one can float and still be grabbed with a plain jump from it (a
+        /// full jump puts his hands about 196 up, plus the pickup radius; kept a bit under that)
+        /// </summary>
+        public const float JumpReach = 190f;
+
+        /// <summary>Room a pickup keeps from anything solid (its icon, plus a little)</summary>
+        public const float Clearance = 22f;
+
+        /// <summary>A roof one stays at least this far in from either edge of its building</summary>
+        public const float RoofEdgeInset = 2 * RooftopTrack.TileSize + PickupRadius;
+
         // drop pickups once they're this far off the left side
         private const double DiscardMargin = 200;
 
@@ -228,15 +240,16 @@ namespace SpiderManEndless.Simulation
             {
                 SecondsLeft -= dt;
                 if (SecondsLeft <= 0)
-                {
                     End(type, hazards, events, tick);
-                    // (if he's mid-shot when they run out, the web he already threw still goes)
-                    if (type == PowerUpType.WebShooters)
-                        UpdateShooting(world, events, tick, dt, false);
-                }
                 else
                     Run(type, world, events, tick, dt, attackPressed);
             }
+            // the shooters ran out (or got swapped) mid-shot: let the animation finish and stop.
+            // Before, ShootSeconds stopped counting the moment they ended, so IsShooting stayed
+            // true and he was frozen in the web-shooting pose for the rest of the run
+            if (Active != PowerUpType.WebShooters && ShootSeconds >= 0)
+                WindDownShooting(world, events, tick, dt);
+            KeepReachable(world);
             // the task force throws everything at him while he has the fists on
             hazards.Barrage = Active == PowerUpType.WebFists;
             // the magnet pulls while it's on (the essence does the pulling, see EssenceField)
@@ -273,12 +286,153 @@ namespace SpiderManEndless.Simulation
                     continue;
 
                 float y;
-                if (onRoof && track.RoofAt(x) is float roof)
-                    y = roof - AboveRoof;
+                if (onRoof && BuildingAt(track, x) is Building building)
+                {
+                    // kept in from the roof's edges, so it never sits against the wall of a taller
+                    // building next door (where running into it means hitting the wall)
+                    double left = building.StartColumn * (double)RooftopTrack.TileSize + RoofEdgeInset;
+                    double right = building.EndColumn * (double)RooftopTrack.TileSize - RoofEdgeInset;
+                    x = left <= right
+                        ? Math.Clamp(x, left, right)
+                        : (building.StartColumn + building.EndColumn) * (double)RooftopTrack.TileSize / 2;
+                    y = building.TopRow * RooftopTrack.TileSize - AboveRoof;
+                }
                 else
-                    y = MathF.Max(MinY, HighestRoof(track, x - 150, x + 150) - air);
+                    y = AirY(track, x, air);
                 _pickups.Add(new PowerupPickup(x, y, type, _spawned++));
             }
+        }
+
+        /// <summary>The building under a track x, or null over a gap</summary>
+        private static Building BuildingAt(RooftopTrack track, double x)
+        {
+            foreach (var building in track.Buildings)
+            {
+                if (x >= building.StartColumn * (double)RooftopTrack.TileSize && x < building.EndColumn * (double)RooftopTrack.TileSize)
+                    return building;
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// Height for one up in the air: clear of every roof around it, but never higher than a
+        /// plain jump from the lowest roof he could be coming from reaches (so swinging isn't the
+        /// only way to get it, and it can't end up out of reach entirely)
+        /// </summary>
+        private static float AirY(RooftopTrack track, double x, float air)
+        {
+            float highest = HighestRoof(track, x - 150, x + 150);
+            float y = highest - air;
+            if (LowestRoof(track, x - 250, x + 50) is float lowest)
+                y = MathF.Max(y, lowest - JumpReach);
+            // never down in (or brushing) a roof
+            y = MathF.Min(y, highest - Clearance - 16);
+            return MathF.Max(MinY, y);
+        }
+
+        /// <summary>Y of the lowest roof in a range (largest y), or null if it's all gap</summary>
+        private static float? LowestRoof(RooftopTrack track, double from, double to)
+        {
+            float? lowest = null;
+            for (double x = from; x <= to; x += RooftopTrack.TileSize / 2)
+            {
+                if (track.RoofAt(x) is float roof && (lowest is null || roof > lowest.Value))
+                    lowest = roof;
+            }
+            return lowest;
+        }
+
+        // ---- keeping them reachable ----
+
+        /// <summary>
+        /// Hazards spawn after the pickups do (just off the right edge), so one can land right on
+        /// top of a pickup: a pylon standing over it, a train or a floating bar through it. Every
+        /// tick, any pickup still ahead of him that's inside something solid gets nudged to the
+        /// nearest side of it he can get to (over the pylon, above the train, above or below the
+        /// bar), and never into a roof.
+        /// </summary>
+        private void KeepReachable(World world)
+        {
+            var track = world.Track;
+            var hazards = world.Hazards;
+            double ahead = track.RunnerTrackX + 40;
+
+            for (int i = 0; i < _pickups.Count; i++)
+            {
+                var pickup = _pickups[i];
+                if (pickup.X < ahead)
+                    continue;
+
+                float y = pickup.Y;
+                // a few passes, in case moving it off one thing puts it into another
+                for (int pass = 0; pass < 4; pass++)
+                {
+                    HitBox? blocking = null;
+                    foreach (var box in SolidBoxes(hazards))
+                    {
+                        if (Touches(box, pickup.X, y))
+                        {
+                            blocking = box;
+                            break;
+                        }
+                    }
+                    if (blocking is not HitBox b)
+                        break;
+
+                    float floor = RoofTopNear(track, pickup.X) - Clearance;
+                    float up = b.Top - Clearance;
+                    float down = b.Bottom + Clearance;
+                    bool upOk = up >= MinY;
+                    bool downOk = down <= floor;
+                    if (upOk && downOk)
+                        y = MathF.Abs(up - y) <= MathF.Abs(down - y) ? up : down;
+                    else if (upOk)
+                        y = up;
+                    else if (downOk)
+                        y = down;
+                    else
+                    {
+                        y = float.NaN;      // nowhere to put it: drop it rather than leave it stuck
+                        break;
+                    }
+                }
+
+                if (float.IsNaN(y))
+                    _pickups.RemoveAt(i--);
+                else if (y != pickup.Y)
+                    _pickups[i] = pickup with { Y = y };
+            }
+        }
+
+        /// <summary>Everything solid he can't go through (where it is now, and where a falling one will land)</summary>
+        private static IEnumerable<HitBox> SolidBoxes(HazardField hazards)
+        {
+            foreach (var pylon in hazards.Pylons)
+            {
+                yield return pylon.Box;
+                if (pylon.IsFalling && !pylon.Shatters)
+                    yield return HitBox.Standing(pylon.X, pylon.RoofY, Pylon.HalfWidth, pylon.BodyHeight);
+            }
+            foreach (var aerial in hazards.AerialPylons)
+                yield return aerial.Box;
+            foreach (var train in hazards.Trains)
+                yield return train.Box;
+        }
+
+        private static bool Touches(in HitBox box, double x, float y)
+            => x + Clearance > box.Left && x - Clearance < box.Right
+            && y + Clearance > box.Top && y - Clearance < box.Bottom;
+
+        /// <summary>Top of the tallest roof right around a spot (the bottom of the screen over a gap)</summary>
+        private static float RoofTopNear(RooftopTrack track, double x)
+        {
+            float top = RooftopTrack.Rows * RooftopTrack.TileSize;
+            for (double at = x - Clearance; at <= x + Clearance; at += RooftopTrack.TileSize / 2)
+            {
+                if (track.RoofAt(at) is float roof)
+                    top = MathF.Min(top, roof);
+            }
+            return top;
         }
 
         /// <summary>Y of the tallest roof in a range (smallest y), or the lowest possible roof if it's all gap</summary>
@@ -404,6 +558,26 @@ namespace SpiderManEndless.Simulation
                 _webPending = false;
                 var web = FireWeb(world.Track, world.Runner);
                 events.Raise(new WebShotFired(tick, web.X, web.Y));
+            }
+        }
+
+        /// <summary>
+        /// After the Web Shooters are gone: the shot he'd started still finishes (the web he
+        /// already threw still goes), then the pose clears
+        /// </summary>
+        private void WindDownShooting(World world, EventQueue<GameEvent> events, long tick, float dt)
+        {
+            ShootSeconds += dt;
+            if (_webPending && ShootSeconds >= WebReleaseSeconds)
+            {
+                _webPending = false;
+                var web = FireWeb(world.Track, world.Runner);
+                events.Raise(new WebShotFired(tick, web.X, web.Y));
+            }
+            if (ShootSeconds >= WebShootAnimSeconds)
+            {
+                ShootSeconds = -1;
+                _webPending = false;
             }
         }
 

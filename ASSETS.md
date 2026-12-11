@@ -76,8 +76,10 @@ only for this class project. It isn't for sale and isn't meant to be published o
     Masterpieces III variant cover by Greg Hildebrandt and Tim Hildebrandt:
     <https://www.reddit.com/r/Spiderman/comments/1mzz90i/ive_turned_this_cover_art_into_raimis_spiderman/>
   - `suit_symbiote.png` by justartsketches: <https://www.instagram.com/p/CtCMsJsSWEL/>
-  - `suit_ironspider.png` - Iron Spider fan art (artist's signature in the bottom-left corner of the
-    original). Source: TODO.
+  - `suit_ironspider.png` - "[OC] Iron Spider drawing" by u/AidenMcFaden
+    (<https://www.reddit.com/user/AidenMcFaden/>; signature in the bottom-left corner of the
+    original), posted to r/Spiderman:
+    <https://www.reddit.com/r/Spiderman/comments/1fqrr55/oc_iron_spider_drawing/>.
   Used without permission for this class project only.
 
 - The boss-reward suits and Peter Parker - recolors of `spiderman.png` (same frame layout), all built by
@@ -96,16 +98,26 @@ only for this class project. It isn't for sale and isn't meant to be published o
   - `spiderman_peter.png` - Peter Parker in street clothes, colored after the sheet's own "Level
     Entrance" frames (brown jacket, blue shirt, black trousers, his face and hair)
 - Costume card artwork for those suits, cropped and scaled down to 320x400 from images supplied by
-  the developer (fan art and official Marvel art; artists: TODO). Used without permission for this
-  class project only:
-  - `suit_ultimate.png` - black suit Spider-Man with a white spider in front of the moon (artist's
-    signature bottom middle of the original)
-  - `suit_ff.png` - Future Foundation Spider-Man fan art (signed bottom left)
-  - `suit_superior.png` - Superior Spider-Man swinging past a crowd of Doc Ock heads (signed "Ramos")
+  the developer (fan art and official Marvel art). Sources traced by reverse image search on
+  December 10, 2026. Used without permission for this class project only:
+  - `suit_ultimate.png` - black suit Spider-Man leaping in front of the moon with bats and a
+    graveyard (artist's monogram bottom middle of the original). Artist: TODO (reverse image
+    search only turned up uncredited Pinterest reposts).
+  - `suit_ff.png` - Future Foundation Spider-Man fan art, signed on a scroll in the bottom left.
+    Artist: TODO (reverse image search only turned up uncredited Pinterest reposts).
+  - `suit_superior.png` - **Humberto Ramos**, his variant cover for *Superior Spider-Man* (2013) #1
+    (Marvel). The same figure as the published cover, but the published cover has a city behind
+    him, not the crowd of Doc Ock heads, so this is an edited or alternate version of it.
+    <https://marvel.fandom.com/wiki/Superior_Spider-Man_Vol_1_1>
   - `suit_electroproof.png` - Electro-proof suit art from *Spider-Man Unlimited* (Gameloft)
-  - `suit_armor.png` - Spider-Armor MK I fighting Doc Ock (signed "Ringo / Kesel")
-  - `suit_damaged.png` - battle damaged Spider-Man cover art (signed "Morales")
-  - `suit_peter.png` - Peter Parker with his camera (comic panel on an orange city backdrop)
+  - `suit_armor.png` - a Spider-Armor MK I recolor of **Mike Wieringo and Karl Kesel**'s variant
+    cover for *The Amazing Spider-Man* Vol. 2 #525 (Marvel, December 2005; signed "Ringo! / Kesel"),
+    where he's in his classic suit. Recolorist unknown.
+    <https://marvel.fandom.com/wiki/Amazing_Spider-Man_Vol_2_525>
+  - `suit_damaged.png` - battle damaged Spider-Man cover art, signed "Morales" (probably inker Mark
+    Morales). Source: TODO (reverse image search found no match).
+  - `suit_peter.png` - Peter Parker with his camera (comic panel on an orange city backdrop).
+    Source: TODO (reverse image search found no match).
 
 - `Textures/task_force_soldier.png` - the task force soldiers. Cut out of **Open Gunner Hero
   Version 2** by Master484 (credit and license are printed on the sheet), OpenGameArt:
@@ -152,10 +164,15 @@ only for this class project. It isn't for sale and isn't meant to be published o
   flipped to face left and packed by `Textures/Originals/build_dark_spider.py` (which also writes
   `SpiderManEndless/Views/BossSheets.DarkSpider.Generated.cs`). Peter Parker at the end is the
   "Level Entrance" frames of the same sheet.
-- `Textures/suit_darkspider.png` (the Outfits card) and `Textures/Credits/darkspiderman.jpeg` - a
-  comic panel of Spider-Man in his black and red suit, found on a ComicVine forum thread
-  (https://comicvine.gamespot.com/forums/battles-7/spider-man-new-suit-vs-black-panther-and-wolverine-1813819/).
-  Marvel's, not mine; used only for this class project. The card is a crop of it.
+- `Textures/suit_darkspider.png` (the Outfits card) - a comic panel of Spider-Man in his black and
+  red "Black Widow" suit, from **Spider-Man/Deadpool** (Marvel, 2016) by Joe Kelly (writer), Ed
+  McGuinness (pencils), Mark Morales (inks) and Jason Keith (colors). The suit debuted in
+  *Spider-Man/Deadpool* #8 (August 2016); exact issue and page of this panel: TODO. Found on a
+  ComicVine forum thread:
+  <https://comicvine.gamespot.com/forums/battles-7/spider-man-new-suit-vs-black-panther-and-wolverine-1813819/>.
+  Marvel's, not mine; used only for this class project.
+- `Textures/Credits/darkspiderman.jpeg` - "Stealth Suit" Spider-Man fan art by **Glen Canlas**
+  (signed on the right side of the picture). Used without permission for this class project only.
 - `Textures/Credits/dark_spider_lineup.png` (shown in the credits) - put together by
   `build_dark_spider.py` from my sheet and logo.
 - `Textures/Credits/` - pictures shown during the credits (any .png, .jpg or .jpeg dropped in here is shown).
