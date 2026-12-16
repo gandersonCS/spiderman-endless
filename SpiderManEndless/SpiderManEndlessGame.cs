@@ -186,9 +186,6 @@ public class SpiderManEndlessGame : Game
         _uiInput.Update(gameTime.ElapsedGameTime);
         InputGlyphs.Update(_input);     // keys or gamepad buttons in the prompts, whichever was touched last
 
-        // Debug mode: F12 saves a screenshot (at the end of this frame's Draw)
-        if (_settings.Game.DebugMode && _input.WasKeyPressed(Microsoft.Xna.Framework.Input.Keys.F12))
-            _screenshotRequested = true;
 
         // the Options menu changed the screen mode
         if (_settings.Game.ScreenMode != _appliedScreenMode)
@@ -214,40 +211,7 @@ public class SpiderManEndlessGame : Game
 
         base.Draw(gameTime);    // The real drawing happens inside the LayerStack component
 
-        if (_screenshotRequested)
-        {
-            _screenshotRequested = false;
-            SaveScreenshot();
-        }
     }
 
-    private bool _screenshotRequested;
 
-    /// <summary>
-    /// Saves what's on screen as a PNG in a Screenshots folder next to the game (Debug mode, F12),
-    /// for showing changes off without a capture tool
-    /// </summary>
-    private void SaveScreenshot()
-    {
-        try
-        {
-            int width = GraphicsDevice.PresentationParameters.BackBufferWidth;
-            int height = GraphicsDevice.PresentationParameters.BackBufferHeight;
-            var pixels = new Color[width * height];
-            GraphicsDevice.GetBackBufferData(pixels);
-            for (int i = 0; i < pixels.Length; i++)
-                pixels[i].A = 255;      // (the back buffer's alpha isn't meant to be seen)
-            using var texture = new Texture2D(GraphicsDevice, width, height);
-            texture.SetData(pixels);
-            string folder = System.IO.Path.Combine(AppContext.BaseDirectory, "Screenshots");
-            System.IO.Directory.CreateDirectory(folder);
-            string path = System.IO.Path.Combine(folder, $"shot_{DateTime.Now:yyyyMMdd_HHmmss_fff}.png");
-            using var file = System.IO.File.Create(path);
-            texture.SaveAsPng(file, width, height);
-        }
-        catch (Exception)
-        {
-            // (a screenshot is never worth crashing the game over)
-        }
-    }
 }

@@ -51,7 +51,8 @@ public static class Costumes
 
     public static readonly Costume Symbiote = new(
         "symbiote", "Symbiote Suit", "Spider-Man 3 Directed By Sam Raimi #252 (2007)", 2000,
-        "Textures/spiderman_symbiote", "Textures/suit_symbiote");
+        "Textures/spiderman_symbiote", "Textures/suit_symbiote",
+        WebColor: new Color(22, 22, 28));       // black webs (a hair off pure black so they still read at night)
 
     public static readonly Costume IronSpider = new(
         "iron_spider", "Iron Spider Suit", "The Amazing Spider-Man #529 (2006)", 2500,

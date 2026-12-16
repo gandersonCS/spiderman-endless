@@ -26,7 +26,6 @@ public partial class WorldView
 
     private static readonly Color PowerupGlow = new(60, 110, 255);
     private static readonly Color PowerupShieldColor = new(120, 200, 255);
-    private static readonly Color WebColor = new(240, 240, 250);
     private static readonly Color MagnetColor = new(70, 150, 255);
     private static readonly Color TimerBack = new(20, 20, 40);
 
@@ -209,7 +208,7 @@ public partial class WorldView
         }
     }
 
-    /// <summary>The Web Shooters' webs: a white blob with a streak behind it</summary>
+    /// <summary>The Web Shooters' webs: a blob with a streak behind it, in his suit's web colour</summary>
     private void DrawWebs(Camera2D camera, RooftopTrack track)
     {
         var webs = _session.World.Powerups.Webs;
@@ -222,11 +221,11 @@ public partial class WorldView
             var at = new Vector2((float)(web.X - track.ScrollX), web.Y);
             var velocity = new Vector2(web.VelocityX, web.VelocityY);
             var back = velocity.LengthSquared() > 1 ? Vector2.Normalize(velocity) : Vector2.UnitX;
-            DrawLine(at - back * 18, at, WebColor * 0.6f, 2f);
+            DrawLine(at - back * 18, at, _webColor * 0.6f, 2f);
             if (_essenceArt != null)
             {
                 var disc = _essenceArt.Disc;
-                SpriteBatch.Draw(disc, at, null, WebColor, 0, new Vector2(disc.Width / 2f, disc.Height / 2f),
+                SpriteBatch.Draw(disc, at, null, _webColor, 0, new Vector2(disc.Width / 2f, disc.Height / 2f),
                     5f / (disc.Width / 2f), SpriteEffects.None, 0);
             }
         }
