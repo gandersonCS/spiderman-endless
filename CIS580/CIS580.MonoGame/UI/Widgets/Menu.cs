@@ -209,10 +209,20 @@ public sealed class Menu
             var color = !item.IsEnabled ? theme.DisabledColor
                 : Color.Lerp(theme.TextColor, theme.SelectedColor, item.SelectionFade);
             float scale = 1 + pulse * 0.05f * item.SelectionFade;
-            var origin = new Vector2(font.MeasureString(text).X / 2, font.LineSpacing / 2f);
-
-            spriteBatch.DrawString(font, text, position, color * transition.Alpha, 0, origin, scale,
-                SpriteEffects.None, 0);
+            Vector2 origin;
+            if (IconText.Available && text.Contains('{'))
+            {
+                // a row with button pictures in it (see IconText), centered the same way
+                float width = IconText.Measure(font, text, scale);
+                origin = new Vector2(width / scale / 2, font.LineSpacing / 2f);
+                IconText.Draw(spriteBatch, font, text, position - origin * scale, scale, color * transition.Alpha);
+            }
+            else
+            {
+                origin = new Vector2(font.MeasureString(text).X / 2, font.LineSpacing / 2f);
+                spriteBatch.DrawString(font, text, position, color * transition.Alpha, 0, origin, scale,
+                    SpriteEffects.None, 0);
+            }
 
             // the clickable area: the item's whole row, a little wider than its text
             float clickWidth = Math.Max(origin.X * 2, 120) + 40;

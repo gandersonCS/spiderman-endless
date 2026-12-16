@@ -74,4 +74,10 @@ public sealed class GameSettings
     /// Whether gamepads vibrate
     /// </summary>
     public bool Vibration { get; set; } = true;
+
+    /// <summary>
+    /// The testing keys during a run: 1-7 jump to a stage (Shift: with its boss), 8 the next
+    /// stage, 9 the boss now, 0 a free get-up after dying. Off for players
+    /// </summary>
+    public bool DebugMode { get; set; }
 }

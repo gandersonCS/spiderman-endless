@@ -1172,6 +1172,89 @@ public partial class WorldView
     /// The combo counter under the essence count, with a bar showing how long is left to keep it
     /// going. Drawn in the text batch (linear sampling)
     /// </summary>
+    // ---- how-to-beat-him hints ----
+
+    /// <summary>
+    /// The first few of each tricky soldier in a run get a little tag over his head with the keys
+    /// that beat him, so the first one isn't a mystery death: a shielded soldier shows jump then
+    /// attack (come down on him with a dive kick), an Oscorp guard shows attack (jab him before
+    /// his punch lands). After that the player knows, and the tags stop
+    /// </summary>
+    private const int HintsPerKind = 3;
+
+    private readonly HashSet<int> _hintedShielded = new();
+    private readonly HashSet<int> _hintedPunchers = new();
+    private HazardField _hintHazards;       // a new run's soldiers count from 0 again
+
+    private void DrawEnemyHints(HazardField hazards, RooftopTrack track)
+    {
+        if (_hazardSprites?.Keys is not KeyIcons keys || _session.World.Runner.State == RunnerState.Dead)
+            return;
+        if (_hintHazards != hazards)
+        {
+            // only forget which soldiers they were: how many he's been shown carries over
+            _hintHazards = hazards;
+            _shieldedHintIds.Clear();
+            _puncherHintIds.Clear();
+        }
+
+        double runnerX = track.RunnerTrackX;
+        foreach (var enemy in hazards.Enemies)
+        {
+            if (enemy.IsKnocked || enemy.Kind != EnemyKind.Rooftop)
+                continue;
+            string hint;
+            if (enemy.IsShielded)
+                hint = Hinted(_hintedShielded, _shieldedHintIds, enemy.Id) ? "{JUMP} then {ATTACK}" : null;
+            else if (enemy.IsPuncher)
+                hint = Hinted(_hintedPunchers, _puncherHintIds, enemy.Id) ? "{ATTACK} first!" : null;
+            else
+                continue;
+            if (hint == null)
+                continue;
+
+            // only while he's coming up ahead; fades in from the edge and out as he gets close
+            double ahead = enemy.X - runnerX;
+            if (ahead < 30 || ahead > World.Width)
+                continue;
+            float fadeIn = Math.Clamp((float)(World.Width - 20 - (enemy.X - track.ScrollX)) / 80f, 0, 1);
+            float fadeOut = Math.Clamp((float)(ahead - 30) / 70f, 0, 1);
+            float alpha = fadeIn * fadeOut;
+            if (alpha <= 0)
+                continue;
+
+            const float scale = 0.42f;
+            float width = keys.Measure(_font, hint, scale);
+            float height = _font.LineSpacing * scale;
+            float bob = MathF.Sin(_clock * 4 + enemy.Id) * 2;
+            var center = new Vector2(MathF.Round((float)(enemy.X - track.ScrollX)), enemy.Y - Enemy.BodyHeight - 24 + bob);
+            var pill = new RectangleF(center.X - width / 2 - 8, center.Y - height / 2 - 4, width + 16, height + 8);
+            Fill(pill, Color.Black * (0.7f * alpha));
+            Fill(new RectangleF(pill.X, pill.Y + pill.Height - 2, pill.Width, 2),
+                (enemy.IsShielded ? new Color(255, 200, 40) : new Color(255, 120, 100)) * alpha);
+            // a little pointer down at him
+            Fill(new RectangleF(center.X - 3, pill.Y + pill.Height, 6, 3), Color.Black * (0.7f * alpha));
+            keys.DrawLine(SpriteBatch, _font, hint, new Vector2(center.X - width / 2, center.Y - height / 2), scale,
+                Color.White * alpha);
+        }
+    }
+
+    // soldiers in this run that got a tag (so a tagged one keeps it until he's gone)
+    private readonly HashSet<int> _shieldedHintIds = new();
+    private readonly HashSet<int> _puncherHintIds = new();
+
+    /// <summary>True if this soldier gets a tag: he already has one, or there are tags left for his kind</summary>
+    private static bool Hinted(HashSet<int> shownEver, HashSet<int> thisRun, int id)
+    {
+        if (thisRun.Contains(id))
+            return true;
+        if (shownEver.Count >= HintsPerKind)
+            return false;
+        thisRun.Add(id);
+        shownEver.Add(shownEver.Count);     // (just counts: ids repeat between runs)
+        return true;
+    }
+
     private void DrawCombo(HazardField hazards)
     {
         if (hazards.ComboMultiplier < 2 || hazards.ComboSecondsLeft <= 0)

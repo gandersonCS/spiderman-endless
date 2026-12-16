@@ -241,11 +241,12 @@ public partial class WorldView
             return;
 
         // mash it! (slamming in as he leaps up, then flashing), and a bar for the time left
-        const string prompt = "MASH ATTACK!";
+        // (the attack button as a picture: the player's key, or their gamepad's button)
+        const string prompt = "MASH {ATTACK}!";
         if (boss.FinisherHitting)
         {
             float flash = (int)(_clock * 8) % 2 == 0 ? 1 : 0.55f;
-            DrawOutlined(prompt, new Vector2(World.Width / 2f, 352), _font.MeasureString(prompt) / 2, Color.White * flash, 0.7f);
+            DrawOutlinedWithIcons(prompt, new Vector2(World.Width / 2f, 352), Color.White * flash, 0.7f);
             float left = boss.FinisherSecondsLeft / BossFight.FinisherSeconds;
             var bar = new RectangleF(World.Width / 2f - 110, 374, 220, 8);
             Fill(new RectangleF(bar.X - 2, bar.Y - 2, bar.Width + 4, bar.Height + 4), Color.Black * 0.7f);
@@ -255,7 +256,7 @@ public partial class WorldView
         {
             float t = _clock - _finisherStart;
             float slam = 1 + 0.5f * MathF.Max(0, 1 - t / 0.2f);
-            DrawOutlined(prompt, new Vector2(World.Width / 2f, 352), _font.MeasureString(prompt) / 2, new Color(255, 225, 60), 0.8f * slam);
+            DrawOutlinedWithIcons(prompt, new Vector2(World.Width / 2f, 352), new Color(255, 225, 60), 0.8f * slam);
         }
     }
 
@@ -1582,11 +1583,11 @@ public partial class WorldView
         float scale = big ? 0.62f : 0.42f;
         var center = big ? new Vector2(World.Width / 2f, 96) : new Vector2(World.Width - 120, 24);
         float pop = big && t < 0.2f ? 1 + 0.6f * (1 - t / 0.2f) : 1;
-        const string text = "WEB CLIMB:  HOLD JUMP";
-        var size = _font.MeasureString(text) * scale * pop;
+        const string text = "WEB CLIMB:  HOLD {JUMP}";
+        var size = new Vector2(MeasureWithIcons(text, scale * pop), _font.LineSpacing * scale * pop);
         Fill(new RectangleF(center.X - size.X / 2 - 34, center.Y - size.Y / 2 - 4, size.X + 46, size.Y + 8), Color.Black * 0.6f);
         Fill(new RectangleF(center.X - size.X / 2 - 34, center.Y - size.Y / 2 - 4, 3, size.Y + 8), ElectricYellow);
-        DrawOutlined(text, center + new Vector2(8, 0), _font.MeasureString(text) / 2, Color.White, scale * pop);
+        DrawOutlinedWithIcons(text, center + new Vector2(8, 0), Color.White, scale * pop);
         // an arrow going up a strand of web, bobbing
         var strand = new Vector2(center.X - size.X / 2 - 18, center.Y);
         DrawLine(strand + new Vector2(0, 10), strand + new Vector2(0, -12), RopeColor, 1.5f);
@@ -1594,4 +1595,46 @@ public partial class WorldView
         DrawLine(strand + new Vector2(-6, 2 + bob), strand + new Vector2(0, -5 + bob), ElectricYellow, 2.5f);
         DrawLine(strand + new Vector2(6, 2 + bob), strand + new Vector2(0, -5 + bob), ElectricYellow, 2.5f);
     }
+
+    // ---- outlined text with {CONTROL} button pictures in it ----
+
+    /// <summary>How wide <see cref="DrawOutlinedWithIcons"/> draws a line</summary>
+    private float MeasureWithIcons(string text, float scale)
+        => _hazardSprites?.Keys is KeyIcons keys ? keys.Measure(_font, text, scale) : _font.MeasureString(StripTokens(text)).X * scale;
+
+    /// <summary>
+    /// A line of outlined text centered on a point, with each {CONTROL} drawn as the player's
+    /// button for it (see KeyIcons): the words keep their outline, the buttons sit between them
+    /// </summary>
+    private void DrawOutlinedWithIcons(string text, Vector2 center, Color color, float scale)
+    {
+        if (_hazardSprites?.Keys is not KeyIcons keys)
+        {
+            string plain = StripTokens(text);
+            DrawOutlined(plain, center, _font.MeasureString(plain) / 2, color, scale);
+            return;
+        }
+        float x = center.X - keys.Measure(_font, text, scale) / 2;
+        float top = center.Y - _font.LineSpacing * scale / 2;
+        int i = 0;
+        while (i < text.Length)
+        {
+            int open = text.IndexOf('{', i);
+            int close = open < 0 ? -1 : text.IndexOf('}', open);
+            string words = open < 0 || close < 0 ? text[i..] : text[i..open];
+            if (words.Length > 0)
+            {
+                DrawOutlined(words, new Vector2(MathF.Round(x), MathF.Round(top)), Vector2.Zero, color, scale);
+                x += _font.MeasureString(words).X * scale;
+            }
+            if (open < 0 || close < 0)
+                break;
+            string button = text[open..(close + 1)];
+            x += keys.DrawLine(SpriteBatch, _font, button, new Vector2(MathF.Round(x), MathF.Round(top)), scale,
+                Color.White * (color.A / 255f));
+            i = close + 1;
+        }
+    }
+
+    private static string StripTokens(string text) => text.Replace("{", "").Replace("}", "");
 }

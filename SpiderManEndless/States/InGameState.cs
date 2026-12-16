@@ -11,6 +11,7 @@ using CIS580.Input;
 using CIS580.Simulation;
 using SpiderManEndless.Audio;
 using SpiderManEndless.Feedback;
+using SpiderManEndless.Input;
 using SpiderManEndless.Settings;
 using SpiderManEndless.Simulation;
 using SpiderManEndless.UI;
@@ -71,6 +72,22 @@ public sealed class InGameState : AppState, ILoadable
         Keys.NumPad0, Keys.NumPad1, Keys.NumPad2, Keys.NumPad3, Keys.NumPad4, Keys.NumPad5, Keys.NumPad6, Keys.NumPad7, Keys.NumPad8,
         Keys.NumPad9,
     };
+
+    /// <summary>True while Debug mode is on in Options (the testing keys work)</summary>
+    private bool DebugMode => _settings?.DebugMode == true;
+
+    /// <summary>The death screen's retry: R on the keyboard, Y on any gamepad</summary>
+    private bool RetryPressed()
+    {
+        if (Input.WasKeyPressed(InputGlyphs.RetryKey))
+            return true;
+        for (int i = 0; i < InputState.MaxGamePads; i++)
+        {
+            if (Input.WasButtonPressed(InputGlyphs.RetryButton, i))
+                return true;
+        }
+        return false;
+    }
 
     private bool DebugPressed(int number) => Input.WasKeyPressed(DebugKeys[number]) || Input.WasKeyPressed(DebugPadKeys[number]);
     private readonly HitStop _hitStop = new();
@@ -407,8 +424,9 @@ public sealed class InGameState : AppState, ILoadable
 
         // debug keys for testing stages: 1-7 head into that stage now (with the normal
         // transition; hold Shift to have its boss waiting there), 8 into whatever stage was
-        // coming next, 9 brings this stage's boss in right now
-        if (IsTop)
+        // coming next, 9 brings this stage's boss in right now. Only with Debug mode on (in
+        // Options), so a stray number key can't skip a player's stage or summon a boss
+        if (IsTop && DebugMode)
         {
             bool shift = Input.IsKeyDown(Keys.LeftShift) || Input.IsKeyDown(Keys.RightShift);
             for (int i = 0; i < 7; i++)
@@ -446,8 +464,8 @@ public sealed class InGameState : AppState, ILoadable
                 return;
             }
 
-            // R: straight back in, from the start
-            if (Input.WasKeyPressed(Keys.R))
+            // R (Y on a gamepad): straight back in, from the start
+            if (RetryPressed())
             {
                 Retry();
                 return;
@@ -456,7 +474,13 @@ public sealed class InGameState : AppState, ILoadable
             bool asked = ClickedOn(_worldView.ContinueButton)
                          || _players.Any(p => p.Input.WasPressed(nameof(GameAction.Jump), Input));
             if (asked && canContinue && world.Runner.CanContinueNow)
-                OpenContinuePrompt();
+            {
+                // a free get-up (the campaign's) has nothing to confirm: straight back up
+                if (world.NextContinueCost == 0)
+                    _continueConfirmed = true;
+                else
+                    OpenContinuePrompt();
+            }
         }
 
         foreach (var player in _players)

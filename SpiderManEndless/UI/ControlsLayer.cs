@@ -100,7 +100,8 @@ public class ControlsLayer : MenuLayer
             get
             {
                 var bindings = _owner._scheme.GetBindings(_control);
-                string inputs = bindings.Count > 0 ? string.Join(", ", bindings.Select(b => b.DisplayName)) : "(none)";
+                // each binding as its picture (a keycap with its name, for keys without one)
+                string inputs = bindings.Count > 0 ? string.Join("  ", bindings.Select(Views.KeyIcons.TokenFor)) : "(none)";
                 return $"{ControlName(_control)}: {inputs}";
             }
         }

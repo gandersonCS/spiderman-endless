@@ -28,6 +28,7 @@ public sealed class ChapterClearedLayer : Layer
     private readonly Action _onContinue;
     private readonly Action _onReplay;
     private SpriteFont _caps;
+    private SpiderManEndless.Views.KeyIcons _keys;
     private SpriteFont _text;
     private Texture2D _suitPortrait;
     private Costume _suit;
@@ -73,7 +74,8 @@ public sealed class ChapterClearedLayer : Layer
             Finish(_onContinue);
             return;
         }
-        if (Input.WasKeyPressed(Microsoft.Xna.Framework.Input.Keys.R))
+        // R, or Y on a gamepad (it used to be keyboard only, so a gamepad player couldn't replay)
+        if (Input.WasKeyPressed(SpiderManEndless.Input.InputGlyphs.RetryKey) || RetryButtonPressed())
         {
             Finish(_onReplay);
             return;
@@ -87,6 +89,16 @@ public sealed class ChapterClearedLayer : Layer
             if (Input.WasLeftClicked)
                 Finish(_continueButton.Contains(mouse) ? _onContinue : _onReplay);
         }
+    }
+
+    private bool RetryButtonPressed()
+    {
+        for (int i = 0; i < CIS580.Input.InputState.MaxGamePads; i++)
+        {
+            if (Input.WasButtonPressed(SpiderManEndless.Input.InputGlyphs.RetryButton, i))
+                return true;
+        }
+        return false;
     }
 
     private void Finish(Action then)
@@ -162,8 +174,8 @@ public sealed class ChapterClearedLayer : Layer
         _continueButton = new Rectangle(panel.Center.X + 10, panel.Bottom - 62, 200, 42);
         _replayButton = new Rectangle(panel.Center.X - 210, panel.Bottom - 62, 200, 42);
         bool ready = _time >= 1.0f;
-        Button(_continueButton, "CONTINUE", ready && _continueButton.Contains(mouse), alpha * (ready ? 1 : 0.5f));
-        Button(_replayButton, "PLAY AGAIN (R)", ready && _replayButton.Contains(mouse), alpha * (ready ? 1 : 0.5f));
+        Button(_continueButton, "CONTINUE  {CONFIRM}", ready && _continueButton.Contains(mouse), alpha * (ready ? 1 : 0.5f));
+        Button(_replayButton, "PLAY AGAIN  {RETRY}", ready && _replayButton.Contains(mouse), alpha * (ready ? 1 : 0.5f));
 
         SpriteBatch.End();
     }
@@ -176,10 +188,11 @@ public sealed class ChapterClearedLayer : Layer
         Fill(new Rectangle(area.X, area.Bottom - 2, area.Width, 2), edge);
         Fill(new Rectangle(area.X, area.Y, 2, area.Height), edge);
         Fill(new Rectangle(area.Right - 2, area.Y, 2, area.Height), edge);
-        var size = _caps.MeasureString(label) * 0.5f;
-        SpriteBatch.DrawString(_caps, label, new Vector2(MathF.Round(area.Center.X - size.X / 2),
-            TextLayout.CenteredTop(_caps, label, area.Center.Y, 0.5f)), Color.White * alpha, 0, Vector2.Zero, 0.5f,
-            SpriteEffects.None, 0);
+        // (with its button as a picture: the player's key, or their gamepad's button)
+        _keys ??= new SpiderManEndless.Views.KeyIcons(Game.Content);
+        float width = _keys.Measure(_caps, label, 0.5f);
+        _keys.DrawLine(SpriteBatch, _caps, label, new Vector2(MathF.Round(area.Center.X - width / 2),
+            TextLayout.CenteredTop(_caps, "CONTINUE", area.Center.Y, 0.5f)), 0.5f, Color.White * alpha);
     }
 
     private void Caps(string text, Vector2 at, float scale, Color color, bool centered)

@@ -73,6 +73,7 @@ public sealed class CreditsLayer : Layer
     private readonly string _continueText;
     private readonly string _menuText;
 
+    private KeyIcons _keys;     // the scroll hint's buttons
     private SpriteFont _font;
     private SpriteFont _titleFont;
     private Texture2D _webnet;           // his web net (Textures/webnet.png), shot over each boss in the ending
@@ -112,6 +113,7 @@ public sealed class CreditsLayer : Layer
         Transition.OffDuration = TimeSpan.FromSeconds(0.5);
         var content = Game.Content;
         _font = content.Load<SpriteFont>("Fonts/gamefont");
+        _keys = new KeyIcons(content);
         _titleFont = content.Load<SpriteFont>("Fonts/titlefont");
         try
         {
@@ -575,11 +577,14 @@ public sealed class CreditsLayer : Layer
         Fill(new RectangleF(ScreenWidth - 8, 20 + (ScreenHeight - 120) * progress, 3, 60), Dim * (0.5f * alpha));
         if (!_manual && _time < 8)
         {
-            const string hint = "Mouse wheel / Up / Down: scroll at your own pace     Hold Space: faster";
+            // (with the buttons drawn: the keyboard's, or the gamepad's if that's what's in use)
+            string hint = SpiderManEndless.Input.InputGlyphs.UsingGamePad
+                ? "{PAD_DPAD} scroll at your own pace     hold {PAD_A} faster"
+                : "Mouse wheel / {UP} {DOWN} scroll at your own pace     hold {SPACE} faster";
             float hintAlpha = Math.Clamp(MathF.Min(_time - 0.5f, 8 - _time), 0f, 1f);
-            var hintSize = _font.MeasureString(hint) * 0.32f;
-            SpriteBatch.DrawString(_font, hint, new Vector2(center - hintSize.X / 2, 8), Dim * (alpha * hintAlpha), 0,
-                Vector2.Zero, 0.32f, SpriteEffects.None, 0);
+            float hintWidth = _keys.Measure(_font, hint, 0.32f);
+            _keys.DrawLine(SpriteBatch, _font, hint, new Vector2(MathF.Round(center - hintWidth / 2), 8), 0.32f,
+                Dim * (alpha * hintAlpha));
         }
         SpriteBatch.End();
     }

@@ -16,7 +16,8 @@ only for this class project. It isn't for sale and isn't meant to be published o
 - **MonoGame 3.8** (DesktopGL) - game framework. <https://monogame.net>, Microsoft Public License (Ms-PL).
 - **.NET 9** - Microsoft. <https://dotnet.microsoft.com>
 - **AI assistance** - Claude (Anthropic) was used to help write and edit parts of the code and
-  comments, and wrote the sound-synthesis scripts listed under Sound effects. <https://claude.ai>
+  comments, and wrote the one-off scripts used to cut, recolor and pack some of the art and to synthesize and
+  process some of the sound effects (noted below; the scripts aren't part of the project). <https://claude.ai>
 
 ## Art
 
@@ -62,13 +63,12 @@ only for this class project. It isn't for sale and isn't meant to be published o
   lenses, motion trails turned silver, and a small white spider logo hand-placed on the chest of every
   frame the game draws). Same source as `spiderman.png`.
 - `Textures/spiderman_ironspider.png` - Iron Spider Suit costume. A recolor of `spiderman.png` in
-  my red-and-gold palette, built by `Textures/Originals/recolor_ironspider.py`: one red suit with gold
+  my red-and-gold palette (recolored with a script): one red suit with gold
   only on the eyes, the spider symbol (its top legs are the shoulder pads, on his chest or back
   depending on which side faces us), a cuff at each wrist and the boots. Every gold spot is placed by
-  hand per frame in `ironspider_emblems.json`. Same source as `spiderman.png`.
+  hand per frame. Same source as `spiderman.png`.
 - `Textures/spiderman_ironspider_arms.png` - Iron Spider's gold spider arms, drawn behind him on the
-  attack frames (one padded cell per frame, see `Views/SpiderArms.cs`). Made by
-  `Textures/Originals/ironspider_arms.py`.
+  attack frames (one padded cell per frame, see `Views/SpiderArms.cs`). Made with a script.
 
 - `Textures/suit_classic.png`, `Textures/suit_symbiote.png` and `Textures/suit_ironspider.png` - costume card artwork shown in the
   Closet's Outfits screen, cropped and scaled down from fan art:
@@ -82,10 +82,9 @@ only for this class project. It isn't for sale and isn't meant to be published o
     <https://www.reddit.com/r/Spiderman/comments/1fqrr55/oc_iron_spider_drawing/>.
   Used without permission for this class project only.
 
-- The boss-reward suits and Peter Parker - recolors of `spiderman.png` (same frame layout), all built by
-  `Textures/Originals/recolor_suits.py` from the same hand-placed per-frame marks as Iron Spider
-  (`ironspider_emblems.json`; `suit_regions.py` turns them into eyes, head, torso, forearms, hands,
-  boots and knees). Same source as `spiderman.png`:
+- The boss-reward suits and Peter Parker - recolors of `spiderman.png` (same frame layout), all recolored
+  with a script from the same hand-placed per-frame marks as Iron Spider (eyes, head, torso,
+  forearms, hands, boots and knees). Same source as `spiderman.png`:
   - `spiderman_armor.png` - Spider-Armor MK I (Rhino's reward): silver plates, black legs and gloves
   - `spiderman_ff.png` - Future Foundation suit (Sandman's): white, black side panels, eyes and spider
   - `spiderman_damaged.png` - Battle Damaged suit (Green Goblin's): scuffed classic suit, mask torn
@@ -101,10 +100,10 @@ only for this class project. It isn't for sale and isn't meant to be published o
   the developer (fan art and official Marvel art). Sources traced by reverse image search on
   December 10, 2026. Used without permission for this class project only:
   - `suit_ultimate.png` - black suit Spider-Man leaping in front of the moon with bats and a
-    graveyard (artist's monogram bottom middle of the original). Artist: TODO (reverse image
-    search only turned up uncredited Pinterest reposts).
+    graveyard (artist's monogram bottom middle of the original). Artist unknown. Found via
+    <https://www.reddit.com/r/Spiderman/comments/1twx6dz/important_questionhow_long_should_spiderman_have/>
   - `suit_ff.png` - Future Foundation Spider-Man fan art, signed on a scroll in the bottom left.
-    Artist: TODO (reverse image search only turned up uncredited Pinterest reposts).
+    Artist unknown. Found via <https://www.pinterest.com/pin/427349452122357606/>
   - `suit_superior.png` - **Humberto Ramos**, his variant cover for *Superior Spider-Man* (2013) #1
     (Marvel). The same figure as the published cover, but the published cover has a city behind
     him, not the crowd of Doc Ock heads, so this is an edited or alternate version of it.
@@ -114,17 +113,19 @@ only for this class project. It isn't for sale and isn't meant to be published o
     cover for *The Amazing Spider-Man* Vol. 2 #525 (Marvel, December 2005; signed "Ringo! / Kesel"),
     where he's in his classic suit. Recolorist unknown.
     <https://marvel.fandom.com/wiki/Amazing_Spider-Man_Vol_2_525>
-  - `suit_damaged.png` - battle damaged Spider-Man cover art, signed "Morales" (probably inker Mark
-    Morales). Source: TODO (reverse image search found no match).
+  - `suit_damaged.png` - battle damaged Spider-Man by **Jim Cheung**, signed "Morales" (probably
+    inker Mark Morales). Found via
+    <https://www.reddit.com/r/Spiderman/comments/giwwyh/battle_damaged_spidey_by_jim_cheung/>
   - `suit_peter.png` - Peter Parker with his camera (comic panel on an orange city backdrop).
-    Source: TODO (reverse image search found no match).
+    Original publication unknown. Found via
+    <https://www.reddit.com/r/Spiderman/comments/1heutst/how_is_peter_parker_as_a_photographer/>
 
 - `Textures/task_force_soldier.png` - the task force soldiers. Cut out of **Open Gunner Hero
   Version 2** by Master484 (credit and license are printed on the sheet), OpenGameArt:
   <https://opengameart.org/content/open-gunner-starter-kit>. License: **CC-BY 3.0**,
   so the credit has to stay. I removed the purple background and packed just the left-facing
   frames I use (run cycle, stand, duck, jump, hurt, aim up/down) into a 64x64 grid,
-  then darkened them (`Textures/Originals/recolor_soldier.py`) so they still read red and blue like
+  then darkened them so they still read red and blue like
   Spider-Man, but murkier and more military.
   The original sheet is kept unedited in `Textures/Originals/open_gunner_hero_v2.png` (not loaded).
 
@@ -141,40 +142,45 @@ only for this class project. It isn't for sale and isn't meant to be published o
   - `sandman_arcade.png` - arcade rip
 
   Sliced, cleaned of their backgrounds, flipped to face left, resized so everyone but Rhino and Venom
-  is about Spider-Man's size, and packed into even cells by `Textures/Originals/build_boss_art.py`,
-  which also writes the frame list and face spots `SpiderManEndless/Views/BossSheets.Generated.cs`.
+  is about Spider-Man's size, and packed into even cells with a script, which also wrote the frame list and face spots in
+  `SpiderManEndless/Views/BossSheets.Generated.cs`.
   The other rips in that folder (Hobgoblin, the GBA Sandman, the arcade Electro and Venom,
   *Lethal Foes* Venom, ripped by Neon Streak) are alternates and aren't used. Marvel property, used without
   permission for this class project only.
-- `Textures/Bosses/rock_pile.png` - the rubble Rhino throws ("Rock_Pile.png"). SOURCE NEEDED.
-- `Textures/Bosses/boss_bar_frame.png` and `boss_bar_fill.png` - the boss health bar. **Made by me**
-  (the originals and Aseprite files are in `Textures/Originals/HealthBar/`). `build_boss_art.py`
-  recolors the fill from blue to red and blanks the "HP" box, where the game draws the boss's face.
+- `Textures/Bosses/rock_pile.png` - the rubble Rhino throws. **Rock Pile** by FunwithPixels,
+  OpenGameArt: <https://opengameart.org/content/rock-pile>. License: **CC-BY 4.0**.
+- `Textures/Bosses/boss_bar_frame.png` and `boss_bar_fill.png` - the boss health bar. **Edited by me** from
+  **Futuristic Health Bar** by **CharlExMachina**, OpenGameArt:
+  <https://opengameart.org/content/futuristic-health-bar> (**CC0**). The originals and my Aseprite
+  files are in `Textures/Originals/HealthBar/`. The same script
+  recolored the fill from blue to red and blanks the "HP" box, where the game draws the boss's face.
 - `Textures/Bosses/electro_beam.png` - Electro's crossing beams. A copy of the Grid's yellow lightning
   sheet (`Textures/Originals/Lightning_Yellow.png`) laid out like `grid_beam.png`, so same source.
 
 - `Textures/spiderman_darkspider.png` - the Dark Spider suit (the final boss, and the costume you win
   for beating him), based on the Dark Suit from *Marvel's Spider-Man* (Insomniac Games, 2018). **Made by
   me**: a recolor of `spiderman.png` (same frame layout), so the same GBA sprites underneath. The red
-  long-legged spider on his chest and back is stamped on every frame (the boss's own frames too) by
-  `Textures/Originals/recolor_suits.py dark`, using the per-frame marks plus `suit_marks_extra.json`.
+  long-legged spider on his chest and back is stamped on every frame (the boss's own frames too) with a
+  script, using the same per-frame marks.
 - `Textures/dark_spider_logo.png` - the final boss's dark spider logo (on his pylons, all over 2099
   during his fight, and in the credits). **Made by me**.
 - `Textures/Bosses/dark_spider.png` - the final boss's frames, cut out of `spiderman_darkspider.png`,
-  flipped to face left and packed by `Textures/Originals/build_dark_spider.py` (which also writes
+  flipped to face left and packed with a script (which also wrote
   `SpiderManEndless/Views/BossSheets.DarkSpider.Generated.cs`). Peter Parker at the end is the
   "Level Entrance" frames of the same sheet.
-- `Textures/suit_darkspider.png` (the Outfits card) - a comic panel of Spider-Man in his black and
-  red "Black Widow" suit, from **Spider-Man/Deadpool** (Marvel, 2016) by Joe Kelly (writer), Ed
+- `Textures/suit_darkspider.png` (the Outfits card) - a comic panel of Spider-Man alone in his
+  black and red "Black Widow" suit (Deadpool isn't in the panel or the game), from the comic series
+  **Spider-Man/Deadpool** (Marvel, 2016) by Joe Kelly (writer), Ed
   McGuinness (pencils), Mark Morales (inks) and Jason Keith (colors). The suit debuted in
-  *Spider-Man/Deadpool* #8 (August 2016); exact issue and page of this panel: TODO. Found on a
+  *Spider-Man/Deadpool* #8 (August 2016) and is the Dark Suit in *Marvel's Spider-Man* (2018),
+  unlocked by finishing Black Cat's stakeouts. The exact issue and page of this panel are unknown. Found on a
   ComicVine forum thread:
   <https://comicvine.gamespot.com/forums/battles-7/spider-man-new-suit-vs-black-panther-and-wolverine-1813819/>.
   Marvel's, not mine; used only for this class project.
 - `Textures/Credits/darkspiderman.jpeg` - "Stealth Suit" Spider-Man fan art by **Glen Canlas**
   (signed on the right side of the picture). Used without permission for this class project only.
-- `Textures/Credits/dark_spider_lineup.png` (shown in the credits) - put together by
-  `build_dark_spider.py` from my sheet and logo.
+- `Textures/Credits/dark_spider_lineup.png` (shown in the credits) - put together with a script
+  from my sheet and logo.
 - `Textures/Credits/` - pictures shown during the credits (any .png, .jpg or .jpeg dropped in here is shown).
 - `Textures/webnet.png` - Spider-Man's web net, shot over each boss in the credits' ending. **Made by me**.
 - `Textures/Bosses/spider_mech.png` - the final boss's spider mech (head, body, and the two halves of a
@@ -224,10 +230,14 @@ Peter's apartment (the main menu) and the campaign's comic book on his desk.
 
 ## Controls icons
 
-- `Textures/Keys/key_space.png`, `key_e.png`, `key_esc.png`, `key_r.png`, `key_a.png` - **Gerald's Keys**:
+- `Textures/Keys/key_*.png` - every key from **Gerald's Keys** (letters, numbers, Shift, Ctrl, Alt,
+  Space, Esc, and the blank keys other keys' names are written on):
   <https://opengameart.org/content/geralds-keys-0>. CC0 (thanks, Gerald!).
 - `Textures/Keys/mouse_left.png` - the left-click half of **Mouse Click Icon**:
   <https://opengameart.org/content/mouse-click-icon>. CC0.
+- `Textures/Keys/pad_*.png` - the gamepad buttons (A, B, X, Y, bumpers, triggers, sticks, d-pad,
+  Back, Start), cut from **Gaming Console Controller [Buttons]** by **zaphgames**:
+  <https://opengameart.org/content/xbox-360-controller-buttons-0>. CC0 (thanks, zaphgames!).
 
 ## Music
 
@@ -280,37 +290,41 @@ loops (procedurally generated, public domain). They still get built but the game
 ### Synthesized by scripts Claude wrote (no samples)
 
 - `Audio/Sfx/WebWhoosh1-4.wav` (swing swoosh), `NimbleJump1-5.wav` (jump) and `WebTension.wav` /
-  `WebTension1-3.wav` (web pulled taut) - `Audio/Sfx_Originals/build_sfx.py` (filtered noise and sine
-  sweeps).
+  `WebTension1-3.wav` (web pulled taut) - filtered noise and sine sweeps.
 - `Audio/Sfx/PumpkinBlast.wav` (pumpkin bomb explosion) and `PylonSlam.wav` (pylon landing) -
-  `Audio/Sfx_Originals/synth_hazard_sfx.py` (sine partials and filtered noise). That script also
-  made the old spider sense sound.
+  sine partials and filtered noise.
 - `Audio/Sfx/SpiderSense.wav` - "Spider-Man Ultimate Spider Sense" from myinstants.com
   (<https://www.myinstants.com/en/instant/spider-man-ultimate-spider-sense-73763/>), trimmed,
   faded out at the end and turned up, as 44.1 kHz mono.
 
-### From other people, processed by `build_sfx.py`
+### From other people, processed by a script
 
 - `Audio/Sfx/PunchLight1-4.wav`, `PunchHeavy1-4.wav` - trimmed and normalized from the
   **37 hits/punches** pack by Independent.nu (Ljudbank), OpenGameArt:
   <https://opengameart.org/content/37-hitspunches>. License: **CC0**.
   Light = hits 10, 11, 14, 17; heavy = hits 23, 28, 31, 22.
 - `Audio/Sfx/EssencePickup.wav` - the main pop of `bubbles-single1.wav`, pitched up a fifth, layered
-  with a high-passed `gem-gather-orig.wav` (the layering was done by `build_sfx.py`).
+  with a high-passed `gem-gather-orig.wav` (layered by a script).
   - `bubbles-single1.wav` from **Bubble Sound Effects** by BMacZero (Brian MacIntosh), OpenGameArt:
     <https://opengameart.org/node/118339>. License: **CC0**.
   - `gem-gather-orig.wav` from **gem collect sfx** by Bobjt, OpenGameArt:
     <https://opengameart.org/content/gem-collect-sfx>. License: **CC0**.
-- `Audio/Sfx/ui_blip.wav` - trimmed from `beep.wav`. Original download: SOURCE NEEDED.
+- `Audio/Sfx/ui_blip.wav` - trimmed from `beep.wav` (a plain 5.4 kHz tone, 0.1 s), supplied by
+  me during development. Where it was downloaded from is unknown.
 - `Audio/Sfx/spiderman-screaming-no.mp3` - Spider-Man's "no!" scream, from *Spider-Man: The
   Animated Series* (1994, Marvel Films / Saban). Downloaded from Myinstants:
   <https://www.myinstants.com/en/instant/spiderman-screaming-no-38073/>.
   Marvel property, used without permission for this class project only.
-  `Audio/Sfx/ScreamFall.wav` is that clip processed by `build_sfx.py` (pitch glide, muffling, fade and
+  `Audio/Sfx/ScreamFall.wav` is that clip processed by a script (pitch glide, muffling, fade and
   a synthetic echo tail).
 - `Audio/Sfx/Missile Takeoff.wav` - Doc Ock's missile lifting off: 15.5 s to 26 s of
-  `295080-07-airplane_take_off-ground_woosh.wav` (the takeoff roar), faded and normalized. SOURCE NEEDED.
-- `Audio/Sfx/Missile Rumble.wav` - under it: 4 s to 11 s of `deep_rumble.mp3`, faded. SOURCE NEEDED.
+  `295080-07-airplane_take_off-ground_woosh.wav` (the takeoff roar), faded and normalized.
+  **Jet airplane take off with strong ground whoosh** by **Soundsnap**, OpenGameArt:
+  <https://opengameart.org/content/jet-airplane-take-off-with-strong-ground-whoosh>.
+  License: **GPL 3.0**.
+- `Audio/Sfx/Missile Rumble.wav` - under it: 4 s to 11 s of `deep_rumble.mp3`, faded.
+  **underwater or space engine rumble** by **gmason**, OpenGameArt:
+  <https://opengameart.org/content/underwater-or-space-engine-rumble>. License: **CC0**.
 - The unedited downloads are kept in `Audio/Sfx_Originals/`.
 
 ### From the starter project
@@ -320,9 +334,7 @@ loops (procedurally generated, public domain). They still get built but the game
 
 ## Stages
 
-Everything a stage looks like is in `Textures/Stages/`, made by
-`Textures/Originals/build_stage_art.py` out of the packs below (unzipped into one folder; the
-script's header says how). New York and VenomWorld reuse the city art above. Where a pack's
+Everything a stage looks like is in `Textures/Stages/`, made with a script out of the packs below. New York and VenomWorld reuse the city art above. Where a pack's
 license wasn't on its page, its use follows the license file that came with it.
 
 - **Free Futuristic City Pixel Art Backgrounds** by CraftPix (`future_day*`, `future_night*`, the
@@ -332,24 +344,30 @@ license wasn't on its page, its use follows the license file that came with it.
   <https://craftpix.net/freebies/free-underwater-world-pixel-art-backgrounds/>
 - **Power Station Free Tileset Pixel Art** by CraftPix (`grid_day*`, `grid_night*`, with the sky
   swapped for `techy-bg.png`): <https://craftpix.net/freebies/power-station-free-tileset-pixel-art/>
-- `techy-tiles-alpha.png` and `techy-bg.png` (the Grid's tiles and sky). Source: TODO.
-- `oscorp1` (the lab's back wall, pipes and chemical channel) is drawn by `build_stage_art.py`.
-- **Factory Asset v.2 - Chemical Lab** (`oscorp2`, `oscorp3`, `oscorp_tank`: the tanks; their
-  liquids turned green in the backdrop).
-  Source: TODO.
+- `techy-tiles-alpha.png` and `techy-bg.png` (the Grid's tiles and sky): **Sci-fi sidescroller
+  background** by **Emcee Flesher**, OpenGameArt:
+  <https://opengameart.org/content/sci-fi-sidescroller-background>. License: **OGA-BY 3.0**.
+- `oscorp1` (the lab's back wall, pipes and chemical channel) is drawn by the script.
+- **Factory Asset v.2 - Chemical Lab** by **Blood_seller** (`oscorp2`, `oscorp3`, `oscorp_tank`:
+  the tanks; their liquids turned green in the backdrop), itch.io, free:
+  <https://blood-seller.itch.io/factory-asset-v2-chemical-lab>
 - **Seoul Subway - Free Mini Pack** v1.0.0 (`subway_tiles`, `subway2`, `subway3`,
   `subway_turnstile`, and `Audio/Sfx/TrainArrive.wav`). Free for commercial use, no attribution
   required (LICENSE.txt in the pack), credited anyway. The tunnel's station wall (`subway2`,
   `subway3`) was laid out by the script from the pack's tiles and icons.
-- `png_bg.png` (the cave tunnel behind the subway, `subway1`) and `cave_texture_nucron.png` (the
-  gravel under the track). Source: TODO. The stalactites (`subway_stalactite`) and
+- `png_bg.png` (the cave tunnel behind the subway, `subway1`): **Cave Background (Horizontal
+  Tiling)** by **Trex0n** (Cal McEachern), OpenGameArt:
+  <https://opengameart.org/content/cave-background-horizontal-tiling>. License: **CC0**.
+- `cave_texture_nucron.png` (the gravel under the track): from **nucron** on itch.io, most likely
+  the **Cave Is Dark** pack: <https://nucron.itch.io/cave-is-dark>. The stalactites (`subway_stalactite`) and
   the rubble they leave (`subway_rubble`) are drawn by the script in the cave's colors.
 - `Textures/Stages/underwater_breakwall.png` - the wall at the end of the subway he breaks through
   into the base under the bay, tiled from `Textures/Originals/UnderwaterWall/underwater_tiles.png`
-  (underwater tiles supplied by the developer, source TODO).
-- Subway train (`subway_train`): `train_engine`, `passenger_car` and `cargo_car` GIFs by
-  fivebrosstopmosyt (first frame of each). Source: TODO.
-- `Water.png` (Water+ tileset). Source: TODO. Not used in the end, kept with the originals.
+  (most likely from **Water+** by **SciGho**, itch.io: <https://ninjikin.itch.io/water>.
+  License: **CC-BY 4.0**).
+- Subway train (`subway_train`): **Sci Fi Train** by **FiveBrosStopMosYT** (first frame of the
+  engine, passenger car and cargo car GIFs), OpenGameArt: <https://opengameart.org/node/121615>.
+  License: **CC-BY 4.0**.
 - Under the Bay's flooded-sewer stone (`underwater_tiles`) and Oscorp's factory floor
   (`oscorp_tiles`, with the hazard stripes drawn by the script) are made from the **Power Station**
   pack's tiles; Oscorp's back wall pipes are its tube objects.
@@ -358,17 +376,19 @@ license wasn't on its page, its use follows the license file that came with it.
   by the script, which also draws the black symbiote tendrils over the buildings. The symbiote task
   force (this game's soldier sprite, tiny and dark) swarms far off in the sky. Its buildings
   (`venom_tiles`) are New York's tileset in dark gray.
-- `Tiny_Slime` pack (`slime.png`, 2 frames): recolored black for the flying goo that replaces
-  VenomWorld's pumpkin bombs (`venom_flying_goo`). Source: TODO.
+- **Tiny Slime** by **gustavoasilveira** (`slime.png`, 2 frames), OpenGameArt:
+  <https://opengameart.org/content/tiny-slime>. License: **CC0**. Recolored black for the flying
+  goo that replaces VenomWorld's pumpkin bombs (`venom_flying_goo`).
 - `Slime` (Individual Sprites) pack: the blob slime with the red eye, recolored black, for the
-  symbiote soldiers' goo bullets (`venom_bullet`). Source: TODO.
+  symbiote soldiers' goo bullets (`venom_bullet`). Most likely **Pixel art animated Slime** by
+  **rvros**, OpenGameArt: <https://opengameart.org/content/pixel-art-animated-slime>. License: **CC0**.
 - **Oscorp Guards** and **Oscorp Guards (Beta)** from Spider-Man (SNES), ripped by **Neon Streak**
   ("Feel free to use, but please give credit"), from The Spriters Resource. The rooftop guards in
   Under the Bay (`oscorp_guard`) and Oscorp Labs (`oscorp_guard_beta`); the original sheets are
   in `Textures/Originals/`, and the script flips them to face left and lines the frames up.
-- `symbiotepod.png` (`venom_pod`, the pods that replace pylons in VenomWorld). Source: TODO.
+- `symbiotepod.png` (`venom_pod`, the pods that replace pylons in VenomWorld). **Made by me.**
 - `slime.png` (`venom_goo`, the symbiote goo covering VenomWorld's roofs and splattered down
-  their walls, recolored black). Source: TODO.
+  their walls, recolored black). **Made by me**, based on one of the CC0 slime sprites above.
 - Recolors of this game's own art, by the script: `venom_soldier` (the task force as symbiotes,
   with the eyes and grin added on every frame), `future_soldier`, `future_tiles`,
   `underwater_tiles`, `future_pylon`, `underwater_pylon`, `grid_pylon`.
@@ -405,13 +425,16 @@ Tutorial) works the same way. The loop starts are in `Audio/GameAudio.cs`.
   "free to use in personal or commercial projects"), its 16 frames halved and put on one sheet.
 - `Textures/Stages/grid_beam.png` - `Textures/Originals/Lightning_Cyan.png` (there's a yellow
   version too, `Lightning_Yellow.png`, for later), turned a quarter so the bolts shoot sideways.
+  **Pixel Lightning** by **Marco L.**, OpenGameArt: <https://opengameart.org/content/pixel-lightning>.
+  License: **CC-BY 4.0**.
 - `Textures/Stages/portal_red.png` - the same portal with its light turned red (the way into VenomWorld).
 - `Textures/Stages/tentacles_symbiote.png`, `tentacles_tech.png` - `Textures/Originals/tentacle4.png`
-  (supplied by the developer, source TODO), recolored black for the symbiote and banded steel-blue
+  (**Tentacle** by **SomeUnusualGames**, OpenGameArt: <https://opengameart.org/content/tentacle>,
+  **CC0**), recolored black for the symbiote and banded steel-blue
   for the robotic 2099 legs.
-- `Textures/Stages/missile.png` - the free missile pack in `Textures/Originals/Missile` (source TODO),
-  stood on end, nose up; 8 frames of its engine lighting.
-  Source: TODO.
+- `Textures/Stages/missile.png` - the free missile pack in `Textures/Originals/Missile`, stood on
+  end, nose up; 8 frames of its engine lighting. **Missile** by **samoliver**, OpenGameArt: <https://opengameart.org/content/missile-0>.
+  License: **CC0** ("No need to credit"), credited anyway.
 - The web zip, the wall breaking and the rest of the cutscenes are drawn in code
   (`Views/WorldView.Cutscene.cs`) with Spider-Man's own frames.
 

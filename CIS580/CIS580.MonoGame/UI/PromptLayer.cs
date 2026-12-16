@@ -64,9 +64,11 @@ public class PromptLayer : Layer
         Transition.OffDuration = Theme.PopupTransition;
 
         // The hints are built from the current bindings, so they stay correct if controls are rebound
-        _hint = _showHints
-            ? $"{Ui.DescribeBindings(UiControl.Confirm)} = {OkText}     {Ui.DescribeBindings(UiControl.Cancel)} = {CancelText}"
-            : null;
+        // (or, if the game draws button pictures, the confirm and cancel buttons as pictures: they
+        // follow the bindings and whichever device is in use by themselves)
+        _hint = !_showHints ? null
+            : IconText.Available ? $"{{CONFIRM}} {OkText}     {{CANCEL}} {CancelText}"
+            : $"{Ui.DescribeBindings(UiControl.Confirm)} = {OkText}     {Ui.DescribeBindings(UiControl.Cancel)} = {CancelText}";
     }
 
     public override void HandleInput(GameTime gameTime)
@@ -125,10 +127,13 @@ public class PromptLayer : Layer
         float buttonHeight = font.LineSpacing + 8;
         float buttonsWidth = buttonWidth * 2 + ButtonGap;
 
-        float hintScale = _hint == null ? 0 : TextLayout.FitScale(font, _hint, maxTextWidth, HintScale);
+        float hintScale = _hint == null ? 0
+            : IconText.Available ? MathF.Min(HintScale, maxTextWidth / MathF.Max(1, IconText.Measure(font, _hint, 1f)))
+            : TextLayout.FitScale(font, _hint, maxTextWidth, HintScale);
         float hintHeight = _hint == null ? 0 : font.LineSpacing * hintScale + 8;
+        float hintWidth = _hint == null ? 0 : HintWidth(font, hintScale);
 
-        float contentWidth = MathF.Max(MathF.Max(messageSize.X, buttonsWidth), _hint == null ? 0 : font.MeasureString(_hint).X * hintScale);
+        float contentWidth = MathF.Max(MathF.Max(messageSize.X, buttonsWidth), hintWidth);
         float contentHeight = messageSize.Y + 16 + buttonHeight + hintHeight;
         var panel = new Rectangle(
             (int)((viewport.Width - contentWidth) / 2 - padding.X), (int)((viewport.Height - contentHeight) / 2 - padding.Y),
@@ -164,13 +169,19 @@ public class PromptLayer : Layer
 
         if (_hint != null)
         {
-            float width = font.MeasureString(_hint).X * hintScale;
-            SpriteBatch.DrawString(font, _hint, new Vector2(MathF.Round(centerX - width / 2), y), Theme.TextColor * (0.75f * alpha),
-                0, Vector2.Zero, hintScale, SpriteEffects.None, 0);
+            var at = new Vector2(MathF.Round(centerX - hintWidth / 2), y);
+            if (IconText.Available)
+                IconText.Draw(SpriteBatch, font, _hint, at, hintScale, Theme.TextColor * (0.75f * alpha));
+            else
+                SpriteBatch.DrawString(font, _hint, at, Theme.TextColor * (0.75f * alpha), 0, Vector2.Zero, hintScale,
+                    SpriteEffects.None, 0);
         }
 
         SpriteBatch.End();
     }
+
+    private float HintWidth(SpriteFont font, float scale)
+        => IconText.Available ? IconText.Measure(font, _hint, scale) : font.MeasureString(_hint).X * scale;
 
     private void DrawButton(Rectangle bounds, string text, bool hovered, float alpha)
     {

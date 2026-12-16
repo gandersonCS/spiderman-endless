@@ -10,8 +10,8 @@ namespace SpiderManEndless.Views;
 
 /// <summary>
 /// Where the frames are on a packed boss sheet: same-sized cells, every frame lined up so his feet
-/// (and the middle of his body) are on <see cref="Anchor"/>. Made by build_boss_art.py (see
-/// BossSheets.Generated.cs); the animations are added like a dictionary
+/// (and the middle of his body) are on <see cref="Anchor"/>. The frame data is in
+/// BossSheets.Generated.cs; the animations are added like a dictionary
 /// </summary>
 public sealed class SheetLayout : IEnumerable<KeyValuePair<string, int[]>>
 {
@@ -128,7 +128,7 @@ public sealed class BossArt
             _sheets[boss] = sheet;
             _silhouettes[boss] = HazardSprites.Silhouette(sheet);
         }
-        // the final boss (his sheet is made from the dark suit's by build_dark_spider.py)
+        // the final boss (his sheet is cut from the dark suit's)
         try
         {
             var dark = content.Load<Texture2D>(BossSheets.DarkSpider.Texture);
@@ -333,7 +333,7 @@ public sealed class BossArt
 
     /// <summary>
     /// The middle of his face in a cell of his idle frame and his hurt frame (sheet pixels), and how
-    /// tall a piece of his face the portrait shows. Set in build_boss_art.py
+    /// tall a piece of his face the portrait shows (from BossSheets.Generated.cs)
     /// </summary>
     public static (Point Idle, Point Hurt, int Height) FaceFor(BossId boss)
     {

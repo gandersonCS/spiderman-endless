@@ -48,7 +48,6 @@ public partial class WorldView : WorldLayer
     private static readonly Color BuildingOutline = new(8, 8, 14);
     private static readonly Color RoofRim = new Color(255, 225, 200) * 0.45f;
     private static readonly Color NewBestColor = new(255, 220, 70);
-    private static readonly Color SavedColor = new(150, 235, 160);
     private static readonly Color NotSavedColor = new(255, 140, 130);
     private static readonly Color CantAffordColor = new(255, 140, 130);
     private static readonly Color ContinueColor = new(120, 215, 255);
@@ -58,7 +57,6 @@ public partial class WorldView : WorldLayer
     // text sizes (scales of the game font), picked so everything is readable at 800x480
     private const float TitleScale = 1.15f;
     private const float DistanceScale = 0.85f;
-    private const float BestScale = 0.6f;
     private const float SummaryScale = 0.55f;
     private const float SmallScale = 0.45f;
     private const float ButtonTextScale = 0.5f;
@@ -627,6 +625,7 @@ public partial class WorldView : WorldLayer
         DrawEssenceIcon(camera, EssenceIconCenter, EssenceIconRadius);
         DrawPowerupHud(camera);
         Rebegin(camera, BlendState.AlphaBlend, SamplerState.LinearClamp);
+        DrawEnemyHints(_session.World.Hazards, track);
         DrawCombo(_session.World.Hazards);
         DrawPopups(track);
         DrawFinisherHud(track);
@@ -636,6 +635,8 @@ public partial class WorldView : WorldLayer
         DrawClimbPrompt(runner);
         DrawBossBar(camera);
         Rebegin(camera, BlendState.AlphaBlend, SamplerState.LinearClamp);
+
+        DrawDebugKeys();
 
         _continueButton = null;
         _menuButton = null;
@@ -652,54 +653,57 @@ public partial class WorldView : WorldLayer
     /// </summary>
     private void DrawEndScreen(Camera2D camera, RooftopTrack track, Runner runner)
     {
+        // Kept short (it used to be ten lines of text): the joke, what got him, how far he got,
+        // one line of results, the two buttons, and one line of keys. Everything else moved into
+        // the buttons (the get-up's cost and how many are left) or only shows when it matters
+        // (a save that failed, not enough essence)
         const float centerX = World.Width / 2;
         float line = _font.LineSpacing;
         var world = _session.World;
         int have = _save?.Data.SpiderEssence ?? 0;
         bool canContinue = _canContinue();
 
-        // work out the panel's height first, so it can be centered on screen
         var record = _runRecord;
         string cause = CauseOfDeath(world.Runner.EndReason);
-        float contentHeight = line * TitleScale + (cause != null ? line * SmallScale : 0) + line * DistanceScale
-                              + (record != null ? line * (BestScale + SummaryScale + SmallScale) : 0)
-                              + 14 + ButtonHeight + 10 + line * SmallScale + 4 + line * SmallScale;
+        float contentHeight = line * TitleScale + (cause != null ? line * SmallScale + 2 : 0) + line * DistanceScale
+                              + (record != null ? line * SummaryScale : 0)
+                              + 12 + ButtonHeight + 8 + line * SmallScale;
         var panel = new RectangleF(centerX - EndPanelWidth / 2, MathF.Round((World.Height - contentHeight) / 2 - EndPanelPadding),
             EndPanelWidth, contentHeight + EndPanelPadding * 2);
 
-        Fill(panel, EndPanelColor * 0.82f);
+        Fill(panel, EndPanelColor * 0.85f);
         Fill(new RectangleF(panel.X, panel.Y, panel.Width, 3), AccentColor);
 
         float y = panel.Y + EndPanelPadding;
         string why = _deathLine ?? DeathLines[0];
         y = DrawTextLine(why, y, Color.White, TitleScale);
         if (cause != null)
-            y = DrawTextLine(cause, y, CauseColor, SmallScale);
+            y = DrawTextLine(cause, y, CauseColor, SmallScale) + 2;
         y = DrawTextLine($"{track.DistanceMeters:0} m", y, Color.White, DistanceScale);
 
         if (record is RunRecord saved)
         {
-            if (saved.NewHighScore)
-                y = DrawTextLine("NEW BEST!", y, NewBestColor, BestScale);
-            else
-                y = DrawTextLine($"Best: {saved.HighScoreMeters} m", y, Color.White * 0.85f, BestScale);
-
-            // e.g. "+12 Spider-Essence (340 total)" with the icon in front
-            string text = $"+{saved.EssenceCollected} Spider-Essence  ({saved.TotalEssence} total)";
-            float textWidth = _font.MeasureString(text).X * SummaryScale;
-            const float iconRadius = 6f, gap = 10f;
-            float startX = centerX - (iconRadius * 2 + gap + textWidth) / 2;
+            // one line: "NEW BEST!" (or the best so far), then what he banked, with the icon
+            string best = saved.NewHighScore ? "NEW BEST!" : $"Best {saved.HighScoreMeters} m";
+            var bestColor = saved.NewHighScore ? NewBestColor : Color.White * 0.8f;
+            string gained = $"+{saved.EssenceCollected}";
+            const float iconRadius = 6f, iconGap = 8f, between = 34f;
+            float bestWidth = _font.MeasureString(best).X * SummaryScale;
+            float gainedWidth = _font.MeasureString(gained).X * SummaryScale;
+            float total = bestWidth + between + iconRadius * 2 + iconGap + gainedWidth;
+            float x = centerX - total / 2;
             float middle = y + line * SummaryScale / 2;
-            DrawCentered(text, new Vector2(startX + iconRadius * 2 + gap + textWidth / 2, middle), Color.White, SummaryScale);
-            DrawEssenceIcon(camera, new Vector2(startX + iconRadius, middle), iconRadius);
+            DrawCentered(best, new Vector2(x + bestWidth / 2, middle), bestColor, SummaryScale);
+            x += bestWidth + between;
+            float iconX = x + iconRadius;
+            x += iconRadius * 2 + iconGap;
+            DrawCentered(gained, new Vector2(x + gainedWidth / 2, middle), Color.White, SummaryScale);
+            DrawEssenceIcon(camera, new Vector2(iconX, middle), iconRadius);
             y += line * SummaryScale;
-
-            y = DrawTextLine(saved.Saved ? "Progress saved" : "Couldn't save progress", y,
-                saved.Saved ? SavedColor : NotSavedColor, SmallScale);
         }
 
-        // the two buttons, side by side
-        y += 14;
+        // the two buttons, side by side (the get-up's cost and how many are left are on its button)
+        y += 12;
         const float buttonGap = 20;
         float left = centerX - (ContinueButtonWidth + buttonGap + MenuButtonWidth) / 2;
         var continueArea = new RectangleF(left, y, ContinueButtonWidth, ButtonHeight);
@@ -707,24 +711,26 @@ public partial class WorldView : WorldLayer
         _continueButton = ToScreen(camera, continueArea);
         _menuButton = ToScreen(camera, menuArea);
 
-        string continueLabel = world.CanContinue ? (world.NextContinueCost == 0 ? "GET BACK UP!  -  FREE" : $"GET BACK UP!  -  {world.NextContinueCost}") : "NO GET-UPS LEFT";
+        string cost = world.NextContinueCost == 0 ? "FREE" : $"{world.NextContinueCost}";
+        string continueLabel = world.CanContinue
+            ? $"GET BACK UP  -  {cost}   ({world.ContinuesLeft} left)"
+            : "NO GET-UPS LEFT";
         DrawButton(continueArea, continueLabel, ContinueColor, canContinue, IsHovered(_continueButton));
         DrawButton(menuArea, Chapter != null ? "CHAPTERS" : "MAIN MENU", Color.White, enabled: true, IsHovered(_menuButton));
-        y += ButtonHeight + 10;
+        y += ButtonHeight + 8;
 
-        // what the keys do, then how many continues are left / why you can't continue
-        string leave = Chapter != null ? "ESC: chapters" : "ESC: main menu";
-        string retry = Chapter != null ? "R: retry chapter" : "R: new run";
-        y = DrawTextLine(canContinue ? $"SPACE / A: get back up      {retry}      {leave}" : $"{retry}      {leave}", y,
-            Color.White * 0.75f, SmallScale);
-        y += 4;
-        if (!world.CanContinue)
-            DrawTextLine("Spidey can't get back up again this run", y, CantAffordColor, SmallScale);
-        else if (_save != null && have < world.NextContinueCost)
-            DrawTextLine($"Not enough Spider-Essence to get back up ({have} / {world.NextContinueCost})", y, CantAffordColor, SmallScale);
+        // one line under them: the keys, or why he can't get back up, or a save that failed
+        // (the keys are drawn as the player's own buttons, keyboard or gamepad, see KeyIcons)
+        string retry = Chapter != null ? "{RETRY} retry chapter" : "{RETRY} new run";
+        string leave = Chapter != null ? "{PAUSE} chapters" : "{PAUSE} menu";
+        if (record is RunRecord { Saved: false })
+            DrawTextLine("Couldn't save progress!", y, NotSavedColor, SmallScale);
+        else if (world.CanContinue && _save != null && have < world.NextContinueCost)
+            DrawIconLine($"Need {world.NextContinueCost} Spider-Essence to get up (you have {have})    {retry}",
+                y, CantAffordColor, SmallScale);
         else
-            DrawTextLine($"{world.ContinuesLeft} of {World.MaxContinues} get-ups left   |   You have {have} Spider-Essence",
-                y, Color.White * 0.8f, SmallScale);
+            DrawIconLine(canContinue ? $"{{JUMP}} get up    {retry}    {leave}" : $"{retry}    {leave}", y,
+                Color.White * 0.75f, SmallScale);
     }
 
     private void DrawButton(RectangleF area, string label, Color textColor, bool enabled, bool hovered)
@@ -770,6 +776,34 @@ public partial class WorldView : WorldLayer
         RunEndReason.Boss => "The boss got you - watch the right edge for his attacks",
         _ => null,
     };
+
+    /// <summary>
+    /// A centered line with {CONTROL} buttons drawn in it (see <see cref="KeyIcons"/>), on a dark
+    /// panel. Plain text if the key pictures aren't loaded
+    /// </summary>
+    private float DrawIconLine(string text, float top, Color color, float scale)
+    {
+        if (_hazardSprites?.Keys is not KeyIcons keys)
+            return DrawTextLine(text.Replace("{", "").Replace("}", ""), top, color, scale);
+        float width = keys.Measure(_font, text, scale);
+        keys.DrawLine(SpriteBatch, _font, text, new Vector2(MathF.Round(World.Width / 2f - width / 2), top), scale, color);
+        return top + _font.LineSpacing * scale;
+    }
+
+    /// <summary>
+    /// With Debug mode on (Options), a reminder of the testing keys along the bottom of the screen
+    /// </summary>
+    private void DrawDebugKeys()
+    {
+        if (Game.Services.GetService<GameSettings>()?.DebugMode != true)
+            return;
+        const string text = "DEBUG   1-7 stage (Shift: + boss)   8 next stage   9 boss now   0 free get-up";
+        const float scale = 0.32f;
+        var size = _font.MeasureString(text) * scale;
+        var at = new Vector2(MathF.Round((World.Width - size.X) / 2), World.Height - size.Y - 4);
+        Fill(new RectangleF(at.X - 6, at.Y - 2, size.X + 12, size.Y + 4), Color.Black * 0.55f);
+        SpriteBatch.DrawString(_font, text, at, new Color(255, 220, 90), 0, Vector2.Zero, scale, SpriteEffects.None, 0);
+    }
 
     private float DrawTextLine(string text, float top, Color color, float scale)
     {
@@ -818,10 +852,13 @@ public partial class WorldView : WorldLayer
         DrawOutlined(text, position, _font.MeasureString(text) / 2, color, scale);
     }
 
+    // (made once: every line of text uses it, and a new array each time was garbage every frame)
+    private static readonly Vector2[] TextOutlineOffsets = { new(-2, 0), new(2, 0), new(0, -2), new(0, 2) };
+
     private void DrawOutlined(string text, Vector2 position, Vector2 origin, Color color, float scale)
     {
         // dark outline so text is readable on any background
-        foreach (var offset in new[] { new Vector2(-2, 0), new Vector2(2, 0), new Vector2(0, -2), new Vector2(0, 2) })
+        foreach (var offset in TextOutlineOffsets)
             SpriteBatch.DrawString(_font, text, position + offset, Color.Black * 0.7f, 0, origin, scale, SpriteEffects.None, 0);
         SpriteBatch.DrawString(_font, text, position, color, 0, origin, scale, SpriteEffects.None, 0);
     }

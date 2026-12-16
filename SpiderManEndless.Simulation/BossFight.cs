@@ -2502,10 +2502,13 @@ public sealed class BossFight
         if (hurt.DistanceTo(x, y) > radius)
             return false;
         float middleY = (hurt.Top + hurt.Bottom) / 2;
-        if (IsOpen || ++_webChips >= WebShotsPerHit)
+        // open: a real hit. Guarded: every WebShotsPerHit-th web gets through anyway, so the web
+        // shooter powerup always does something, but only once in a while (a chip only counts once
+        // he's gone WebChipCooldown without a hit): with the shooters' fire rate, holding attack
+        // used to take a hit off him every 0.7 seconds, half a fight in one powerup
+        bool chipped = !IsOpen && SinceHit >= WebChipCooldown && ++_webChips >= WebShotsPerHit;
+        if (IsOpen || chipped)
         {
-            // open: a real hit. Guarded: every WebShotsPerHit-th web gets through anyway, so the
-            // web shooter powerup always does something
             _webChips = 0;
             TakeHit(track, runner, hazards, essence, events, tick, (hurt.Left + hurt.Right) / 2, middleY);
         }
@@ -2516,6 +2519,9 @@ public sealed class BossFight
 
     /// <summary>Web shots he blocks before one wears him down into a hit</summary>
     public const int WebShotsPerHit = 4;
+
+    /// <summary>Guarded, his blocked webs only start wearing him down this long after his last hit</summary>
+    public const float WebChipCooldown = 3.0f;
 
     /// <summary>Web shots he's blocked since his last hit from one</summary>
     private int _webChips;

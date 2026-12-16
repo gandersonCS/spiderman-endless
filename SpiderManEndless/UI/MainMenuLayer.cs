@@ -297,8 +297,9 @@ public class MainMenuLayer : MenuLayer
 
     private void HandleMenuInput()
     {
-        // debug: F9 unlocks everything, F10 erases the save (asks first)
-        if (Input.WasKeyPressed(Keys.F9) && _save != null)
+        // debug (only with Debug mode on in Options): F9 unlocks everything, F10 erases the save (asks first)
+        bool debug = Game.Services.GetService<GameSettings>()?.DebugMode == true;
+        if (debug && Input.WasKeyPressed(Keys.F9) && _save != null)
         {
             _save.UnlockEverything();
             RefreshUnlocks();
@@ -307,7 +308,7 @@ public class MainMenuLayer : MenuLayer
                 { OkText = "OK", CancelText = "Close" });
             return;
         }
-        if (Input.WasKeyPressed(Keys.F10) && _save != null)
+        if (debug && Input.WasKeyPressed(Keys.F10) && _save != null)
         {
             var prompt = new PromptLayer("DEBUG: erase ALL save data?");
             prompt.Accepted += _ =>
@@ -826,7 +827,7 @@ public class MainMenuLayer : MenuLayer
 
         // the controls, with the keys drawn
         if (_keys != null)
-            _keys.DrawLine(SpriteBatch, _buttonFont, "{SPACE} JUMP / HOLD TO SWING    {E} {CLICK} PUNCH    {ESC} PAUSE",
+            _keys.DrawLine(SpriteBatch, _buttonFont, "{JUMP} JUMP / HOLD TO SWING    {ATTACK} PUNCH    {PAUSE} PAUSE",
                 new Vector2(196, 42), 0.27f, Color.White * (0.85f * alpha));
 
         // Back to Title and Credits, small, top right

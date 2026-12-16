@@ -161,7 +161,8 @@ public sealed class GameSession : ISimulation
         // a boss's finisher: he's up there with the boss, and every press is a hit
         bool finisher = World.Boss?.InFinisher == true;
         // with the Web Shooters on, attack shoots a web instead of punching (the powerups handle it below)
-        bool webShooters = World.Powerups.Active == PowerUpType.WebShooters;
+        // (except with a soldier right in his face: then it's his normal punch, see Powerups.PointBlank)
+        bool webShooters = World.Powerups.Active == PowerUpType.WebShooters && !Powerups.SoldierPointBlank(World);
         bool freeToAct = !cutscene && !bossScene && !finisher;
         var runnerInput = !freeToAct ? default : new RunnerInput(jumpPressed, jumpDown, attackPressed && !webShooters);
         bool wantsContinue = false;

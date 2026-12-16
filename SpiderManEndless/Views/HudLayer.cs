@@ -206,10 +206,11 @@ public class HudLayer : Layer
     /// </summary>
     private void DrawPauseButton(SpriteFont font, Viewport viewport, float alpha)
     {
-        string keys = _players[0].Input.DescribeBindings(StandardControls.Pause);
-        string label = string.IsNullOrEmpty(keys) ? "PAUSE" : $"PAUSE ({keys})";
+        // the button that pauses, as a picture: the player's key, or their gamepad's button
+        _keys ??= new KeyIcons(Game.Content);
+        string label = SpiderManEndless.Input.InputGlyphs.BindingFor("PAUSE") != null ? "PAUSE  {PAUSE}" : "PAUSE";
 
-        var textSize = font.MeasureString(label) * LabelScale;
+        var textSize = new Vector2(_keys.Measure(font, label, LabelScale), font.LineSpacing * LabelScale);
         const float iconWidth = 12, padX = 10, gap = 8;
         float height = MathF.Round(font.LineSpacing * LabelScale) + 4;
         float width = padX + iconWidth + gap + textSize.X + padX;
@@ -228,10 +229,11 @@ public class HudLayer : Layer
         Fill(new Rectangle(bounds.X + (int)padX + 8, barTop, 4, barHeight), Color.White * alpha);
 
         var textPosition = new Vector2(MathF.Round(bounds.X + padX + iconWidth + gap),
-            TextLayout.CenteredTop(font, label, bounds.Center.Y, LabelScale));
-        SpriteBatch.DrawString(font, label, textPosition, Color.White * ((hovered ? 1f : 0.85f) * alpha), 0,
-            Vector2.Zero, LabelScale, SpriteEffects.None, 0);
+            TextLayout.CenteredTop(font, "PAUSE", bounds.Center.Y, LabelScale));
+        _keys.DrawLine(SpriteBatch, font, label, textPosition, LabelScale, Color.White * ((hovered ? 1f : 0.85f) * alpha));
     }
 
     private void Fill(Rectangle area, Color color) => SpriteBatch.Draw(Stack.BlankTexture, area, color);
+
+    private KeyIcons _keys;
 }

@@ -10,8 +10,8 @@ namespace SpiderManEndless.Views;
 /// <see cref="CellHeight"/> cell per attack frame - row 0 = jab, row 1 = upward kick, row 2 =
 /// uppercut (including its landing), row 3 = air kick - with the frame centered in the cell, so the
 /// arms can reach outside the tight frame rectangles. Frames are matched by their spot on the sprite
-/// sheet, so the same overlay works on the menu and in game. Must match
-/// Textures/Originals/ironspider_arms.py.
+/// sheet, so the same overlay works on the menu and in game. The cells here have to match the
+/// layout of spiderman_ironspider_arms.png.
 /// </summary>
 public static class SpiderArms
 {

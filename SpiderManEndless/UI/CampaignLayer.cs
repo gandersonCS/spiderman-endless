@@ -66,6 +66,7 @@ public sealed class CampaignLayer : Layer
     private readonly Action _onBack;
     private readonly int _justCleared;
     private ContentManager _content;
+    private KeyIcons _keys;     // the hint's buttons, keyboard or gamepad (whichever's in use)
     private SaveFile _save;
     private GameAudio _audio;
     private CampaignBook _book;
@@ -141,6 +142,7 @@ public sealed class CampaignLayer : Layer
 
         _ring = _content.Load<Texture2D>("Textures/Menu/node_ring");
         _gem = _content.Load<Texture2D>("Textures/Menu/node_gem");
+        _keys = new KeyIcons(_content);
         _button = _content.Load<Texture2D>("Textures/Menu/ui_button");
         _buttonHover = _content.Load<Texture2D>("Textures/Menu/ui_button_hover");
         _arrow = _content.Load<Texture2D>("Textures/Menu/ui_arrow");
@@ -708,8 +710,17 @@ public sealed class CampaignLayer : Layer
         bool enabled = !open || IsUnlocked(_selected);
         DrawTechButton(_playButton, action, _playButton.Contains(mouse) && enabled, alpha, enabled, flip: false);
 
-        string hint = open ? "LEFT / RIGHT: TURN THE PAGE      ENTER: PLAY      ESC: CLOSE" : "LEFT / RIGHT: CHAPTER      ENTER: OPEN THE BOOK      ESC: BACK";
-        DrawCaps(hint, new Vector2(400, screen.Height - 22), 0.22f, Tech * (0.85f * alpha), centered: true, outline: true);
+        // the buttons as pictures: the player's keys, or their gamepad's buttons (a gamepad's
+        // left and right are both on the d-pad, so it shows once)
+        string turn = SpiderManEndless.Input.InputGlyphs.UsingGamePad ? "{LEFT}" : "{LEFT} {RIGHT}";
+        string hint = open
+            ? $"{turn} TURN THE PAGE      {{CONFIRM}} PLAY      {{CANCEL}} CLOSE"
+            : $"{turn} CHAPTER      {{CONFIRM}} OPEN THE BOOK      {{CANCEL}} BACK";
+        const float hintScale = 0.22f;
+        float hintWidth = _keys.Measure(_caps, hint, hintScale);
+        var hintAt = new Vector2(MathF.Round(400 - hintWidth / 2), MathF.Round(screen.Height - 22 - _caps.LineSpacing * hintScale / 2));
+        _keys.DrawLine(SpriteBatch, _caps, hint, hintAt + new Vector2(1, 1), hintScale, Color.Black * (0.8f * alpha));   // shadow
+        _keys.DrawLine(SpriteBatch, _caps, hint, hintAt, hintScale, Tech * (0.85f * alpha));
     }
 
     private void DrawTechButton(Rectangle area, string label, bool hovered, float alpha, bool enabled, bool flip)
@@ -741,6 +752,8 @@ public sealed class CampaignLayer : Layer
         }
     }
 
+    private static readonly Vector2[] CapsOutline = { new(-1.5f, 0), new(1.5f, 0), new(0, -1.5f), new(0, 1.5f) };
+
     private void DrawCaps(string text, Vector2 at, float scale, Color color, bool centered = false, bool outline = false,
         bool middle = false)
     {
@@ -751,7 +764,7 @@ public sealed class CampaignLayer : Layer
         if (outline)
         {
             var shadow = Color.Black * (color.A / 255f * 0.85f);
-            foreach (var d in new[] { new Vector2(-1.5f, 0), new Vector2(1.5f, 0), new Vector2(0, -1.5f), new Vector2(0, 1.5f) })
+            foreach (var d in CapsOutline)
                 SpriteBatch.DrawString(_caps, text, position + d, shadow, 0, Vector2.Zero, scale, SpriteEffects.None, 0);
         }
         SpriteBatch.DrawString(_caps, text, position, color, 0, Vector2.Zero, scale, SpriteEffects.None, 0);

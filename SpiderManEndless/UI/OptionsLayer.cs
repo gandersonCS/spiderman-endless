@@ -41,7 +41,9 @@ public class OptionsLayer : MenuLayer
             // the game applies the change as soon as it's picked (see SpiderManEndlessGame.ApplyScreenMode)
             .Add(new ChoiceItem<ScreenMode>("Display", Enum.GetValues<ScreenMode>(),
                 () => settings.ScreenMode, value => settings.ScreenMode = value, ScreenModeName))
-            .Add(new ButtonItem("Controls", _ => Open(new ControlsLayer(DimBackground))));
+            .Add(new ButtonItem("Controls", _ => Open(new ControlsLayer(DimBackground))))
+            // the testing keys (see GameSettings.DebugMode); shown on screen during a run while it's on
+            .Add(new ToggleItem("Debug mode", () => settings.DebugMode, value => settings.DebugMode = value));
 
         // wiping the save is only offered from the main menu, not in the middle of a run
         if (!DimBackground)

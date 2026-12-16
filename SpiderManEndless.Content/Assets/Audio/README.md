@@ -22,7 +22,7 @@ Sources and licenses for everything in here are in the top-level `ASSETS.md`.
 | `Sfx/WebWhoosh1-4.wav` | Soft swoosh of the swing, starts as the web connects, louder the longer and faster he swings (synthesized; replaced the louder `AirDash.wav`) |
 | `Sfx/PunchLight1-4.wav` | Combat: an attack connecting |
 | `Sfx/PunchHeavy1-4.wav` | Combat: getting hit / big hits; also the death hit |
-| `Sfx_Originals/` | Unprocessed versions of the sounds above, plus `build_sfx.py`, the script that trimmed, layered and normalized them and synthesized the thwips. Not built into the game |
+| `Sfx_Originals/` | Unprocessed versions of the sounds above, before they were trimmed, layered and normalized. Not built into the game |
 | `Sfx/ui_confirm.wav` | Menu item confirmed (starter placeholder) |
 | `Sfx/ui_back.wav` | Menu back/cancel (starter placeholder) |
 | `Sfx/player_join.wav` | Player joined (starter placeholder) |

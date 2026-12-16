@@ -2861,14 +2861,24 @@ public sealed class HazardField
     internal Powerups Powerups { get; set; }
 
     /// <summary>
-    /// A web from the Web Shooters hit a soldier: he goes down like he got punched (a shielded one
-    /// too: the web goes around his shield)
+    /// A web from the Web Shooters hit a soldier: he goes down like he got punched. A riot shield
+    /// stops webs, though (it flashes, like blocking a jab): shielded soldiers still need a dive
+    /// kick or a swing kick, so the shooters aren't an answer to everything. Returns true if he
+    /// went down
     /// </summary>
-    internal void WebHit(Enemy enemy, EventQueue<GameEvent> events, long tick)
+    internal bool WebHit(Enemy enemy, EventQueue<GameEvent> events, long tick)
     {
         if (enemy.IsKnocked || !_enemies.Contains(enemy))
-            return;
-        Defeat(enemy, events, tick, shieldBroken: enemy.IsShielded, fromRange: true);
+            return false;
+        if (enemy.IsShielded)
+        {
+            var shield = enemy.ShieldedBody;
+            enemy.LastBlockAge = enemy.Age;
+            events.Raise(new AttackBlocked(tick, shield.Left, (shield.Top + shield.Bottom) / 2));
+            return false;
+        }
+        Defeat(enemy, events, tick, fromRange: true);
+        return true;
     }
 
     /// <summary>Ends the run and remembers what did it (unless his shield takes the hit)</summary>

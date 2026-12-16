@@ -130,19 +130,27 @@ namespace SpiderManEndless.Simulation
         // ---- web shooters ----
 
         /// <summary>Least time between webs (mashing the button can't go faster than this)</summary>
-        public const float WebCooldown = 0.22f;
+        public const float WebCooldown = 0.16f;
 
         /// <summary>
         /// The web leaves his hand this long after the press, when the shooting animation thrusts
         /// his arm out (see the "Web Shoot" frames in WorldView)
         /// </summary>
-        public const float WebReleaseSeconds = 0.08f;
+        public const float WebReleaseSeconds = 0.04f;
 
         /// <summary>How long the shooting animation plays</summary>
-        public const float WebShootAnimSeconds = 0.26f;
+        public const float WebShootAnimSeconds = 0.22f;
 
         /// <summary>How fast a web flies (relative to the screen)</summary>
-        public const float WebSpeed = 950f;
+        public const float WebSpeed = 1150f;
+
+        /// <summary>
+        /// A soldier this close ahead of him (body to body) is too close to web: the attack press
+        /// throws his normal punch or kick instead, so the Web Shooters never leave him swinging at
+        /// air with a soldier in his face (the web used to take a moment to leave his hand, and up
+        /// close that moment got him tackled)
+        /// </summary>
+        public const float PointBlank = 95f;
 
         /// <summary>A web hits a soldier when it gets this close to his body</summary>
         public const float WebHitRadius = 14f;
@@ -196,6 +204,27 @@ namespace SpiderManEndless.Simulation
 
         /// <summary>True while the web-shooting animation should play</summary>
         public bool IsShooting => ShootSeconds >= 0 && ShootSeconds < WebShootAnimSeconds;
+
+        /// <summary>
+        /// True if a soldier is right in front of him (see <see cref="PointBlank"/>): with the Web
+        /// Shooters on, an attack press then punches instead of shooting
+        /// </summary>
+        public static bool SoldierPointBlank(World world)
+        {
+            double x = world.Track.RunnerTrackX;
+            float feet = world.Runner.FeetY;
+            foreach (var enemy in world.Hazards.Enemies)
+            {
+                if (enemy.IsKnocked)
+                    continue;
+                double ahead = enemy.X - x;
+                // level with him (their bodies overlap up and down)
+                bool level = enemy.Y - Enemy.BodyHeight < feet && feet - Runner.HandHeight - 10 < enemy.Y;
+                if (level && ahead > -Enemy.BodyHalfWidth && ahead < PointBlank)
+                    return true;
+            }
+            return false;
+        }
 
         /// <summary>True while he has a shield that'll take the next hit</summary>
         public bool HasShield { get; private set; }
@@ -646,7 +675,9 @@ namespace SpiderManEndless.Simulation
                 Enemy hit = null;
                 foreach (var enemy in hazards.Enemies)
                 {
-                    if (!enemy.IsKnocked && enemy.Body.DistanceTo(web.X, web.Y) <= WebHitRadius)
+                    // a shielded one is hit on his shield (it's in front of him)
+                    var body = enemy.IsShielded ? enemy.ShieldedBody : enemy.Body;
+                    if (!enemy.IsKnocked && body.DistanceTo(web.X, web.Y) <= WebHitRadius)
                     {
                         hit = enemy;
                         break;
@@ -655,8 +686,9 @@ namespace SpiderManEndless.Simulation
                 if (hit != null)
                 {
                     _webs.RemoveAt(i--);
-                    hazards.WebHit(hit, events, tick);
-                    events.Raise(new WebShotHit(tick, web.X, web.Y));
+                    // (a riot shield stops it: HazardField raises the block)
+                    if (hazards.WebHit(hit, events, tick))
+                        events.Raise(new WebShotHit(tick, web.X, web.Y));
                     continue;
                 }
 

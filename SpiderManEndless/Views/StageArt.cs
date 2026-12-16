@@ -144,7 +144,7 @@ public sealed class SoldierArt
 
     /// <summary>
     /// An Oscorp guard sheet (oscorp_guard.png, oscorp_guard_beta.png): 112x72 cells, 8 across,
-    /// each frame lined up by its helmet (see guards() in build_stage_art.py). Drawn at 1.1x so
+    /// each frame lined up by its helmet. Drawn at 1.1x so
     /// he's the task force's size. His aim frames are him charging a fire punch
     /// </summary>
     public static SoldierArt Guard(Texture2D texture) => new()
@@ -174,8 +174,8 @@ public sealed class SoldierArt
 /// <see cref="StageProfile"/>.
 /// </summary>
 /// <remarks>
-/// The textures are made by Textures/Originals/build_stage_art.py from the asset packs, in the
-/// same layouts as New York's, so drawing works the same for every stage.
+/// The textures are made from the asset packs (see ASSETS.md) in the same layouts as New York's,
+/// so drawing works the same for every stage.
 /// </remarks>
 public sealed class StageArt
 {
@@ -248,7 +248,7 @@ public sealed class StageArt
     /// <summary>Electricity crackling down in the gaps (the subway's third rail)</summary>
     public bool LiveRail { get; init; }
 
-    /// <summary>The subway train: engine, passenger car, cargo car side by side (see build_stage_art.py)</summary>
+    /// <summary>The subway train: engine, passenger car, cargo car side by side </summary>
     public Texture2D Train { get; init; }
 
     public PylonArt PylonFor(Pylon pylon)

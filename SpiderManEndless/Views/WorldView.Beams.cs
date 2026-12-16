@@ -9,7 +9,7 @@ namespace SpiderManEndless.Views;
 /// <summary>
 /// The Grid's lightning beams: first their line (a dashed, flickering glow right across the
 /// screen, brighter as it gets ready to fire), then a bolt of lightning shooting in from the right
-/// along it and crackling for a moment (Textures/Stages/grid_beam.png, see build_stage_art.py)
+/// along it and crackling for a moment (Textures/Stages/grid_beam.png)
 /// </summary>
 public partial class WorldView
 {
