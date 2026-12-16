@@ -20,6 +20,9 @@
       - The builder runs through `dotnet <dll>` with the configuration actually built, rather than
         a hardcoded bin\Debug path.
       - Paths are parameters rather than hardcoded project names.
+      - The game's RuntimeIdentifier and SelfContained settings aren't passed to the content
+        builder, so a self-contained publish for any platform works (the builder always runs
+        on the machine doing the build).
   -->
 
   <PropertyGroup>
@@ -34,7 +37,7 @@
     <ProjectReference Include="$(ContentBuilderProject)"
                       ReferenceOutputAssembly="false"
                       SkipGetTargetFrameworkProperties="true"
-                      GlobalPropertiesToRemove="TargetFramework;RuntimeIdentifier" />
+                      GlobalPropertiesToRemove="TargetFramework;RuntimeIdentifier;SelfContained" />
     <!-- Lets IDEs know that changing an asset means the game must be rebuilt -->
     <UpToDateCheckInput Include="$(_CIS580ContentAssetsFullPath)/**/*" />
   </ItemGroup>
@@ -42,7 +45,7 @@
   <Target Name="BuildContent" BeforeTargets="BeforeCompile" Condition="'$(ContentBuilderProject)' != ''">
     <MSBuild Projects="$(_CIS580ContentBuilderFullPath)"
              Targets="Build"
-             RemoveProperties="TargetFramework;RuntimeIdentifier;RuntimeIdentifiers">
+             RemoveProperties="TargetFramework;RuntimeIdentifier;RuntimeIdentifiers;SelfContained">
       <Output TaskParameter="TargetOutputs" ItemName="_CIS580ContentBuilderAssembly" />
     </MSBuild>
 
